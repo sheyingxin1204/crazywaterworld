@@ -456,18 +456,23 @@ await test('暂停和恢复在切号后仍更新原账号，不影响新账号�
 await test('挂机和托管按钮分别覆盖空闲、运行、暂停、顶号和恢复状态', async () => {
   for (const [status, hostingLabel, loopLabel] of [
     [{ connected: false }, '开始托管', '开始挂机'],
-    [{ connected: true, looping: false }, '暂停托管', '开始挂机'],
-    [{ connected: true, looping: true }, '暂停托管', '暂停挂机'],
+    [{ connected: true, looping: false }, '断开连接', '开始挂机'],
+    [{ connected: true, looping: true }, '停止并断开', '暂停挂机'],
     [{ paused: true, looping: true }, '恢复托管', '暂停挂机'],
     [{ loginBlocked: true }, '恢复托管', '开始挂机'],
-    [{ loginBlocked: true, reconnecting: true }, '暂停托管', '暂停挂机'],
-    [{ state: 'CONNECTING' }, '暂停托管', '开始挂机'],
+    [{ loginBlocked: true, reconnecting: true }, '停止并断开', '暂停挂机'],
+    [{ state: 'CONNECTING' }, '断开连接', '开始挂机'],
   ]) {
     const env = fixture([{ id: 'a', title: '甲', status }]);
     assert.equal(env.node('account-pause').textContent, hostingLabel);
     assert.equal(env.node('account-pause').disabled, false);
     assert.equal(env.node('loop-toggle').textContent, loopLabel);
     assert.equal(env.node('loop-toggle').disabled, !!status.paused);
+    env.node('tab-overview').classList.add('hidden');
+    env.api.renderHostingControl();
+    assert.equal(env.node('account-pause').textContent,
+      ['断开连接', '停止并断开'].includes(hostingLabel) ? '暂停托管' : hostingLabel,
+      '首页以外保留原托管文案');
   }
   assert.equal(fixture([]).node('account-pause').disabled, true);
   assert.equal(fixture([]).node('loop-toggle').disabled, true);
@@ -503,7 +508,7 @@ await test('开始托管先保存草稿和间隔，重复点击与轮询保持�
   await request; await settle();
   assert.deepEqual(order, ['draft', 'interval', 'start']);
   assert.equal(env.calls.filter(call => call.route === '/api/accounts/pause').length, 1);
-  assert.equal(env.node('account-pause').textContent, '暂停托管');
+  assert.equal(env.node('account-pause').textContent, '停止并断开');
   assert.equal(env.node('account-pause').disabled, false);
 });
 
@@ -583,7 +588,7 @@ await test('暂停挂机立即提交，连接和手动操作入口保持可用',
   assert.equal(env.api.snapshot().paused, false);
   assert.equal(env.node('loop-toggle').textContent, '开始挂机');
   assert.equal(env.node('loop-toggle').disabled, false);
-  assert.equal(env.node('account-pause').textContent, '暂停托管');
+  assert.equal(env.node('account-pause').textContent, '断开连接');
   assert.equal(env.node('account-info-refresh').disabled, false);
   assert.equal(env.node('production-plan-refresh').disabled, false);
   assert.equal(env.api.disconnected.has('a'), false);

@@ -104,14 +104,27 @@ try {
       .waitFor();
   }
 
-  await test("总览和账号列表保持轻量，点击账号的登录设置才加载表单", async () => {
+  await test("首页展示暂停状态，登录表单仍按需加载", async () => {
     await page.goto(base);
     await page
       .locator("#account-picker-title")
       .filter({ hasText: "重构验收账号 a" })
       .waitFor();
+    await page.locator("#home-root").getByText("今日任务").waitFor();
+    await page.locator("#home-profile").getByText("已暂停").waitFor();
+    assert(await page.locator("#account-pause").isVisible());
+    assert.equal(await page.locator("#loop-toggle").isVisible(), false);
     assert.equal(
-      requests.filter((row) => row.url.includes("/ui/chunks/")).length,
+      requests.filter((row) => row.url.includes("/api/dailies")).length,
+      0,
+    );
+    assert.equal(
+      requests.filter((row) => row.url.includes("/ui/chunks/home-")).length,
+      1,
+    );
+    assert.equal(
+      requests.filter((row) => row.url.includes("/ui/chunks/login-settings-"))
+        .length,
       0,
     );
     assert.equal(
@@ -131,7 +144,8 @@ try {
       2,
     );
     assert.equal(
-      requests.filter((row) => row.url.includes("/ui/chunks/")).length,
+      requests.filter((row) => row.url.includes("/ui/chunks/login-settings-"))
+        .length,
       0,
     );
     assert.equal(

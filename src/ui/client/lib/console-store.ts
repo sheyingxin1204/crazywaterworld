@@ -1,4 +1,11 @@
 import type { StoreApi } from "zustand/vanilla";
+import type { HomeControl } from "../contracts/home";
+
+interface Player {
+  nickname?: string | null;
+  worldName?: string | null;
+  level?: number | null;
+}
 
 export interface ConsoleState {
   currentAccountId: string | null;
@@ -10,8 +17,20 @@ export interface ConsoleState {
       id: string;
       title?: string;
       label?: string | null;
-      lastSeen?: { nickname?: string | null } | null;
+      lastSeen?: Player | null;
+      loginWorldName?: string | null;
       status?: Record<string, unknown>;
+    }
+  >;
+  gameByAccount: Record<
+    string,
+    {
+      overview?: { player?: Player };
+      loop?: {
+        controls?: HomeControl[];
+        completed?: number;
+        settingsRecovery?: { required?: boolean };
+      };
     }
   >;
   view: {

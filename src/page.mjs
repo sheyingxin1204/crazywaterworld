@@ -53,6 +53,7 @@ ${chrome()}
     <button type="button" data-resource-tab="dailies">日常任务</button>
   </nav>
   <section id="tab-overview">
+    <div id="home-root"></div>
     ${overviewPage()}
   </section>
 
@@ -781,11 +782,15 @@ function renderHostingControl() {
   $('account-pause').disabled = pending || ((resume || !hosting) && (!!snapshot.loopStopping || loopAccount !== current));
   const switchRole = snapshot.paused && accounts.find(account => account.id === current)?.hasSiblingRoles;
   $('account-pause').textContent = switchRole ? '切换并托管' : resume ? '恢复托管' : hosting ? '暂停托管' : '开始托管';
+  if (hosting && !resume && $('tab-overview')?.classList?.contains('hidden') === false) {
+    $('account-pause').textContent = running ? '停止并断开' : '断开连接';
+  }
   $('account-pause').title = resume ? '重新登录游戏并按已保存的任务开始持续托管' : hosting ? '停止任务并断开游戏连接，方便自行上号' : '按已保存的任务开始持续托管';
   if (switchRole) $('account-pause').title = '先暂停同一账号的其他角色，再按本角色的配置开始托管';
 }
 function renderAccountSelect() {
   if(accountDetailsOwner!==current){
+    $('home-error').textContent='';
     accountSelectionVersion++;
     accountDetailsOwner=current;
     clear($('worlds'));$('worlds-hint').textContent='';$('world-input').value='';
@@ -861,6 +866,7 @@ $('account').onchange = async () => {
 $('account-pause').onclick = async () => {
   const account = current;
   if (!account || $('account-pause').disabled) return;
+  $('home-error').textContent = '';
   const paused = !snapshot.paused && !(snapshot.loginBlocked && !snapshot.reconnecting)
     && !!(snapshot.looping || snapshot.reconnecting || snapshot.connected || snapshot.state === 'CONNECTING' || connectingAccounts.has(account));
   stateActions.setFlag('hosting', account, true);
@@ -885,7 +891,10 @@ $('account-pause').onclick = async () => {
     refreshLoop();
     refreshActivities();
   } catch (error) {
-    if (current === account) reportError(error);
+    if (current === account) {
+      $('home-error').textContent = error.message;
+      reportError(error);
+    }
   } finally {
     stateActions.setFlag('hosting', account, false);
     if (current === account) {
@@ -899,6 +908,7 @@ $('account-pause').onclick = async () => {
 $('loop-toggle').onclick = async () => {
   const account = current;
   if (!account || $('loop-toggle').disabled) return;
+  $('home-error').textContent = '';
   const stop = !!(snapshot.looping || snapshot.reconnecting);
   stateActions.setFlag('hosting', account, true);
   accountStatusRevision++;
@@ -921,7 +931,10 @@ $('loop-toggle').onclick = async () => {
     refreshStages();
     refreshProgression();
   } catch (error) {
-    if (current === account) reportError(error);
+    if (current === account) {
+      $('home-error').textContent = error.message;
+      reportError(error);
+    }
   } finally {
     stateActions.setFlag('hosting', account, false);
     if (current === account) {
@@ -2478,7 +2491,7 @@ let selectedResource = 'guild';
 consoleStore.subscribe((state, previous) => {
   if (state.view.resource !== previous.view.resource) selectedResource = state.view.resource;
 });
-function activateConsolePage(button, resource = selectedResource) {
+function activateConsolePage(button, resource = selectedResource, settingKey) {
     const isResource = button.dataset.tab === 'resources';
     const target = isResource ? resource : button.dataset.tab;
     // 当前历史记录随刷新保留；离开锚点对应的页面时移除旧地址。
@@ -2487,6 +2500,7 @@ function activateConsolePage(button, resource = selectedResource) {
       || (target !== 'overview' && location.hash === '#journal');
     const url = staleAnchor ? location.pathname + location.search : location.href;
     history.replaceState({ ...history.state, consoleView: { tab: button.dataset.tab, resource } }, '', url);
+    const previousPage = consoleStore.getState().view.page;
     stateActions.setView({ page: target, ...(isResource ? { resource } : {}) });
     $('resource-tabs').hidden = !isResource;
     for (const tab of document.querySelectorAll('[data-resource-tab]')) {
@@ -2500,6 +2514,11 @@ function activateConsolePage(button, resource = selectedResource) {
     for (const section of document.querySelectorAll('main > section')) {
       section.classList.toggle('hidden', section.id !== 'tab-' + target);
     }
+    if (previousPage !== target && (previousPage === 'overview' || target === 'overview')) {
+      $('home-error').textContent = '';
+      renderHostingControl();
+      window.scrollTo(0, 0);
+    }
     refreshProgression();
     if (button.dataset.tab === 'overview') {refreshOverview();refreshLoop();}
     if(isResource&&resource==='inventory')refreshManualWorld();
@@ -2511,13 +2530,28 @@ function activateConsolePage(button, resource = selectedResource) {
     if (button.dataset.tab === 'manual') refreshManualWorld();
     if (button.dataset.tab === 'settings') {
       if (!location.hash.startsWith('#config-group-')) configActivate(configEditor.category);
-      void configLoad(); void refreshLoop();
+      const account = current;
+      void configLoad().then(data => {
+        if (!settingKey || !data || !configVisible() || current !== account || configEditor.owner !== account) return;
+        const widget = configEditor.widgets.get(settingKey);
+        if (!widget) return;
+        configActivate(widget.spec.category);
+        configActivateGroup(widget.spec.groupId);
+        configRevealSection(widget);
+        widget.control?.focus?.({ preventScroll: true });
+        widget.row.scrollIntoView({ block: 'center' });
+      });
+      void refreshLoop();
     }
     if(target==='giftcodes')void refreshGiftCodes();
     if (target === 'activities') refreshActivities();
     if (button.dataset.tab === 'stages') {refreshStages();void refreshSavedLineups();}
 }
-document.querySelectorAll('#tabs button').forEach(button => { button.onclick = () => activateConsolePage(button); });
+$('home-root').addEventListener('home-setting', event => {
+  if (event.detail.account !== current) return;
+  activateConsolePage(document.querySelector('#tabs [data-tab="settings"]'), selectedResource, event.detail.key);
+});
+document.querySelectorAll('#tabs [data-tab]').forEach(button => { button.onclick = () => activateConsolePage(button); });
 for(const link of document.querySelectorAll('a[href^="#config-group-"]'))link.onclick=event=>{if(location.hash===link.getAttribute('href')){event.preventDefault();activateConsolePage(document.querySelector('#tabs [data-tab="settings"]'));configApplyHash();}};
 document.querySelectorAll('[data-resource-tab]').forEach(button => { button.onclick = () => activateConsolePage(document.querySelector('#tabs [data-tab="resources"]'), button.dataset.resourceTab); });
 ${consoleQuickScript}
@@ -2547,6 +2581,7 @@ async function boot() {
   const resource = [...document.querySelectorAll('[data-resource-tab]')].some(tab => tab.dataset.resourceTab === savedView?.resource)
     ? savedView.resource : selectedResource;
   activateConsolePage(button, resource);
+  stateActions.patchSlice('home', { ready: true });
   if (location.hash === '#journal') openJournal();
   pollCapture();
 }

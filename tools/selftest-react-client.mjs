@@ -44,7 +44,7 @@ try {
   await build({
     stdin: {
       contents:
-        'export * from "./src/ui/client/contracts/login-settings.ts"; export * from "./src/ui/client/lib/api.ts"; export * from "./src/ui/client/lib/time.ts";',
+        'export * from "./src/ui/client/contracts/login-settings.ts"; export * from "./src/ui/client/contracts/home.ts"; export * from "./src/ui/client/lib/api.ts"; export * from "./src/ui/client/lib/time.ts";',
       resolveDir: path.resolve(import.meta.dirname, ".."),
     },
     outfile,
@@ -60,7 +60,51 @@ try {
     createAccountApi,
     ApiError,
     formatGameTime,
+    homePlan,
   } = await import(pathToFileURL(outfile).href);
+  await test("首页区分已选动作和总开关，逐级定位受限任务", async () => {
+    const { defaultSettings } = await import("../src/automation-settings.mjs");
+    const { automationControlView } = await import(
+      "../src/automation-controls.mjs"
+    );
+    const saved = defaultSettings();
+    saved.building.collect = true;
+    for (const [base, building, target] of [
+      [false, false, "loop.world"],
+      [true, false, "building.enabled"],
+      [false, true, "loop.world"],
+      [true, true, undefined],
+    ]) {
+      saved.loop.world = base;
+      saved.building.enabled = building;
+      const controls = automationControlView(saved).filter((item) =>
+        ["loop.world", "building.enabled", "building.collect"].includes(
+          item.key,
+        ),
+      );
+      controls.find((item) => item.key === "building.enabled").observation = {
+        text: "分组控制，具体动作状态见下方子项",
+      };
+      const plan = homePlan(controls);
+      assert.equal(plan.total, 1);
+      assert.equal(plan.ready, target ? 0 : 1);
+      assert.equal(plan.issues[0]?.target, target);
+      assert.equal(saved.building.collect, true);
+    }
+  });
+
+  await test("首页不把等待和执行失败的任务标成就绪", () => {
+    const sample = ["waiting", "pending", "error", "ok"].map((state) => ({
+      key: state,
+      label: state,
+      enabled: true,
+      observation: { state, text: state },
+    }));
+    const plan = homePlan(sample);
+    assert.equal(plan.ready, 1);
+    assert.equal(plan.issues.length, 3);
+    assert.deepEqual(homePlan([]), { total: 0, ready: 0, issues: [] });
+  });
   const base = await app.listen();
   const transport = (url, options) => fetch(new URL(url, base), options);
   const first = createAccountApi("a", transport);

@@ -1,6 +1,36 @@
 import { getConsoleStore } from "./lib/console-store";
 import type { LoginSettingsMount } from "./pages/login-settings";
 
+const home = document.getElementById("home-root");
+if (home) {
+  const store = getConsoleStore();
+  let loading = false;
+  async function loadHome() {
+    const { view, slices } = store.getState();
+    if (!home || loading || !slices.home || view.page !== "overview") return;
+    loading = true;
+    try {
+      const { mountHome } = await import("./pages/home");
+      mountHome(home);
+      unsubscribe();
+    } catch {
+      const retry = document.createElement("button");
+      retry.textContent = "首页加载失败，点击重试";
+      retry.onclick = loadHome;
+      home.replaceChildren(retry);
+      loading = false;
+    }
+  }
+  const unsubscribe = store.subscribe((state, previous) => {
+    if (
+      state.view.page !== previous.view.page ||
+      state.slices.home !== previous.slices.home
+    )
+      void loadHome();
+  });
+  void loadHome();
+}
+
 const dailyHost = document.getElementById("daily-tasks-root");
 if (dailyHost) {
   const host = dailyHost;

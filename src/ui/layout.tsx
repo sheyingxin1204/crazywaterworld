@@ -1,6 +1,6 @@
 import * as React from "react"
 import { renderToStaticMarkup } from "react-dom/server"
-import { Boxes, Building2, CalendarDays, Check, ChevronDown, CircleUserRound, Download, LayoutDashboard, Monitor, Moon, MoreHorizontal, RefreshCw, ScrollText, Search, Settings2, Ship, Sun, Swords, UsersRound, X } from "lucide-react"
+import { Boxes, Building2, CalendarDays, Check, ChevronDown, CircleUserRound, Download, LayoutDashboard, Monitor, Moon, MoreHorizontal, Pause, Play, RefreshCw, Sailboat, ScrollText, Search, Settings2, Ship, Sun, Swords, UsersRound, X } from "lucide-react"
 import { Button } from "./button"
 import { Badge } from "./badge"
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from "./card"
@@ -25,7 +25,7 @@ export function chrome() {
   return renderToStaticMarkup(<header>
     <div className="headline">
       <div className="mast">
-        <span className="mast-icon"><Ship aria-hidden="true" /></span><h1>疯狂水世界</h1><span className="brand-label">航行控制台</span>
+        <span className="mast-icon"><Ship aria-hidden="true" /></span><Sailboat className="home-only" aria-hidden="true" /><h1>疯狂水世界</h1><span className="brand-label">航行控制台</span>
         <Button id="console-version-open" type="button" variant="outline" size="sm" hidden aria-haspopup="dialog" aria-controls="console-version-warning"><RefreshCw aria-hidden="true" />页面已过期</Button>
       </div>
       <div className="connection">
@@ -35,21 +35,24 @@ export function chrome() {
           <select id="account" hidden aria-hidden="true" tabIndex={-1} />
           <Button id="account-picker-trigger" type="button" variant="outline" className="w-full min-w-0 justify-start font-normal" aria-haspopup="listbox" aria-controls="account-picker-list" aria-expanded="false" title="选择账号并查看状态">
             <span id="account-picker-title" className="min-w-0 flex-1 truncate text-left">选择账号</span>
+            <span id="home-name" className="home-only" />
             <Badge id="account-picker-status" className="chip rounded-md" variant="outline">未连接</Badge>
             <ChevronDown className="size-4 shrink-0 opacity-50" aria-hidden="true" />
           </Button>
           <div id="account-picker-list" role="listbox" aria-label="选择账号" hidden />
         </div>
+        <div id="home-profile" className="home-only" />
         <Button id="connect" size="sm">连接</Button>
         <div className="hosting-controls">
           <label className="hosting-interval" htmlFor="loop-every"><span className="hosting-interval-label">间隔</span><Input id="loop-every" className="h-8 w-20" type="number" min="1" max="86400" step="1" required defaultValue="60" disabled aria-label="挂机间隔（秒）" aria-describedby="loop-interval-status" title="挂机间隔（秒），按账号自动保存，下一轮使用新间隔" /><span>秒</span></label>
-          <Button id="loop-toggle" size="sm" variant="outline" disabled title="按已保存的任务持续挂机，直到手动暂停">开始挂机</Button>
+          <span className="loop-action"><Play className="home-only" aria-hidden="true" /><Pause className="home-only" aria-hidden="true" /><Button id="loop-toggle" size="sm" variant="outline" disabled title="按已保存的任务持续挂机，直到手动暂停">开始挂机</Button></span>
           <Button id="account-pause" size="sm" variant="outline" disabled title="按已保存的任务开始持续托管">开始托管</Button>
           <Button id="logs-open" size="sm" variant="outline" aria-haspopup="dialog" aria-controls="journal-dialog"><ScrollText aria-hidden="true" />日志 <span id="log-top-count">0</span></Button>
           <span id="loop-interval-status" className="sr-only" role="status" />
           <span id="loop-hint" className="sr-only" role="status" />
         </div>
         <span id="hint" className="warn" />
+        <span id="home-error" className="home-only" role="alert" />
         <Button id="console-quick-open" type="button" size="icon-sm" variant="outline" className="pointer-coarse:size-10" aria-label="站内搜索" title="站内搜索（Ctrl / ⌘ + K）" aria-keyshortcuts="Control+k Meta+k" aria-haspopup="dialog" aria-controls="console-quick-dialog"><Search aria-hidden="true" /></Button>
         <div id="theme-picker" className="theme-picker">
           <Button id="theme-trigger" type="button" size="icon-sm" variant="outline" className="pointer-coarse:size-10" aria-label="切换主题，当前为跟随系统" title="切换主题，当前为跟随系统" aria-haspopup="menu" aria-controls="theme-menu" aria-expanded="false">
@@ -64,8 +67,13 @@ export function chrome() {
       </div>
     </div>
     <nav id="tabs" aria-label="功能导航">{tabs.map(([key, title, short, Icon]) =>
-      <button type="button" key={key} className="nav-tab" data-tab={key} aria-label={title} aria-current={key === "overview" ? "page" : undefined}><Icon aria-hidden="true" /><span className="nav-full">{title}</span><span className="nav-short" aria-hidden="true">{short}</span></button>
-    )}</nav>
+      <button type="button" key={key} className="nav-tab" data-tab={key} aria-label={title} aria-current={key === "overview" ? "page" : undefined}>
+        <Icon aria-hidden="true" /><span className="nav-full">{title}</span><span className="nav-short" aria-hidden="true">{short}</span>
+        {key === "overview" && <span className="home-only">首页</span>}
+        {key === "manual" && <span className="home-only">基地</span>}
+        {key === "account" && <ChevronDown className="home-only" aria-hidden="true" />}
+      </button>
+    )}<div id="home-links" className="home-only" /></nav>
     <div id="page-progress" aria-hidden="true" />
   </header>)
 }

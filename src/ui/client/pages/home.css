@@ -1,0 +1,1012 @@
+/* 仅在首页启用航海布局，复用控制台的账号、启停和间隔输入。 */
+body[data-home] {
+  --paper: #fcf8f0;
+  --ink: #082b41;
+  --ocean: #006f70;
+  --rule: #e6ddcb;
+  --subtle: #554f44;
+  --serif:
+    "Noto Serif SC", "Source Han Serif SC", "Songti SC", "Microsoft YaHei UI",
+    serif;
+  --bar: clamp(60px, 4.34vw, 82px);
+  background: var(--paper);
+}
+html[data-theme="dark"] body[data-home] {
+  --paper: #0e212b;
+  --ink: #ecf4f4;
+  --ocean: #71e3d8;
+  --rule: #324752;
+  --subtle: #c2ced5;
+}
+body[data-home] header,
+#home-root {
+  color: var(--ink);
+  font: 600 clamp(16px, 1.4vw, 25px) / 1.45 var(--serif);
+}
+body[data-home] header {
+  display: flex;
+  position: relative;
+  flex-wrap: wrap;
+  align-items: center;
+  background: var(--paper);
+  border: none;
+  backdrop-filter: none;
+}
+body[data-home] .headline,
+body[data-home] #home-links {
+  display: contents;
+}
+body[data-home] .home-only {
+  display: block;
+}
+body[data-home] .mast {
+  padding-left: 3.45vw;
+  gap: 0.55vw;
+  height: var(--bar);
+}
+body[data-home] .mast h1 {
+  font-size: clamp(21px, 2.04vw, 38px);
+  font-weight: 900;
+  letter-spacing: 0.01em;
+}
+body[data-home] .mast > .lucide-sailboat {
+  width: 3.6vw;
+  height: 3.6vw;
+  min-width: 34px;
+  min-height: 34px;
+  stroke-width: 2.2;
+}
+body[data-home]
+  :is(
+    .mast-icon,
+    .brand-label,
+    .account-label,
+    #log-top-count,
+    #account-picker-status
+  ) {
+  display: none;
+}
+body[data-home] #tabs {
+  position: static;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-evenly;
+  padding: 0 20vw 0 5vw;
+  gap: 0;
+  margin: 0;
+  overflow: visible;
+  border: 0;
+  background: none;
+}
+body[data-home]
+  #tabs
+  :is(.nav-tab, .harbor-daily, .harbor-map, .harbor-heroes, .harbor-more) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35em;
+  flex: none;
+  height: calc(var(--bar) - 14px);
+  padding: 0 0.6vw;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: none;
+  font: 700 clamp(16px, 1.39vw, 25px) / 1.2 var(--serif);
+  color: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+body[data-home]
+  #tabs
+  :is(
+    .nav-tab svg:first-child,
+    .nav-short,
+    [data-tab]:not([data-tab="settings"]) .nav-full
+  ),
+body[data-home]
+  #tabs
+  .nav-tab:is(
+    [data-tab="resources"],
+    [data-tab="stages"],
+    [data-tab="lineups"],
+    [data-tab="activities"]
+  ) {
+  display: none;
+}
+body[data-home] #tabs [data-tab="settings"] .nav-full {
+  display: block;
+}
+body[data-home] #tabs .nav-tab[aria-current="page"] {
+  color: var(--ocean);
+  box-shadow: 0 4px #16b3a9;
+}
+body[data-home] #tabs button:hover {
+  color: var(--ocean);
+}
+.harbor-daily {
+  order: 1;
+}
+body[data-home] [data-tab="manual"] {
+  order: 2;
+}
+.harbor-heroes {
+  order: 3;
+}
+.harbor-map {
+  order: 4;
+}
+.harbor-more {
+  order: 5;
+}
+#home-menu {
+  inset: var(--bar) 21vw auto auto;
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px #10273422;
+  padding: 6px;
+  min-width: 9em;
+  z-index: 50;
+}
+.home-choice {
+  padding: 0.5em 1em;
+  display: block;
+  width: 100%;
+  font-size: 0.85em;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 7px;
+}
+.home-choice:hover {
+  background: var(--accent);
+}
+body[data-home] #tabs [data-tab="account"] {
+  position: absolute;
+  right: 2.2vw;
+  top: 0;
+  height: var(--bar);
+}
+body[data-home] #tabs [data-tab="account"]::before {
+  content: "";
+  width: clamp(38px, 3vw, 56px);
+  aspect-ratio: 1;
+  background: url("../assets/lighthouse.webp?inline") center / cover;
+  border-radius: 50%;
+}
+body[data-home] #tabs [data-tab="account"] svg.home-only {
+  width: 1em;
+  height: 1em;
+}
+body[data-home] :is(#console-quick-open, #theme-picker, #logs-open) {
+  position: absolute;
+  top: calc(var(--bar) / 2);
+  transform: translateY(-50%);
+  color: var(--ink);
+}
+body[data-home] :is(#console-quick-open, #theme-trigger, #logs-open) {
+  transition-property: background-color, color;
+  width: clamp(34px, 2.7vw, 50px);
+  height: clamp(34px, 2.7vw, 50px);
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  padding: 0;
+  gap: 0;
+}
+body[data-home] :is(#console-quick-open, #theme-trigger, #logs-open):hover {
+  background: var(--accent);
+}
+body[data-home] :is(#console-quick-open, #theme-trigger, #logs-open) .lucide {
+  display: block;
+  width: clamp(18px, 1.5vw, 28px);
+  height: clamp(18px, 1.5vw, 28px);
+}
+body[data-home] #logs-open {
+  right: 16.4vw;
+  font-size: 0;
+}
+body[data-home] #console-quick-open {
+  right: 13vw;
+}
+body[data-home] #theme-picker {
+  right: 9.6vw;
+  padding-right: 0.55vw;
+  border-right: 1px solid var(--rule);
+}
+body[data-home] #console-version-open {
+  position: absolute;
+  right: 2vw;
+  top: calc(var(--bar) + 12px);
+  z-index: 2;
+}
+
+body[data-home] .connection {
+  order: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  flex-basis: 100%;
+  margin: 0;
+  padding: 2.85vw 0 1.55vw 4.86vw;
+  gap: 0;
+  min-height: clamp(303px, 25.3vw, 530px);
+  color: #082b41;
+  background:
+    #d5f7ef url("../assets/harbor.webp?inline") center center / cover no-repeat;
+}
+body[data-home] #account-picker {
+  display: block;
+  flex: none;
+  width: auto;
+  max-width: 36vw;
+  grid-column: auto;
+  grid-row: auto;
+}
+body[data-home] #account-picker-title {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+body[data-home] #account-picker-trigger {
+  font: 900 clamp(34px, 3.8vw, 76px) / 1.25 var(--serif);
+  height: auto;
+  max-width: 100%;
+  width: fit-content;
+  letter-spacing: 0.015em;
+  padding: 0;
+  gap: 0.24em;
+  background: none;
+  box-shadow: none;
+  border: 0;
+  color: inherit;
+  opacity: 1;
+}
+body[data-home] #account-picker-trigger:hover {
+  color: #006761;
+}
+#home-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-bottom: 0.07em;
+}
+body[data-home] #account-picker-trigger .lucide-chevron-down {
+  width: 0.7em;
+  height: 0.7em;
+  opacity: 1;
+  stroke-width: 2.5;
+}
+body[data-home] #account-picker-list {
+  width: min(360px, 90vw);
+  font: 14px / 1.5 var(--font-sans);
+  color: var(--foreground);
+}
+.role-meta {
+  margin-top: 0.5em;
+  font-weight: 600;
+}
+.role-meta span {
+  margin-left: 1em;
+  padding-left: 1em;
+  border-left: 1px solid #456e77;
+}
+.role-tags {
+  display: flex;
+  gap: 1em;
+  margin-top: 0.62em;
+}
+.harbor-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  padding: 0.26em 0.9em;
+  border-radius: 2em;
+  white-space: nowrap;
+  background: #e0f6ed;
+  color: #075e56;
+  font: 600 clamp(13px, 1.15vw, 21px) / 1.4 var(--font-sans);
+}
+.role-tags .harbor-chip {
+  background: #aff3d6;
+  color: #005655;
+}
+.role-tags [data-dim="true"] {
+  background: #d7e6dc;
+  color: #25454d;
+}
+.harbor-chip svg {
+  width: 1.16em;
+  height: 1.16em;
+}
+body[data-home] .hosting-controls,
+.empty-actions {
+  display: flex;
+  align-items: center;
+  gap: 1em;
+  flex-wrap: wrap;
+  max-width: 42vw;
+  row-gap: 0.62em;
+  margin-top: 1.14em;
+}
+body[data-home] .loop-action {
+  display: flex;
+  align-items: center;
+  position: relative;
+  margin-left: -1vw;
+}
+body[data-home] .loop-action .home-only {
+  position: absolute;
+  left: 19%;
+  width: 1.38em;
+  height: 1.38em;
+  fill: #ffcf58;
+  stroke: #ffcf58;
+  pointer-events: none;
+}
+body[data-home="running"] .loop-action svg:first-child,
+body[data-home]:not([data-home="running"]) .loop-action svg:nth-child(2),
+body[data-home="resume"] .loop-action,
+body[data-home="offline"] #account-pause,
+body[data-home="empty"]
+  :is(
+    .loop-action,
+    .hosting-interval,
+    #account-pause,
+    #account-picker-trigger svg
+  ) {
+  display: none;
+}
+body[data-home] #loop-toggle,
+body[data-home="resume"] #account-pause,
+.empty-actions .join {
+  color: white;
+  border: 0;
+  border-radius: 99px;
+  box-shadow: none;
+  cursor: pointer;
+  background: #006568;
+  min-height: 2.3em;
+  height: auto;
+  min-width: 10em;
+  padding: 0.35em 1.35em;
+  font: 800 clamp(20px, 1.65vw, 34px) / 1.35 var(--serif);
+  letter-spacing: 0.04em;
+}
+body[data-home] #loop-toggle {
+  padding-left: 2.9em;
+}
+body[data-home] #loop-toggle:hover,
+body[data-home="resume"] #account-pause:hover,
+.empty-actions .join:hover {
+  background: #004f55;
+}
+body[data-home]:not([data-home="resume"]) #account-pause,
+body[data-home] #connect {
+  border: none;
+  box-shadow: none;
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 0.22em;
+  color: #064654;
+  font: 600 0.86em var(--serif);
+  padding: 0 0.2em 0 1em;
+  border-left: 1px solid #47757b;
+  border-radius: 0;
+  height: auto;
+}
+body[data-home="offline"] .connection {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-content: center;
+  align-items: center;
+}
+body[data-home="offline"] .hosting-controls {
+  display: contents;
+}
+body[data-home="offline"]
+  .connection
+  :is(#account-picker, #home-profile, #hint, .hosting-interval) {
+  grid-column: 1 / -1;
+}
+body[data-home="offline"] .loop-action {
+  grid-row: 3;
+  grid-column: 1;
+  margin-block: 1.14em 0.62em;
+}
+body[data-home="offline"] #connect {
+  grid-row: 3;
+  grid-column: 2;
+  justify-self: start;
+  margin-left: 1em;
+}
+body[data-home] .hosting-interval {
+  display: flex;
+  flex-basis: 100%;
+  order: 3;
+  gap: 0.15em;
+  font: 600 0.95em var(--serif);
+  color: inherit;
+}
+body[data-home] #loop-every {
+  width: 3.5em;
+  min-height: 1.6em;
+  height: auto;
+  border: 0;
+  padding: 0 0.3em;
+  border-radius: 5px;
+  background: #ffffff52;
+  box-shadow: none;
+  font: inherit;
+  color: inherit;
+  appearance: textfield;
+  text-align: center;
+}
+body[data-home] #loop-every:focus {
+  outline: 2px solid #086967;
+}
+body[data-home] #loop-every::-webkit-inner-spin-button {
+  appearance: none;
+}
+body[data-home] #hint:not(:empty) {
+  max-width: 40vw;
+  white-space: normal;
+  background: var(--paper);
+  padding: 0.25em 0.5em;
+  border-radius: 4px;
+}
+body[data-home="empty"] .hosting-controls {
+  margin: 0;
+}
+.empty-actions {
+  --ocean: #005655;
+}
+body[data-home] .deck {
+  width: 100%;
+  padding: 0 0 48px;
+}
+body[data-home] #tab-overview > div:not(#home-root) {
+  max-width: 1350px;
+  margin: 2vw auto 0;
+  padding: 0 4vw;
+}
+body[data-home="empty"] #tab-overview > div:not(#home-root) {
+  display: none;
+}
+#world-map-fleets {
+  scroll-margin-top: 90px;
+}
+.harbor-summary {
+  display: grid;
+  grid-template-columns: 53% 47%;
+  padding: 1.8vw 2.4vw 2vw 3.9vw;
+  max-width: 2200px;
+  margin: auto;
+}
+.harbor-dailies {
+  padding-right: 2.7vw;
+}
+.harbor-plan {
+  border-left: 1px solid var(--rule);
+  padding-left: 1.65vw;
+}
+.harbor-heading,
+.plan-links,
+.harbor-link,
+.daily-row,
+.plan-focus {
+  display: flex;
+  align-items: center;
+}
+.harbor-heading {
+  gap: 1.25em;
+  flex-wrap: wrap;
+  padding-left: 1vw;
+}
+#home-root h2 {
+  margin: 0;
+  font: 900 clamp(23px, 2.17vw, 42px) / 1.25 var(--serif);
+  color: inherit;
+}
+.harbor-totals {
+  padding-left: 1.25em;
+  border-left: 1px solid var(--subtle);
+  font-size: 0.91em;
+  color: var(--subtle);
+}
+.harbor-link {
+  gap: 0.48em;
+  color: var(--ocean);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+  font-size: 1em;
+  white-space: nowrap;
+}
+.harbor-link:hover {
+  text-decoration-thickness: 2px;
+}
+.harbor-link svg,
+.harbor-more svg {
+  width: 1.15em;
+  height: 1.15em;
+}
+.harbor-heading .harbor-link {
+  margin-left: auto;
+  gap: 0.7em;
+  font-size: 1.14em;
+  color: inherit;
+  text-decoration: none;
+}
+.daily-track {
+  margin: 0 0.6em 0.95em;
+  position: relative;
+  height: 3.55em;
+}
+.daily-track progress {
+  appearance: none;
+  position: absolute;
+  bottom: 0;
+  width: 100%;
+  height: 0.7em;
+  border-radius: 2em;
+  overflow: hidden;
+  border: none;
+  background: #ece3d2;
+  accent-color: #14c9b0;
+}
+.daily-track progress::-webkit-progress-bar {
+  background: #ece3d2;
+}
+.daily-track progress::-webkit-progress-value {
+  background: #21cbb5;
+  border-radius: 2em;
+}
+.milestone {
+  display: block;
+  position: absolute;
+  width: 3.2em;
+  height: 2.7em;
+  bottom: 0.58em;
+  transform: translateX(-50%);
+  background: center bottom / contain no-repeat;
+}
+.milestone svg {
+  position: absolute;
+  bottom: -0.86em;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 1.28em;
+  height: 1.28em;
+  color: #d7cbb1;
+  fill: var(--paper);
+  stroke-width: 3;
+}
+.milestone .lucide-circle-check {
+  fill: #05b89c;
+  color: #fff;
+}
+.wood {
+  left: 25%;
+  background-image: url("../assets/wood.webp?inline");
+}
+.teal {
+  left: 50%;
+  background-image: url("../assets/teal.webp?inline");
+}
+.gold {
+  left: 96%;
+  background-image: url("../assets/gold.webp?inline");
+}
+.daily-row {
+  min-height: 3.07em;
+  gap: 1.2em;
+  padding: 0.24em 0.65em;
+  border-bottom: 1px solid var(--rule);
+  font-size: 1.13em;
+  font-weight: 700;
+}
+.daily-row span:nth-child(2) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.daily-row span:last-child {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.task-art {
+  flex: 0 0 2.95em;
+  height: 2.44em;
+  background: center / contain no-repeat;
+}
+.parcel {
+  background-image: url("../assets/parcel.webp?inline");
+}
+.wheat {
+  background-image: url("../assets/wheat.webp?inline");
+}
+.toolbox {
+  background-image: url("../assets/toolbox.webp?inline");
+}
+.coins {
+  background-image: url("../assets/coins.webp?inline");
+}
+.map {
+  background-image: url("../assets/map.webp?inline");
+}
+.plan-focus {
+  gap: 1.15em;
+  margin-top: 2em;
+  min-height: 7em;
+  padding: 0.55em 1em 0.55em 0.55em;
+  border: 1px solid #cce3df;
+  border-radius: 1em;
+  background: #e6f5ef;
+  color: #082b41;
+}
+.plan-focus[data-attention="true"] {
+  border-color: #f6dfbb;
+  background: #fff0da;
+}
+.building-art {
+  flex: 0 0 26%;
+  height: 5.9em;
+  background: url("../assets/building.webp?inline") center / contain no-repeat;
+}
+.plan-focus > div {
+  flex: 1;
+  min-width: 0;
+  border-left: 1px solid #d6b58d;
+  padding-left: 1.3em;
+  overflow-wrap: anywhere;
+}
+.plan-focus strong {
+  font-size: 1.38em;
+  line-height: 1.3;
+  font-weight: 900;
+}
+.plan-focus p {
+  color: #534738;
+  margin-top: 0.35em;
+  font-size: 0.95em;
+  font-weight: 500;
+}
+.plan-focus .harbor-link {
+  color: #006966;
+  text-decoration: none;
+}
+.plan-links {
+  margin: 1.4em 0 0 1em;
+  gap: 1.5em;
+  flex-wrap: wrap;
+}
+.harbor-note,
+.harbor-welcome {
+  display: grid;
+  gap: 1em;
+  justify-items: start;
+  padding: 2em 1em;
+  color: var(--subtle);
+}
+.harbor-welcome {
+  padding-inline: 5vw;
+}
+
+@media (max-width: 1150px) {
+  body[data-home] #tabs {
+    padding-inline: 1vw 205px;
+  }
+  body[data-home] #logs-open {
+    right: 160px;
+  }
+  body[data-home] #console-quick-open {
+    right: 122px;
+  }
+  body[data-home] #theme-picker {
+    right: 78px;
+  }
+  body[data-home] #tabs [data-tab="account"] {
+    right: 10px;
+  }
+  body[data-home] .connection {
+    background-position: 18% center;
+  }
+  .harbor-heading {
+    gap: 0.7em;
+  }
+  .plan-focus {
+    gap: 0.6em;
+  }
+  .plan-focus > div {
+    padding-left: 0.75em;
+  }
+  .harbor-totals {
+    padding-left: 0.7em;
+  }
+}
+@media (max-width: 940px) {
+  body[data-home] #tabs {
+    flex-basis: 100%;
+    height: 44px;
+    padding: 0 2vw;
+    justify-content: space-between;
+  }
+  body[data-home]
+    #tabs
+    :is(.nav-tab, .harbor-daily, .harbor-map, .harbor-heroes, .harbor-more) {
+    height: 36px;
+    font-size: clamp(13px, 3.3vw, 16px);
+    flex-direction: row;
+    gap: 1px;
+  }
+  body[data-home] #tabs [data-tab="account"] {
+    height: var(--bar);
+  }
+  body[data-home] #home-menu {
+    top: calc(var(--bar) + 44px);
+    right: 2vw;
+  }
+  body[data-home] .connection {
+    background-position: left center;
+  }
+  body[data-home] #account-picker {
+    max-width: 49vw;
+  }
+  body[data-home] .hosting-controls,
+  .empty-actions {
+    max-width: 90vw;
+  }
+  body[data-home] .hosting-interval-label {
+    display: inline;
+  }
+  .plan-focus .building-art {
+    flex-basis: 20%;
+  }
+  .harbor-summary {
+    padding-inline: 2.5vw;
+  }
+  .harbor-totals {
+    font-size: 0.84em;
+  }
+}
+@media (max-width: 768px) {
+  body[data-home] .mast {
+    gap: 5px;
+    padding-left: 12px;
+  }
+  body[data-home] .mast h1 {
+    font-size: clamp(17px, 4.5vw, 21px);
+  }
+  body[data-home] .mast > .lucide-sailboat {
+    min-width: 26px;
+    min-height: 26px;
+  }
+  body[data-home] #tabs {
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    gap: 6px;
+  }
+  body[data-home] #tabs [data-tab="account"]::before {
+    width: 32px;
+  }
+  body[data-home] .connection {
+    padding: 20px 0 calc(24vw + 17px) 5vw;
+    min-height: 0;
+    background-size: auto 24vw;
+    background-position: right bottom;
+    background-color: #d1f6ef;
+  }
+  body[data-home] #account-picker {
+    max-width: 90vw;
+  }
+  body[data-home] #account-picker-trigger {
+    font-size: 32px;
+  }
+  body[data-home] #account-picker-list {
+    max-height: 230px;
+  }
+  body[data-home] .hosting-controls,
+  .empty-actions {
+    margin-top: 1em;
+    gap: 12px;
+  }
+  body[data-home] #loop-toggle,
+  body[data-home="resume"] #account-pause,
+  .empty-actions .join {
+    font-size: 18px;
+    min-width: 9.1em;
+    min-height: 44px;
+  }
+  body[data-home] .loop-action .home-only {
+    left: 16%;
+  }
+  body[data-home] #hint:not(:empty) {
+    max-width: 88vw;
+  }
+  .role-meta,
+  .role-tags {
+    margin-top: 7px;
+  }
+  .harbor-summary {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 22px 5vw;
+    gap: 24px;
+  }
+  .harbor-dailies {
+    padding: 0;
+  }
+  .harbor-plan {
+    border-left: none;
+    border-top: 1px solid var(--rule);
+    padding: 18px 0 0;
+  }
+  .harbor-heading {
+    gap: 9px;
+    padding: 0;
+  }
+  .harbor-totals {
+    font-size: 14px;
+  }
+  .daily-row {
+    font-size: 16px;
+    gap: 0.85em;
+    padding: 0.4em 0.25em;
+  }
+  .daily-track {
+    margin-top: 6px;
+  }
+  .milestone.gold {
+    left: 94%;
+  }
+  .plan-focus {
+    margin-top: 16px;
+    font-size: 15px;
+  }
+  .plan-focus strong {
+    font-size: 18px;
+  }
+  .plan-links {
+    margin: 14px 0 0;
+  }
+  .harbor-link {
+    min-height: 36px;
+  }
+}
+@media (max-width: 500px) {
+  body[data-home] #tabs .harbor-heroes,
+  body[data-home] #tabs [data-tab="manual"] {
+    display: none;
+  }
+  body[data-home] #tabs button.harbor-daily,
+  body[data-home] #tabs button.harbor-map,
+  body[data-home] #tabs .nav-tab,
+  body[data-home] #tabs .harbor-more {
+    font-size: clamp(14px, 3.8vw, 16px);
+  }
+  body[data-home] #tabs [data-tab="account"] {
+    right: 6px;
+  }
+  body[data-home] #theme-picker {
+    right: 60px;
+  }
+  body[data-home] #console-quick-open {
+    right: 110px;
+  }
+  body[data-home] #logs-open {
+    right: 157px;
+  }
+  body[data-home] .connection {
+    background-size: auto 34vw;
+    padding-bottom: calc(34vw + 14px);
+  }
+  body[data-home] .mast h1 {
+    font-size: 16px;
+  }
+  .harbor-chip {
+    padding-inline: 0.65em;
+  }
+  #home-root h2 {
+    font-size: 21px;
+  }
+  .plan-focus {
+    display: grid;
+    grid-template-columns: 24% 1fr;
+    gap: 0 0.8em;
+    padding: 12px;
+  }
+  .plan-focus .building-art {
+    grid-row: span 2;
+  }
+  .plan-focus > div {
+    border: 0;
+    padding: 0;
+  }
+  .plan-focus .harbor-link {
+    justify-self: start;
+  }
+  .plan-links {
+    gap: 10px;
+  }
+  .harbor-totals {
+    font-size: 13px;
+    padding: 0;
+    border: 0;
+  }
+  .harbor-heading {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 365px) {
+  body[data-home] .mast > .lucide-sailboat {
+    display: none;
+  }
+  body[data-home] .hosting-controls {
+    gap: 6px;
+  }
+
+  body[data-home] #tabs button.harbor-map {
+    display: none;
+  }
+  .harbor-totals {
+    flex-basis: 100%;
+  }
+}
+@media (min-width: 501px) and (max-width: 768px) and (pointer: coarse) {
+  body[data-home] #console-quick-open {
+    right: 132px;
+  }
+  body[data-home] #logs-open {
+    right: 180px;
+  }
+}
+
+@media (min-width: 501px) {
+  .menu-manual,
+  .menu-heroes {
+    display: none;
+  }
+}
+@media (min-width: 366px) {
+  .menu-map {
+    display: none;
+  }
+}
+
+body[data-home] #home-error:not(:empty) {
+  margin-top: 0.5em;
+  background: #fff1ed;
+  color: #8b2410;
+  font: 600 15px / 1.5 var(--font-sans);
+  max-width: min(90vw, 27em);
+  grid-column: 1 / -1;
+  padding: 0.35em 0.7em;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+body[data-home="empty"] #tabs button.harbor-map,
+body[data-home="empty"] .menu-map {
+  display: none;
+}
+.plan-issues {
+  margin: 1em;
+  font: 500 max(15px, 0.82em) / 1.7 var(--font-sans);
+}
+.plan-issues summary {
+  cursor: pointer;
+  color: var(--ocean);
+}
+.plan-issues > div {
+  display: flex;
+  align-items: center;
+  gap: 1em;
+  justify-content: space-between;
+  padding: 0.6em 0;
+  border-top: 1px solid var(--rule);
+  overflow-wrap: anywhere;
+}

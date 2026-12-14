@@ -105,20 +105,21 @@ try {
     });
     await page.goto(base, { waitUntil: 'domcontentloaded' });
     await page.locator('#account-picker-title').filter({ hasText: '阵容界面隔离验收' }).waitFor();
-    const tab = page.locator('#tabs [data-tab="lineups"]');
+    await page.locator('.harbor-more').click();
+    const tab = page.locator('#home-menu').getByRole('button', { name: '阵容', exact: true });
     if (mobile) {
-      const navFits = await page.locator('#tabs > button').evaluateAll(buttons => {
+      const navFits = await page.locator('#tabs > button:visible:not([data-tab="account"]), #home-links > button:visible').evaluateAll(buttons => {
         const boxes = buttons.map(button => button.getBoundingClientRect());
         return boxes.every(box => box.top === boxes[0].top && box.width > 0 && box.left >= 0 && box.right <= innerWidth);
       });
-      assert(navFits, '手机底部导航所有页签均在同一行内可见');
+      assert(navFits, '手机首页主导航的所有页签均在同一行内可见');
       await tab.tap();
     } else await tab.click();
     const panel = page.locator('#tab-lineups');
     await panel.locator('#saved-lineup-view').getByRole('button', { name: '编辑阵容 ' + savedName, exact: true }).waitFor();
     assert.equal(await panel.locator('#lineup-view, #lineup-refresh, #saved-lineup-refresh').count(), 0);
     assert.equal(await panel.getByText('推荐阵容', { exact: true }).count(), 0);
-    assert.equal(await tab.getAttribute('aria-current'), 'page');
+    assert.equal(await page.locator('#tabs [data-tab="lineups"]').getAttribute('aria-current'), 'page');
     assert.equal(await page.locator('#resource-tabs').isVisible(), false);
     assert.equal(await page.locator('#tab-heroes #saved-lineup-view, #tab-heroes #lineup-view').count(), 0);
     assert.equal(await page.locator('#tab-heroes #formation-view').count(), 0);

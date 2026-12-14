@@ -7,6 +7,8 @@ ol.steps,.config-preview-list,#config-preview-result details ul { list-style:rev
 details p { margin:6px 0 }
 
 /* ---- 页头与导航 ---- */
+.home-only { display:none }
+.loop-action { display:contents }
 header { position:sticky; top:0; z-index:30; background:color-mix(in oklab,var(--background) 95%,transparent); backdrop-filter:blur(8px); border-bottom:1px solid var(--border) }
 .headline,#tabs,.deck { width:min(1180px,100%); margin-inline:auto; padding-inline:24px }
 .headline { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; padding-block:10px 8px }
