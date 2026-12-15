@@ -231,6 +231,7 @@ export function inventoryPage() {
 
 export function heroesPage() {
   return renderToStaticMarkup(<div className="grid gap-3">
+    <Panel title="当前养成计划"><div id="hero-plan-view" className="progression-view" aria-live="polite" /></Panel>
     <Panel title="装备制造"><div className="bar"><Button id="crafting-refresh" variant="outline">刷新装备厂</Button></div><div id="crafting-view" className="progression-view" aria-live="polite" /></Panel>
   </div>)
 }

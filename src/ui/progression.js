@@ -1,5 +1,6 @@
 // Loaded into the console page alongside its shared account, table and log helpers.
 const progressionViews = [
+  { id: 'hero-plan', tab: 'heroes', path: '/api/settings', local: true, render: renderHeroPlan },
   { id:'guild-tech',tab:'guild',path:'/api/guild/tech',render:renderGuildTech },
   { id: 'trial', tab: 'stages', path: '/api/trials', render: renderTrialProgress },
   { id: 'pirate-manual', tab: 'stages', path: '/api/pirates/hunt', render: renderManualPirateChoices },
@@ -19,12 +20,13 @@ async function refreshProgression(only) {
     viewVersions.set(view.id,version);
     const valid=()=>version===viewVersions.get(view.id)&&account===current;
     const same=box.dataset.owner===account;
-    if(!same||!account||snapshot.paused||disconnected.has(account)){
+    const unavailable = !view.local && (snapshot.paused || disconnected.has(account));
+    if(!same||!account||unavailable){
       clear(box);delete box.progressSnapshot;
       if(view.id==='pirate-manual')setManualPirateChoices(null);
     }
     box.dataset.owner=account||'';
-    if(!account||snapshot.paused||disconnected.has(account)){
+    if(!account||unavailable){
       box.textContent=!account?'请先选择账号':snapshot.paused?'账号已暂停':'请先连接账号';return;
     }
     if(!box.childNodes.length && !box.progressSnapshot)box.textContent='正在读取…';
@@ -33,7 +35,7 @@ async function refreshProgression(only) {
     try {
       const data=await call(view.path);
       if(!valid())return;
-      const signature=JSON.stringify(data);
+      const signature=view.id==='hero-plan'? JSON.stringify([data.settings.heroes,data.settings.loop.heroes,data.catalog?.heroes]) : JSON.stringify(data);
       if(box.progressSnapshot===signature)return;
       const keep=view.id==='guild'||view.id==='guild-tech'||(view.id==='trial'&&[...box.children].some(item=>item.trialControls?.account===account));
       if(keep)view.render(box,data,account);
@@ -642,6 +644,18 @@ function craftingCosts(costs) {
       el('span', missing > 0 ? 'warn' : 'ok', missing > 0 ? '缺 ' + fmt(missing) : '已备齐'),
       c.sources.join('、') || '—'];
   }));
+}
+
+function renderHeroPlan(box, data) {
+  const heroes = data.settings.heroes;
+  const names = new Map((data.catalog?.heroes || []).map(item => [item.value, item.label]));
+  const targets = (heroes.heroIds || []).map(id => names.get(String(id)) || id);
+  const switches = el('div', 'order-state-tags');
+  for (const [label, enabled] of [['养成总开关', heroes.enabled], ['加入挂机', data.settings.loop.heroes]]) {
+    switches.append(chip(enabled ? 'ready' : 'unknown', label + (enabled ? '已开启' : '已关闭')));
+  }
+  box.append(switches, el('p', '', targets.length ? '指定英雄：' + targets.join('、') : '未指定英雄，暂停培养。'),
+    el('p', 'dim', '万能碎片：' + (heroes.universal ? '允许用于升星' : '禁止用于升星') + ' · 保留英雄经验：' + fmt(heroes.keepExp)));
 }
 
 function renderCrafting(box, data, account) {

@@ -394,6 +394,8 @@ try {
   console.log('通过：模块暂停与参数一同保存，刷新、键盘启用不改细项');
 
   await page.locator('.harbor-heroes').click();
+  await page.locator('#hero-plan-view').getByText('未指定英雄，暂停培养。').waitFor();
+  assert.match(await page.locator('#hero-plan-view').innerText(), /万能碎片.*保留英雄经验/);
   assert.equal(await page.locator('#hero-plan, #hero-run, #hero-view, #hero-table, #formation-view').count(), 0);
   assert.equal(await page.locator('#tab-heroes').getByRole('link', { name: '养成设置' }).count(), 0);
   assert.equal(await page.locator('#tab-heroes').getByText('英雄装备', { exact: true }).count(), 0);
