@@ -196,7 +196,14 @@ export function manualPage() {
       <button type="button" data-base-jump="production-plan-refresh">智能排产</button>
       <button type="button" data-base-jump="growth-overview">养成与收藏</button>
     </nav>
-    <div id="base-summary" className="base-summary" aria-live="polite" />
+    <div id="base-summary" className="base-summary" role="group" aria-label="筛选工厂与农田" />
+    <p id="base-production-note" className="dim" />
+    <p id="base-production-empty" className="dim" role="status" hidden />
+    <dialog id="base-production-dialog" aria-labelledby="base-production-title">
+      <div className="account-dialog-heading"><DialogHeader><DialogTitle id="base-production-title">生产详情</DialogTitle><p id="base-production-scope" className="dim" /><p id="base-production-time" className="dim" /></DialogHeader><Button id="base-production-close" type="button" size="icon-sm" variant="ghost" aria-label="关闭生产详情"><X aria-hidden="true" /></Button></div>
+      <div id="base-production-body" />
+      <DialogFooter><Button id="base-production-settings" type="button" variant="outline">调整自动策略</Button><Button id="base-production-plan" type="button" variant="outline">查看排产入口</Button></DialogFooter>
+    </dialog>
     <div id="world-view" className="dim" role="status" aria-label="海面" />
     <div id="world-factories" />
     <div id="growth-overview" />

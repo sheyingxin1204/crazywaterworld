@@ -16,6 +16,7 @@ const settingsCss = readFileSync(new URL('./settings.css', import.meta.url), 'ut
 const giftCodeScript=readFileSync(new URL('./gift-codes-ui.js',import.meta.url),'utf8');
 const inventoryScript=readFileSync(new URL('./inventory-ui.js',import.meta.url),'utf8');
 const productionPlanningScript = readFileSync(new URL('./production-planning-ui.js', import.meta.url), 'utf8');
+const baseProductionScript = readFileSync(new URL('./base-production-ui.js', import.meta.url), 'utf8');
 const worldMapScript=readFileSync(new URL('./world-map-ui.js',import.meta.url),'utf8');
 const siliconOverviewScript = readFileSync(new URL('./silicon-overview-ui.js', import.meta.url), 'utf8');
 const siliconOverviewCss = readFileSync(new URL('./silicon-overview.css', import.meta.url), 'utf8');
@@ -1625,6 +1626,7 @@ function updateWorldProductionTimers() {
       delete badge.dataset.factoryActiveUntil;
     }
   }
+  updateBaseProductionStates();
 }
 
 const factoryFinishClock = new Intl.DateTimeFormat('zh-CN', {
@@ -1744,7 +1746,7 @@ function factoryCurrentProduction(factory, recipes) {
   return current;
 }
 
-function factoryProductionSection(factories, expanded, recipes, accelerators) {
+function factoryProductionSection(factories, expanded, recipes, accelerators, data = {}) {
   const headers = ['建筑', '类型', '等级', '当前产物', '自动生产', '游戏排队'];
   const result = table(headers, factories.map(b => {
     const button = component('ui-factory-toggle');
@@ -1757,16 +1759,22 @@ function factoryProductionSection(factories, expanded, recipes, accelerators) {
     const preview = el('div', 'factory-queue-preview', first ? '' : queued ? '—' : '未同步');
     if (first) preview.appendChild(factoryProduct(first, recipes));
     if (queued?.length > 1) preview.appendChild(el('small', 'dim', '共 ' + queued.length + ' 件'));
-    return [button, b.typeName || b.type, 'lv' + b.level, factoryCurrentProduction(b, recipes),
+    const currentProduct=el('div','factory-current'),info=smallButton('查看详情'),account=current;
+    currentProduct.appendChild(factoryCurrentProduction(b,recipes));
+    info.dataset.baseDetail='factory:'+b.buildingId;
+    info.onclick=()=>{if(current===account)openBaseProductionDetail('factory',b,data,info);};currentProduct.appendChild(info);
+    return [button, b.typeName || b.type, 'lv' + b.level, currentProduct,
       chip(b.autoEnabled ? 'ready' : 'unknown', b.autoEnabled == null ? '未同步' : b.autoEnabled ? '已开启' : '未开启'), preview];
   }), 'sea-records');
   const toggleAll = component('ui-button');
   toggleAll.type = 'button';
   const entries = Array.from(result.querySelectorAll('tbody tr'), (row, index) => {
     const factory = factories[index];
+    row.dataset.baseFacility='factory:'+factory.buildingId;row.dataset.baseStates=baseFacilityStates('factory',factory,recipes,data.stock).join(' ');
     const button = row.querySelector('[data-factory-production]');
     const detail = el('tr', 'factory-detail');
     detail.id = 'factory-slots-' + index;
+    detail.dataset.baseStates=row.dataset.baseStates;detail.dataset.baseParent=row.dataset.baseFacility;
     const cell = el('td');
     cell.colSpan = headers.length;
     detail.appendChild(cell);
@@ -1775,7 +1783,8 @@ function factoryProductionSection(factories, expanded, recipes, accelerators) {
     const setExpanded = open => {
       button.setAttribute('aria-expanded', String(open));
       button.setAttribute('aria-label', (open ? '收起' : '展开') + (factory.displayName || factory.buildingId) + '的生产格');
-      detail.hidden = !open;
+      detail.dataset.baseDetailExpanded=String(open);
+      detail.hidden = !open || !!row.hidden;
       clear(cell);
       if (open) {
         const sections = el('div', 'factory-detail-sections');
@@ -1788,22 +1797,26 @@ function factoryProductionSection(factories, expanded, recipes, accelerators) {
       setExpanded(detail.hidden);
       updateToggleAll();
     };
-    return { detail, setExpanded };
+    return { row, button, detail, setExpanded };
   });
   function updateToggleAll() {
-    const allOpen = entries.every(({ detail }) => !detail.hidden);
+    const visible=entries.filter(({row})=>!row.hidden);
+    const allOpen = visible.length>0&&visible.every(({button})=>button.getAttribute('aria-expanded')==='true');
+    toggleAll.disabled=!visible.length;
     toggleAll.textContent = allOpen ? '全部收起' : '全部展开';
     toggleAll.setAttribute('aria-label', toggleAll.textContent + '工厂明细');
     toggleAll.setAttribute('aria-expanded', String(allOpen));
   }
   toggleAll.setAttribute('aria-controls', entries.map(({ detail }) => detail.id).join(' '));
   toggleAll.onclick = () => {
-    const open = entries.some(({ detail }) => detail.hidden);
-    for (const { detail, setExpanded } of entries) {
+    const visible=entries.filter(({row})=>!row.hidden);
+    const open = visible.some(({ detail }) => detail.hidden);
+    for (const { detail, setExpanded } of visible) {
       if (detail.hidden === open) setExpanded(open);
     }
     updateToggleAll();
   };
+  toggleAll.dataset.factoryBulk='';toggleAll.refreshFactoryFilter=updateToggleAll;
   updateToggleAll();
   const section = buildingSection('工厂', 'world-factory-section', result, toggleAll);
   const counts = new Map();
@@ -1860,21 +1873,6 @@ function renderWorld(data) {
   $('world-view').textContent = '';
   const recipes = new Map((data.recipes || []).map(recipe => [recipe.productId, recipe]));
   const fbox = $('world-factories');
-  const summary = $('base-summary');
-  if (summary) {
-    const now = Date.now() + orderClockOffset;
-    const factories = data.factories ?? [];
-    const ready = factories.filter(f => f.jobs?.some(j => j.finishTime > 0 && j.finishTime * 1000 <= now));
-    const making = factories.filter(f => f.jobs?.some(j => j.finishTime * 1000 > now));
-    const tiles = [['工厂', factories.length], ['预计有成品',ready.length], ['生产中',making.length],
-      ['农田',data.farms?.length], ['居民订单',data.orders?.length]];
-    clear(summary);
-    for (const [label, value] of tiles) {
-      const row = el('div');
-      row.append(el('span', null, label), el('strong', null, value == null ? '待同步' : String(value)));
-      summary.append(row);
-    }
-  }
   const expanded = new Set([...fbox.querySelectorAll('[aria-expanded="true"]')].map(node => node.dataset.factoryProduction).filter(Boolean));
   const collapsed = new Set([...fbox.querySelectorAll('[data-building-list]')].filter(node => node.hidden).map(node => node.dataset.buildingList));
   const focusedFactory = document.activeElement?.dataset.factoryProduction;
@@ -1882,7 +1880,7 @@ function renderWorld(data) {
   clear(fbox);
   if (data.factories?.length) {
     const factories = [...data.factories].sort((a, b) => a.buildingId.localeCompare(b.buildingId, 'zh-CN', { numeric: true }));
-    fbox.appendChild(factoryProductionSection(factories, expanded, recipes, data.accelerators));
+    fbox.appendChild(factoryProductionSection(factories, expanded, recipes, data.accelerators, data));
   }
   if (data.farms?.length) {
     const plots = [...data.farms].sort((a, b) => a.plot.localeCompare(b.plot, 'zh-CN', { numeric: true }));
@@ -1904,8 +1902,12 @@ function renderWorld(data) {
       const recipe = recipes.get(plot.productId);
       const crop = recipe ? planMaterialList([{ id: plot.productId, name: plot.productName, num: recipe.output }], recipes)
         : plot.productName || plot.productId || '—';
-      return [plot.displayName || plot.plot, plot.level == null ? '未同步' : 'lv' + plot.level, crop, status];
+      const detail=smallButton('查看详情'),account=current,controls=el('div','farm-current');
+      detail.dataset.baseDetail='farm:'+plot.plot;detail.onclick=()=>{if(current===account)openBaseProductionDetail('farm',plot,data,detail);};
+      controls.append(typeof status==='string'?el('span',null,status):status,detail);
+      return [plot.displayName || plot.plot, plot.level == null ? '未同步' : 'lv' + plot.level, crop, controls];
     }), 'sea-records');
+    for(const [index,row]of [...farmTable.querySelectorAll('tbody tr')].entries()){row.dataset.baseFacility='farm:'+plots[index].plot;row.dataset.baseStates=baseFacilityStates('farm',plots[index],recipes,data.stock).join(' ');}
     const section = buildingListSection('农田', 'world-farm-section', farmTable, collapsed);
     const counts = new Map();
     const now = (Date.now() + orderClockOffset) / 1000;
@@ -1954,6 +1956,7 @@ function renderWorld(data) {
     obox.appendChild(ordersTable);
   } else obox.appendChild(el('p','dim','暂无居民订单'));
   renderInventory(data.stock);
+  renderBaseProductionSummary(data,recipes);
 }
 
 let worldVersion = 0, worldRead = null, displayedWorldAccount;
@@ -1970,7 +1973,7 @@ function refreshManualWorld(force = false) {
     worldVersion++;
     worldRead = null;
     for (const id of ['world-factories', 'world-orders', 'world-stock']) clear($(id));
-    if ($('base-summary')) clear($('base-summary'));
+    resetBaseProductionView();
     if (!available) $('world-view').textContent = !account ? '请先选择账号' : snapshot.paused ? '账号已暂停，可查看已保存配置' : '账号已断开连接，可查看已保存配置';
   }
   if (!available || worldRead?.account === account) return;
@@ -1982,7 +1985,8 @@ function refreshManualWorld(force = false) {
   }).catch(error => {
     if (version === worldVersion && current === account) {
       $('inventory-status').textContent='库存读取失败，请重试';
-      $('world-view').textContent = '海面数据读取失败，请重新打开「建筑一览」重试。';
+      $('world-view').textContent = '基地数据读取失败，请重新打开「基地」重试。';
+      baseProductionReadFailed();
       reportError(error);
     }
   }).finally(() => {
@@ -2597,6 +2601,7 @@ ${siliconOverviewScript}
 ${resourceFieldsScript}
 ${inventoryScript}
 ${productionPlanningScript}
+${baseProductionScript}
 ${settingsScript}
 ${settingsHistoryScript}
 ${giftCodeScript}
@@ -2617,6 +2622,7 @@ consoleStore.subscribe((state, previous) => {
 function activateConsolePage(button, resource = selectedResource, settingKey, area) {
     const isResource = button.dataset.tab === 'resources';
     const target = isResource ? resource : button.dataset.tab;
+    if(target!=='manual'&&$('base-production-dialog').open)closeBaseProductionDetail(false);
     if (target !== 'giftcodes' && $('gift-redeem-dialog').open) closeGiftConfirmation();
     // 当前历史记录随刷新保留；离开锚点对应的页面时移除旧地址。
     const staleAnchor = (target !== 'settings' && location.hash.startsWith('#config-group-'))

@@ -880,3 +880,25 @@ summary.plan-material-label::after { width:12px; height:12px }
 #account-details { min-width:0; min-height:0; overflow:auto; overscroll-behavior:contain }
 #account-info-dialog .who .item { min-width:0; max-width:100% }
 #account-info-dialog .who .v { min-width:0; max-width:100%; overflow-wrap:anywhere }
+
+#base-production-note { font-size:12px; line-height:1.7 }
+#base-production-empty { padding:12px; border:1px dashed var(--border); border-radius:12px }
+.farm-current { display:flex; flex-wrap:wrap; align-items:center; gap:8px }
+#base-production-dialog { inset:0; margin:0 0 0 auto; width:min(620px,calc(100vw - 24px)); max-width:none; height:100dvh; max-height:100dvh; border-radius:18px 0 0 18px; padding:24px }
+#base-production-dialog[open] { grid-template-rows:auto minmax(0,1fr) auto; overflow:hidden }
+#base-production-dialog .account-dialog-heading p { font-size:12px; line-height:1.6; overflow-wrap:anywhere }
+#base-production-body { display:grid; align-content:start; gap:16px; min-height:0; min-width:0; overflow:auto; overscroll-behavior:contain }
+#base-production-body h3 { font-size:18px; margin:0 0 10px }
+#base-production-body h4 { font-size:15px; margin:16px 0 8px }
+#base-production-body .factory-slot { min-width:0 }
+.base-material-details { padding-top:16px; border-top:1px solid var(--border) }
+.base-material-details>p { font-size:12px; line-height:1.7 }
+.base-material-sources summary { cursor:pointer; overflow-wrap:anywhere }
+.base-material-sources p { font-size:12px; line-height:1.6; max-width:22rem; white-space:normal }
+.base-product-materials>.plan-material-roots { margin-top:12px }
+.base-production-condition { color:var(--warning); line-height:1.7 }
+@media(max-width:768px) {
+  #base-production-dialog { inset:auto 0 0; margin:0; width:100%; max-width:100%; height:auto; max-height:90dvh; padding:16px; border-radius:18px 18px 0 0 }
+  #base-production-dialog [data-slot=dialog-footer] { display:flex; flex-wrap:wrap; gap:8px }
+  #base-production-dialog [data-slot=dialog-footer]>button { flex:1 }
+}

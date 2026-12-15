@@ -1,5 +1,7 @@
 import { newStateFunction } from './fixtures/console-state.mjs';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+const baseProductionScript=fs.readFileSync(new URL('../src/base-production-ui.js',import.meta.url),'utf8');
 import { PAGE } from '../src/page.mjs';
 import { inventoryStockRows } from '../src/world.mjs';
 
@@ -29,6 +31,7 @@ function element(tag = 'div', className = '', value = '') {
     },
     querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; },
     focus() { this.focused = true; },
+    getAttribute(name) { return this.attributes[name] ?? null; },
     setAttribute(name, value) {
       this.attributes[name] = String(value);
       if (name.startsWith('data-')) {
@@ -45,7 +48,7 @@ function element(tag = 'div', className = '', value = '') {
 }
 
 function matches(node, selector) {
-  if (selector === 'h2') return node.tagName === 'h2';
+  if (/^[a-z][a-z0-9]*$/.test(selector)) return node.tagName === selector;
   const match = selector.match(/^(?:([a-z]+))?\[([^=\]]+)(?:="([^"]*)")?\]$/);
   assert(match, '测试夹具未支持选择器 ' + selector);
   const [, tag, attribute, expected] = match;
@@ -111,6 +114,7 @@ function fixture() {
       return card;
     }, iconEl = () => el('img');
     const renderInventory = () => {}, fmt = value => String(value);
+    const smallButton=text=>el('button','',text);
     const resetInventory = () => {};
     const call = (...args) => env.call ? env.call(...args) : new Promise(() => {});
     const snapshot = { paused: false }, disconnected = new Set();
@@ -119,6 +123,7 @@ function fixture() {
     ${script.slice(script.indexOf('function orderState('), script.indexOf('const pendingResidentOrders'))}
     env.orderState = orderState;
     ${script.slice(durationStart, durationEnd)}
+    ${baseProductionScript}
     ${script.slice(start, end)}
     ${script.slice(end, refreshEnd)}
     env.render = renderWorld;
