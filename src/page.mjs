@@ -633,10 +633,20 @@ for (const [id, filtered] of [['log-all', false], ['log-issues', true]]) {
     updateLogSummary();
   };
 }
+let logLastReceivedAt=0;
+function paintLogStreamStatus(phase){
+  const notice=$('log-stream-status');
+  notice.hidden=phase==='open';
+  notice.textContent=phase==='connecting'?'正在连接实时日志…':phase==='open'?'':
+    '实时日志暂时不可用，正在重新连接。'+(logLastReceivedAt?'最后接收于 '+when(logLastReceivedAt)+'。':'')+'已有记录保留，断线期间的结果尚未同步。';
+}
 function subscribe() {
   updateLogSummary();
   if (stream) return;
+  paintLogStreamStatus('connecting');
   stream = new EventSource('/api/events?scope=all');
+  stream.onopen=()=>{logLastReceivedAt=Date.now();paintLogStreamStatus('open');};
+  stream.onerror=()=>paintLogStreamStatus('error');
   stream.addEventListener('logs-cleared', event => clearLogBefore(JSON.parse(event.data)));
   stream.addEventListener('lineup-changed', event => {
     const { account } = JSON.parse(event.data);
@@ -653,6 +663,7 @@ function subscribe() {
     }, 300);
   });
   stream.onmessage = (event) => {
+    logLastReceivedAt=Date.now();paintLogStreamStatus('open');
     const entry = JSON.parse(event.data);
     appendLog(entry);
     if ((entry.extra?.pauseChanged || entry.extra?.loginBlocked) && entry.account === current) void loadAccounts(false);
@@ -2660,9 +2671,9 @@ function activateConsolePage(button, resource = selectedResource, settingKey, ar
 }
 $('home-root').addEventListener('role-journal', () => {
   if (!current || $('journal-dialog').open) return;
-  const previous = { logAccount, logGroup, onlyIssues };
+  const previous = { logAccount, logGroup, onlyIssues },scrollTop=logEl.scrollTop;
   stateActions.setView({ logAccount:current, logGroup:'all', onlyIssues:false });
-  $('journal-dialog').addEventListener('close', () => stateActions.setView(previous), { once:true });
+  $('journal-dialog').addEventListener('close', () => {stateActions.setView(previous);logEl.scrollTop=scrollTop;}, { once:true });
   openJournal();
 });
 $('automation-root').addEventListener('plan-saved', () => {void refreshLoop();});

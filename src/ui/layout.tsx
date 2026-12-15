@@ -69,7 +69,7 @@ export function chrome() {
 
 export function journal() {
   return renderToStaticMarkup(<dialog id="journal-dialog" aria-label="运行日志"><aside id="journal" aria-label="运行日志">
-    <DialogHeader><DialogTitle className="journal-title">运行日志<Badge id="log-count">0</Badge></DialogTitle></DialogHeader>
+    <DialogHeader><DialogTitle className="journal-title">运行日志<Badge id="log-count">0</Badge></DialogTitle><p id="log-stream-status" className="dim" role="status" aria-live="polite" hidden /></DialogHeader>
     <Button id="logs-close" size="icon-sm" variant="ghost" aria-label="关闭运行日志"><X aria-hidden="true" /></Button>
     <div className="log-filter-row"><span className="log-filter-label" id="log-groups-label">分类</span><div id="log-tabs" className="log-tags" role="tablist" aria-labelledby="log-groups-label">
       {["全部", ...Object.keys(LOG_GROUPS)].map((name, index) => <button key={name} type="button" id={`log-tab-${index}`} className="log-tag log-group-tag" data-tone={LOG_GROUP_TONES[name] || "neutral"} role="tab" data-log-group={index === 0 ? "all" : name} aria-selected={index === 0} aria-controls="log-panel" tabIndex={index === 0 ? 0 : -1}>{name}<span data-log-group-count="">0</span></button>)}

@@ -203,9 +203,14 @@ try {
   await second.locator('#log-clear').click();
   await page.waitForFunction(() => !document.querySelector('#log [data-account="logs-b"]'));
   for (const response of streams) response.destroy();
+  await page.locator('#log-stream-status:not([hidden])').waitFor();
+  assert.match(await page.locator('#log-stream-status').innerText(), /最后接收于.*已有记录保留/);
+  assert(await page.locator('#log .row').count() > 0, '失去事件流仍保留已有记录');
+  await page.screenshot({ path: path.join(output, 'logs-stream-reconnecting.png'), animations: 'disabled' });
   app.emit(b, 'info', '重连后收到乙账号新日志', { category: 'alliance' });
   await page.locator('#log .log-message').filter({ hasText: '重连后收到乙账号新日志' }).waitFor();
   assert.equal(await page.locator('#log .log-message').filter({ hasText: '城战舰队等待维修' }).count(), 0);
+  assert(await page.locator('#log-stream-status').isHidden(), '事件流恢复后清除失联提示');
   await second.close();
   console.log('通过：备注刷新、文本安全渲染、多窗口清空与SSE重连回放');
 
@@ -226,6 +231,15 @@ try {
     return Math.abs(row.getBoundingClientRect().top - before);
   });
   assert(scrolled <= 1, '新日志不应打断正在查看的历史位置');
+  const previousScroll = await page.locator('#log').evaluate(node => node.scrollTop);
+  await page.locator('#logs-close').click();
+  await page.locator('#home-root').evaluate(node => node.dispatchEvent(new Event('role-journal')));
+  assert.equal(await page.locator('#log-account-tabs [aria-pressed=true]').getAttribute('data-log-account'), 'logs-b');
+  await page.locator('#logs-close').click();
+  await page.locator('#logs-open').click();
+  assert.equal(await page.locator('#log-account-tabs [aria-pressed=true]').getAttribute('data-log-account'), 'logs-a');
+  assert(Math.abs(await page.locator('#log').evaluate(node => node.scrollTop) - previousScroll) <= 1, '从报告返回后恢复原筛选的历史位置');
+  assert.equal(await page.evaluate(() => current), 'logs-b');
   await page.locator('#log-account-tabs [data-log-account="all"]').click();
   await page.evaluate(() => { seen.clear(); clear(logEl); updateLogSummary(); });
   app.emit(a, 'info', '工厂完成木板生产', { category: 'production' });
@@ -274,6 +288,15 @@ try {
     const clear = $('log-clear').getBoundingClientRect(), issues = $('log-issues').getBoundingClientRect();
     return { logBottom: log.bottom, logHeight: log.height, right: actions.right, width: innerWidth, height: innerHeight, sameRow: Math.abs((clear.top + clear.bottom - issues.top - issues.bottom) / 2) <= 1 };
   });
+  await touch.evaluate(() => paintLogStreamStatus('error'));
+  const lostLayout = await touch.evaluate(() => {
+    const log = $('log').getBoundingClientRect(), close = $('logs-close').getBoundingClientRect();
+    return { fits: document.documentElement.scrollWidth <= innerWidth, usable: log.height >= 200 && log.bottom <= innerHeight,
+      close: close.top >= 0 && close.bottom <= innerHeight };
+  });
+  assert.deepEqual(lostLayout, { fits: true, usable: true, close: true });
+  await touch.screenshot({ path: path.join(output, 'logs-stream-reconnecting-320.png'), animations: 'disabled' });
+  await touch.evaluate(() => paintLogStreamStatus('open'));
   await checkTagStrip(touch, 'log-tabs', true);
   const accountStrip = await checkTagStrip(touch, 'log-account-tabs', true);
   assert(touchLayout.right <= touchLayout.width, JSON.stringify(touchLayout));

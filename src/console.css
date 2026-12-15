@@ -707,6 +707,7 @@ summary.plan-material-label::after { width:12px; height:12px }
 /* ---- 运行日志 ---- */
 #journal { display:grid; grid-template-rows:auto auto auto auto minmax(0,1fr); gap:16px; min-width:0; min-height:0; scroll-margin:12px }
 #journal-dialog { position:relative }
+#log-stream-status { margin-top:8px; padding-right:28px; color:var(--warning); font-size:12px; line-height:1.6; overflow-wrap:anywhere }
 #logs-close { position:absolute; top:12px; right:12px }
 .journal-title { display:flex; align-items:center; gap:8px; padding-right:32px }
 .log-filter-row { display:grid; grid-template-columns:28px minmax(0,1fr); align-items:center; gap:8px; min-width:0 }
