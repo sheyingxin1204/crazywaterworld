@@ -120,6 +120,7 @@ function fixture(rows = [
     ${accountScript}
     ${pollingScript}
     env.api = {
+      setDetailOwner(id){accountInfoOwner=id;},
       connectionStatus, renderAccountOptions, paintConnection, setBusy,
       setAccountStatus, refreshAccountStatuses, loadAccounts, selectLoadedAccount, refreshOverview, renderHostingControl,
       current: () => current, rows: () => accounts, snapshot: () => snapshot,
@@ -341,6 +342,7 @@ await test('未连接的账号详情保持缓存，定时总览仅刷新已连�
   env.node('tab-heroes').classList.add('hidden');
   env.node('tab-account').classList.remove('hidden');
   env.node('account-info-dialog').open = true;
+  env.api.setDetailOwner(env.api.current());
   await env.api.refreshOverview();
   assert.equal(env.calls.length, 0, '打开未连接详情不会由定时刷新自动登录游戏');
   env.api.setAccountStatus('account-a', { connected: true });

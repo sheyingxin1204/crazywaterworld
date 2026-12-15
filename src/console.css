@@ -853,3 +853,10 @@ summary.plan-material-label::after { width:12px; height:12px }
 #gift-redeem-notice { color:var(--warning) }
 #gift-redeem-notice:empty { display:none }
 @media(max-width:768px) { .gift-redeem-actions { position:sticky; top:calc(var(--header-h,0px) + 8px); z-index:5; border:1px solid var(--border); box-shadow:0 4px 12px #04223212 } #gift-target-summary { flex:1; font-size:13px } }
+
+#account-info-dialog[open] { grid-template-rows:auto auto minmax(0,1fr); max-height:90dvh; overflow:hidden }
+.account-info-toolbar { display:grid; gap:8px; min-width:0; overflow-wrap:anywhere }
+#account-info-notice:empty { display:none }
+#account-details { min-width:0; min-height:0; overflow:auto; overscroll-behavior:contain }
+#account-info-dialog .who .item { min-width:0; max-width:100% }
+#account-info-dialog .who .v { min-width:0; max-width:100%; overflow-wrap:anywhere }

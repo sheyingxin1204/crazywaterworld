@@ -774,6 +774,24 @@ function refreshAccountStatuses() {
 }
 
 let accountDetailsOwner=null;
+let accountInfoOwner=null,accountInfoGeneration=0,accountInfoRead=0,accountInfoBusy=false,accountInfoWorldBusy=false;
+function accountInfoStatus(owner=accountInfoOwner||current){
+  return owner===current?snapshot:accounts.find(account=>account.id===owner)?.status||{};
+}
+function closeAccountInfo(){
+  accountInfoOwner=null;accountInfoGeneration++;accountInfoRead++;accountInfoBusy=false;accountInfoWorldBusy=false;
+  $('account-info-dialog').close();
+}
+function accountInfoMatches(owner,generation=accountInfoGeneration){
+  return $('account-info-dialog').open&&accountInfoOwner===owner&&generation===accountInfoGeneration&&accounts.some(account=>account.id===owner);
+}
+function paintAccountInfoControls(){
+  const owner=accountInfoOwner||current,status=accountInfoStatus(owner);
+  const unavailable=!owner||status.paused||status.reconnecting||connectingAccounts.has(owner);
+  $('account-info-refresh').disabled=!!unavailable||accountInfoBusy;
+  $('account-info-refresh').textContent=accountInfoBusy?'正在读取…':status.connected?'刷新资料':'连接并读取';
+  $('load-worlds').disabled=$('enter-world').disabled=!!unavailable||accountInfoBusy||accountInfoWorldBusy;
+}
 function renderHostingControl() {
   const resume = snapshot.paused || (snapshot.loginBlocked && !snapshot.reconnecting);
   const running = snapshot.looping || snapshot.reconnecting;
@@ -798,8 +816,9 @@ function renderAccountSelect() {
     accountDetailsOwner=current;
     clear($('worlds'));$('worlds-hint').textContent='';$('world-input').value='';
     $('who').textContent=current?'等待连接':'未选择账号';$('res').textContent='';
-    if ($('account-info-dialog').open) $('account-info-dialog').close();
+    if ($('account-info-dialog').open) closeAccountInfo();
   }
+  if(accountInfoOwner&&!accounts.some(account=>account.id===accountInfoOwner))closeAccountInfo();
   if(worldMapOwner!==null&&worldMapOwner!==current)resetWorldMap();
   siliconAccountChanged();
   resourceFieldsAccountChanged();
@@ -810,8 +829,7 @@ function renderAccountSelect() {
   paintConnection();
   $('connect').disabled = snapshot.paused || snapshot.reconnecting || snapshot.connected || connectingAccounts.has(current) || !accounts.length;
   $('connect').hidden = !current || snapshot.connected || snapshot.paused || snapshot.reconnecting || snapshot.loginBlocked;
-  $('account-info-refresh').disabled = !current || snapshot.paused || snapshot.reconnecting || connectingAccounts.has(current);
-  $('account-info-refresh').textContent = snapshot.connected ? '刷新资料' : '连接并读取';
+  paintAccountInfoControls();
   if (!$('tab-account').classList.contains('hidden')) renderAccounts();
 }
 
@@ -1002,19 +1020,20 @@ function renderWho(view) {
   }
 }
 
+function renderAccountInfoData(data) {
+  renderWho(data);
+  const res=clear($('res'));
+  for(const entry of data.resources||[])res.appendChild(cell(entry.icon,18,entry.name,entry.amount==null?'未取得':fmt(entry.amount),false));
+  if(!res.childElementCount)res.appendChild(el('span','dim','暂无已同步资源'));
+}
 function renderOverview(data) {
   stateActions.setGameData(current, 'overview', data);
-  renderWho(data);
-
-  const res = clear($('res'));
-  for (const entry of data.resources || []) res.appendChild(cell(entry.icon, 18, entry.name, entry.amount == null ? '未取得' : fmt(entry.amount), false));
-  if (!res.childElementCount) res.appendChild(el('span', 'dim', '暂无数据'));
-
+  if(!$('account-info-dialog').open||accountInfoOwner===current)renderAccountInfoData(data);
 }
 
 let overviewPending = false;
 async function refreshOverview() {
-  if (overviewPending===current || !current || snapshot.paused || snapshot.loginBlocked || disconnected.has(current) || document.hidden || ($('tab-overview').classList.contains('hidden')&&$('tab-heroes').classList.contains('hidden')&&(!$('account-info-dialog').open||!snapshot.connected))) return;
+  if (overviewPending===current || !current || snapshot.paused || snapshot.loginBlocked || disconnected.has(current) || document.hidden || ($('tab-overview').classList.contains('hidden')&&$('tab-heroes').classList.contains('hidden')&&(!$('account-info-dialog').open||accountInfoOwner!==current||!snapshot.connected))) return;
   const account = current;
   const statusRevision = accountStatusRevision;
   overviewPending = account;
@@ -2107,17 +2126,7 @@ function createAccountCard(id) {
   action('login-settings').onclick = () => {
     if (accounts.some(account => account.id === id)) stateActions.setView({ loginSettingsAccountId: id });
   };
-  action('details').onclick = async () => {
-    if (!await useAccountCard(id)) return;
-    const account = accounts.find(row => row.id === id);
-    if (!account || current !== id) return;
-    $('account-info-title').textContent = (account.label || account.lastSeen?.nickname || account.title) + ' · 账号详情';
-    renderWho({ account, player: account.lastSeen, status: snapshot });
-    if (!snapshot.connected) $('res').textContent = '连接后读取资源';
-    $('account-info-dialog').showModal();
-    $('account-info-close').focus();
-    if (snapshot.connected) void refreshOverview();
-  };
+  action('details').onclick = () => openAccountInfo(id);
   action('rename').onclick = async () => {
     card.querySelector('details').open = false;
     const account = accounts.find(row => row.id === id);
@@ -2173,7 +2182,7 @@ function renderAccounts() {
         ? account.loginWorldName + '（现 ' + seen.worldName + '）' : seen?.worldName || account.loginWorldName || '待连接读取',
       level: seen?.level == null ? '—' : String(seen.level),
       power: seen?.power == null ? '—' : fmt(seen.power),
-      seen: seen?.at ? '更新于 ' + when(seen.at) : '连接后更新角色资料',
+      seen: seen?.at ? '最后同步 ' + when(seen.at) : '连接后更新角色资料',
     };
     for (const [name, value] of Object.entries(fields)) {
       const field = card.querySelector('[data-account-field="' + name + '"]');
@@ -2201,23 +2210,59 @@ function renderAccounts() {
   });
 }
 
-$('account-info-close').onclick = () => $('account-info-dialog').close();
-$('account-info-refresh').onclick = async () => {
-  if ($('account-info-refresh').disabled) return;
-  const owner = current;
-  $('account-info-refresh').disabled = true;
-  try {
-    if (!snapshot.connected) await $('connect').onclick();
-    if (owner === current && snapshot.connected) await refreshOverview();
-  } finally {
-    renderAccountSelect();
+function openAccountInfo(id){
+  const account=accounts.find(row=>row.id===id);
+  if(!account)return;
+  accountInfoOwner=id;accountInfoGeneration++;accountInfoRead++;accountInfoBusy=false;accountInfoWorldBusy=false;
+  const status=accountInfoStatus(id),seen=account.lastSeen;
+  $('account-info-title').textContent=(account.label||seen?.nickname||account.title)+' · 账号详情';
+  $('account-info-scope').textContent=(id===current?'当前账号':'后台账号')+' · '+(seen?.worldName||account.loginWorldName||'区服待同步')+(seen?.at?' · 最后同步 '+when(seen.at):'');
+  $('account-info-notice').textContent='';
+  clear($('worlds'));$('worlds-hint').textContent='';$('world-input').value='';$('account-details').scrollTop=0;
+  renderWho({account,player:seen,status});
+  $('res').textContent=status.connected?'正在读取资源…':'连接后读取资源';
+  $('account-info-dialog').showModal();$('account-info-close').focus();paintAccountInfoControls();
+  if(status.connected&&!status.paused)void refreshAccountInfo(false);
+}
+async function refreshAccountInfo(connect){
+  const owner=accountInfoOwner,generation=accountInfoGeneration,status=accountInfoStatus(owner);
+  if(!accountInfoMatches(owner,generation)||accountInfoBusy||status.paused||status.reconnecting||connectingAccounts.has(owner))return;
+  const read=++accountInfoRead;accountInfoBusy=true;paintAccountInfoControls();
+  $('account-info-notice').textContent='';
+  let connecting=false;
+  try{
+    if(!status.connected){
+      if(!connect)return;
+      connecting=true;stateActions.setFlag('connecting',owner,true);renderAccountSelect();
+      await call('/api/connect?account='+encodeURIComponent(owner),{method:'POST'});
+      stateActions.setFlag('disconnected',owner,false);
+      await refreshAccountStatuses();
+    }
+    if(!accountInfoMatches(owner,generation)||read!==accountInfoRead)return;
+    const data=await call('/api/overview?account='+encodeURIComponent(owner));
+    if(!accountInfoMatches(owner,generation)||read!==accountInfoRead)return;
+    stateActions.setGameData(owner,'overview',data);
+    renderAccountInfoData(data);
+    $('account-info-notice').textContent='资料读取于 '+when(Date.now());
+  }catch(error){
+    if(accountInfoMatches(owner,generation)&&read===accountInfoRead)$('account-info-notice').textContent='资料读取失败：'+error.message;
+    reportError(error,'读取账号详情',owner);
+  }finally{
+    if(connecting)stateActions.setFlag('connecting',owner,false);
+    if(accountInfoMatches(owner,generation)&&read===accountInfoRead){accountInfoBusy=false;paintAccountInfoControls();}
+    if(connecting)void refreshAccountStatuses();
   }
-};
+}
+$('account-info-close').onclick=closeAccountInfo;
+$('account-info-dialog').oncancel=event=>{event.preventDefault();closeAccountInfo();};
+$('account-info-dialog').onclose=()=>{if(!$('account-info-dialog').open){accountInfoOwner=null;accountInfoGeneration++;accountInfoRead++;accountInfoBusy=false;accountInfoWorldBusy=false;}};
+$('account-info-refresh').onclick=()=>{if(!$('account-info-refresh').disabled)void refreshAccountInfo(true);};
 
-async function renderWorlds() {
-  const owner=current;
-  const data = await call('/api/worlds');
-  if(owner!==current)return;
+async function renderWorlds(owner=accountInfoOwner||current) {
+  const generation=accountInfoGeneration;
+  if(!accountInfoMatches(owner,generation))return;
+  const data = await call('/api/worlds?account='+encodeURIComponent(owner));
+  if(!accountInfoMatches(owner,generation))return;
   const box = clear($('worlds'));
   for (const world of data.recentWorlds) {
     const role = world.role || {};
@@ -2227,22 +2272,23 @@ async function renderWorlds() {
     if (role.worldId && role.worldId !== world.worldId) top.appendChild(el('span', 'id', '合服后 -> ' + (role.worldName ? role.worldName + '（' + role.worldId + '）' : role.worldId)));
     top.appendChild(el('span', 'id', (role.nickname || '') + ' lv' + (role.level ?? '') + ' 战力' + fmt(role.power) + ' 上次登录 ' + (when(role.lastLoginTime) || '未知')));
     const enter = smallButton('进入');
-    enter.onclick = () => enterWorld(world.worldId);
+    enter.onclick = () => enterWorld(world.worldId,owner);
     top.appendChild(enter);
     if (role.id) {
       const save = smallButton(world.saved ? '已添加' : '添加角色');
       save.disabled = world.saved;
       save.onclick = async () => {
+        if(!accountInfoMatches(owner,generation))return;
         save.disabled = true;
         try {
           await call('/api/worlds/save-role?account=' + encodeURIComponent(owner), {
             method: 'POST', body: JSON.stringify({ confirm: true, worldId: world.worldId }),
           });
-          if (current !== owner) return;
+          if (!accountInfoMatches(owner,generation)) return;
           save.textContent = '已添加';
           await loadAccounts(false);
           renderAccounts();
-        } catch (error) { save.disabled = false; reportError(error); }
+        } catch (error) { save.disabled = false; reportError(error,'添加区服角色',owner); }
       };
       top.appendChild(save);
     }
@@ -2253,37 +2299,43 @@ async function renderWorlds() {
   else box.appendChild(el('div', 'dim', '共 ' + data.recentWorlds.length + ' 个区服，分组 ' + data.latestGroupId));
 }
 
-async function enterWorld(worldId) {
-  const owner=current;
+async function enterWorld(worldId,owner=accountInfoOwner||current) {
+  const generation=accountInfoGeneration;
+  if(!accountInfoMatches(owner,generation))return;
   $('worlds-hint').textContent = '进入 ' + worldId + ' ...';
   try {
-    const data = await call('/api/worlds/enter', { method: 'POST', body: JSON.stringify({ confirm: true, worldId, fromWorldId: 0 }) });
-    if(owner!==current)return;
+    const data = await call('/api/worlds/enter?account='+encodeURIComponent(owner), { method: 'POST', body: JSON.stringify({ confirm: true, worldId, fromWorldId: 0 }) });
+    if(!accountInfoMatches(owner,generation))return;
     const role = data.player || {};
     $('worlds-hint').textContent = '已在 ' + (role.worldName ? role.worldName + '（' + worldId + '）' : worldId) + '：' + (role.nickname || '') + ' lv' + (role.level ?? '') + ' 战力' + fmt(role.power);
     await loadAccounts(false);
     renderAccounts();
-    refreshOverview();
+    if(owner===current)refreshOverview();else void refreshAccountInfo(false);
   } catch (error) {
-    $('worlds-hint').textContent = '';
-    reportError(error);
+    if(!accountInfoMatches(owner,generation))return;
+    $('worlds-hint').textContent = '进服失败：'+error.message;
+    reportError(error,'进入区服',owner);
   }
 }
 
 $('load-worlds').onclick = async () => {
-  $('worlds-hint').textContent = '加载中 ...';
+  const owner=accountInfoOwner,generation=accountInfoGeneration;
+  if($('load-worlds').disabled||!accountInfoMatches(owner,generation))return;
+  accountInfoWorldBusy=true;paintAccountInfoControls();$('worlds-hint').textContent='正在读取区服…';
   try {
-    await renderWorlds();
-    $('worlds-hint').textContent = '';
-  } catch (error) {
-    $('worlds-hint').textContent = '';
-    reportError(error);
+    await renderWorlds(owner);
+    if(accountInfoMatches(owner,generation))$('worlds-hint').textContent='';
+  } catch(error) {
+    if(accountInfoMatches(owner,generation))$('worlds-hint').textContent='区服读取失败：'+error.message;
+    reportError(error,'读取区服',owner);
+  } finally {
+    if(accountInfoMatches(owner,generation)){accountInfoWorldBusy=false;paintAccountInfoControls();}
   }
 };
 $('enter-world').onclick = () => {
   const worldId = Number($('world-input').value.trim());
-  if (!worldId) {
-    $('worlds-hint').textContent = '先填 worldId';
+  if (!Number.isSafeInteger(worldId)||worldId<=0) {
+    $('worlds-hint').textContent = '请输入有效的正整数区服 ID';
     return;
   }
   enterWorld(worldId);

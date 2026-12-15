@@ -296,7 +296,8 @@ export function accountPage() {
 
     <dialog id="account-info-dialog" aria-labelledby="account-info-title">
       <div className="account-dialog-heading"><DialogHeader><DialogTitle id="account-info-title" className="leading-snug">账号详情</DialogTitle></DialogHeader><Button id="account-info-close" type="button" size="icon-sm" variant="ghost" aria-label="关闭账号详情"><X aria-hidden="true" /></Button></div>
-      <div className="bar"><Button id="account-info-refresh" type="button" variant="outline">连接并读取</Button></div>
+      <div className="account-info-toolbar"><p id="account-info-scope" className="dim" /><p id="account-info-notice" className="dim" role="status" aria-live="polite" />
+      <div className="bar"><Button id="account-info-refresh" type="button" variant="outline">连接并读取</Button></div></div>
       <div id="account-details">
         <h4>角色概况</h4><div className="who" id="who">等待连接</div>
         <h4>资源</h4><div className="resource-strip" id="res">连接后显示</div>
