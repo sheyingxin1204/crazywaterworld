@@ -29,8 +29,13 @@ import "./shell.css";
 import "./sections.css";
 
 const pages = {
+  automation: [
+    "自动化中心",
+    Settings2,
+    "保留已有计划，预览差异后再决定是否保存。",
+  ],
   settings: [
-    "挂机配置",
+    "高级配置",
     Settings2,
     "按角色自动保存，切换分组可查看各项执行条件。",
   ],
@@ -226,6 +231,7 @@ function HarborLinks({
 
 const pageArt: Partial<Record<Page, string>> = {
   settings: "toolbox",
+  automation: "teal",
   dailies: "teal",
   manual: "building",
   inventory: "wood",
@@ -245,6 +251,53 @@ const shortcuts: Partial<Record<Page, [string, string]>> = {
   guild: ["alliance", "联盟配置"],
   inventory: ["resources", "资源设置"],
 };
+const quickGroups: Partial<Record<Page, [string, string][]>> = {
+  manual: [
+    ["factory", "工厂"],
+    ["farm", "农田"],
+    ["gather", "采集"],
+    ["resident", "居民订单"],
+    ["cargo", "贸易港"],
+    ["events", "随机事件"],
+    ["pet", "海兽"],
+    ["museum", "博物馆"],
+  ],
+  heroes: [
+    ["hero-recruit", "英雄招募"],
+    ["appointments", "英雄任命"],
+    ["forge", "装备锻造"],
+    ["antique", "藏品养成"],
+    ["antique-recruit", "藏品招募"],
+  ],
+  stages: [
+    ["pirate-hunt", "海盗"],
+    ["worldBoss", "世界 Boss"],
+    ["fleet-dispatch", "舰队调度"],
+    ["arena", "竞技场"],
+    ["league", "积分赛"],
+  ],
+  "world-map-fleets": [
+    ["cityWar", "联盟城战"],
+    ["treasure", "万吨巨轮"],
+    ["radar", "联盟情报"],
+    ["fleet-dispatch", "舰队调度"],
+  ],
+  guild: [
+    ["guildFort", "工事捐赠"],
+    ["cityWar", "联盟城战"],
+    ["radar", "联盟情报"],
+  ],
+  activities: [
+    ["daily-weekly", "周期活动"],
+    ["weekly-activities", "军备竞赛"],
+    ["river-series", "限时联动"],
+  ],
+  dailies: [
+    ["daily-actions", "日常行动"],
+    ["ad-rewards", "广告奖励"],
+    ["gold", "每日点金"],
+  ],
+};
 function PageTitle({ current, account }: { current: Page; account: string }) {
   const [title, Icon, description] = pages[current];
   const art = pageArt[current];
@@ -262,6 +315,16 @@ function PageTitle({ current, account }: { current: Page; account: string }) {
           <h2>{title}</h2>
           <p>{description}</p>
         </div>
+        {current === "automation" && (
+          <button
+            type="button"
+            className="center-advanced"
+            onClick={() => navigate("settings")}
+          >
+            高级配置
+            <ArrowRight aria-hidden="true" />
+          </button>
+        )}
         {current === "settings" && account && (
           <button
             className="preview-jump"
@@ -300,6 +363,16 @@ function PageTitle({ current, account }: { current: Page; account: string }) {
           </nav>
         )}
       </div>
+      {account && quickGroups[current] && (
+        <nav className="playbook" aria-label="自动化设置快捷入口">
+          <span>自动化设置</span>
+          {quickGroups[current]?.map(([key, label]) => (
+            <a href={`#config-group-${key}`} key={key}>
+              {label}
+            </a>
+          ))}
+        </nav>
+      )}
       {!account && current !== "account" && (
         <button
           className="island-empty"

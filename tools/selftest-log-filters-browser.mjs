@@ -262,8 +262,8 @@ try {
     assert(accountTag.clipped && accountTag.ellipsis === 'ellipsis', '筛选Tag的长账号名单行省略');
   }
   await page.emulateMedia({ colorScheme: 'dark' });
-  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
-  await page.screenshot({ path: path.join(output, 'logs-dark.png'), animations: 'disabled' });
+  assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).colorScheme),'light');
+  await page.screenshot({ path: path.join(output, 'logs-light.png'), animations: 'disabled' });
   const touch = await browser.newPage({ viewport: { width: 320, height: 740 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
   touch.on('pageerror', error => errors.push(error.message));
   await touch.goto(base); await touch.locator('#logs-open').click();
@@ -329,7 +329,7 @@ try {
   await touch.close();
   assert.deepEqual(errors, []);
   assert.equal(connections, 0);
-  console.log('通过：320–1440px单行标签、原生触屏滑动、多账号单行、选中可见和深色截图检查，全程无页面异常与游戏连接');
+  console.log('通过：320–1440px单行标签、原生触屏滑动、多账号单行、选中可见和固定浅色截图检查，全程无页面异常与游戏连接');
 } finally {
   await browser?.close(); await app.close(); fs.rmSync(directory, { recursive: true, force: true });
 }

@@ -1,6 +1,6 @@
 import * as React from "react"
 import { renderToStaticMarkup } from "react-dom/server"
-import { Boxes, Building2, CalendarDays, Check, ChevronDown, CircleUserRound, Download, LayoutDashboard, Monitor, Moon, MoreHorizontal, Pause, Play, RefreshCw, Sailboat, ScrollText, Search, Settings2, Ship, Sun, Swords, UsersRound, X } from "lucide-react"
+import { Boxes, Building2, CalendarDays, Check, ChevronDown, CircleUserRound, Download, LayoutDashboard, MoreHorizontal, Pause, Play, RefreshCw, Sailboat, ScrollText, Search, Settings2, Ship, Swords, UsersRound, X } from "lucide-react"
 import { Button } from "./button"
 import { Badge } from "./badge"
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from "./card"
@@ -13,13 +13,12 @@ import { LOG_GROUPS, LOG_GROUP_TONES } from "../log-categories.mjs"
 // 手机底栏使用短名。
 const tabs = [
   ["overview", "总览", "总览", LayoutDashboard],
-  ["settings", "挂机配置", "配置", Settings2], ["manual", "建筑一览", "建筑", Building2],
+  ["automation", "自动化中心", "自动化", Settings2], ["settings", "高级配置", "高级", Settings2], ["manual", "建筑一览", "建筑", Building2],
   ["stages", "挑战", "挑战", Swords], ["lineups", "阵容", "阵容", UsersRound],
   ["activities", "活动", "活动", CalendarDays], ["resources", "杂项", "杂项", Boxes],
   ["account", "账号", "账号", CircleUserRound],
 ] as const
 
-const themes = [["system", "跟随系统", Monitor], ["light", "白天", Sun], ["dark", "黑夜", Moon]] as const
 
 export function chrome() {
   return renderToStaticMarkup(<header>
@@ -54,16 +53,6 @@ export function chrome() {
         <span id="hint" className="warn" />
         <span id="home-error" className="home-only" role="alert" />
         <Button id="console-quick-open" type="button" size="icon-sm" variant="outline" className="pointer-coarse:size-10" aria-label="站内搜索" title="站内搜索（Ctrl / ⌘ + K）" aria-keyshortcuts="Control+k Meta+k" aria-haspopup="dialog" aria-controls="console-quick-dialog"><Search aria-hidden="true" /></Button>
-        <div id="theme-picker" className="theme-picker">
-          <Button id="theme-trigger" type="button" size="icon-sm" variant="outline" className="pointer-coarse:size-10" aria-label="切换主题，当前为跟随系统" title="切换主题，当前为跟随系统" aria-haspopup="menu" aria-controls="theme-menu" aria-expanded="false">
-            {themes.map(([mode, , Icon]) => <span key={mode} data-theme-icon={mode} hidden={mode !== "system"}><Icon aria-hidden="true" /></span>)}
-          </Button>
-          <div id="theme-menu" role="menu" aria-label="主题模式" className="absolute right-0 top-full z-50 mt-1.5 w-36 rounded-md border bg-popover p-1 text-popover-foreground shadow-md" hidden>
-            {themes.map(([mode, label, Icon]) => <Button key={mode} type="button" variant="ghost" size="sm" role="menuitemradio" aria-checked={mode === "system"} data-theme-option={mode} tabIndex={-1} className="w-full justify-start aria-checked:bg-accent">
-              <Icon aria-hidden="true" /><span className="flex-1 text-left">{label}</span><span data-theme-check="" hidden={mode !== "system"}><Check aria-hidden="true" /></span>
-            </Button>)}
-          </div>
-        </div>
       </div>
     </div>
     <nav id="tabs" aria-label="功能导航">{tabs.map(([key, title, short, Icon]) =>

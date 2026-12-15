@@ -28,6 +28,8 @@ export interface ConsoleState {
       overview?: { player?: Player };
       loop?: {
         controls?: HomeControl[];
+        running?: boolean;
+        settingsRevision?: number;
         completed?: number;
         settingsRecovery?: { required?: boolean };
       };

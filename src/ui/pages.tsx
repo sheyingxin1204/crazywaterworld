@@ -179,6 +179,14 @@ export function activitiesPage() {
 
 export function manualPage() {
   return renderToStaticMarkup(<div className="grid gap-3">
+    <nav aria-label="基地分区" id="base-links" className="daily-filters">
+      <button type="button" data-base-jump="world-factory-section">生产队列</button>
+      <button type="button" data-base-jump="world-farm-section">农田</button>
+      <button type="button" data-base-jump="world-slot-section">建筑空位</button>
+      <button type="button" data-base-jump="world-orders">居民订单</button>
+      <button type="button" data-base-jump="production-plan-refresh">智能排产</button>
+    </nav>
+    <div id="base-summary" className="base-summary" aria-live="polite" />
     <div id="world-view" className="dim" role="status" aria-label="海面" />
     <div id="world-factories" />
     <div className="world-orders-panel"><Panel title="居民订单" help="材料已齐时可手动提交，结果见运行日志。「需」为订单需求，「缺」为仍欠的数量，「留」为库存中已预留或被本轮其他操作占用的数量。">

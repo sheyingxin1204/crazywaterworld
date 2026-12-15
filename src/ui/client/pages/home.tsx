@@ -1,23 +1,20 @@
 import {
-  ArrowRight,
   Check,
   ChevronDown,
   Circle,
   CircleCheck,
-  FileText,
   RefreshCw,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { useStore } from "zustand";
 import { type DailyTask, parseDailyTasks } from "../contracts/daily-tasks";
-import { type HomeControl, homePlan } from "../contracts/home";
 import { createAccountRequest } from "../lib/api";
 import { getConsoleStore } from "../lib/console-store";
-import { navigate, openOverview } from "../lib/navigation";
+import { navigate } from "../lib/navigation";
+import { Report } from "./report";
 import "./home.css";
 
-const byId = (id: string) => document.getElementById(id);
 function taskIcon(title: string) {
   if (/邮件|信件|收件/.test(title)) return "parcel";
   if (/农田|种植|收获|粮食/.test(title)) return "wheat";
@@ -131,110 +128,6 @@ function DailySummary({
   );
 }
 
-function Plan({
-  account,
-  controls,
-  recovery,
-}: {
-  account: string;
-  controls?: HomeControl[];
-  recovery?: boolean;
-}) {
-  const { total, ready, issues } = homePlan(controls ?? []);
-  const issue = issues.find((entry) => entry.blocked) ?? issues[0];
-  const title = recovery
-    ? "配置需要恢复"
-    : !controls
-      ? "正在读取计划…"
-      : (issue?.name ?? (total ? "计划已就绪" : "还没有选择任务"));
-  const message = recovery
-    ? "请先检查当前账号的配置"
-    : !controls
-      ? ""
-      : (issue?.problem ??
-        (total ? "可在运行概览查看各项进度" : "请先选择挂机任务"));
-  function settings(target?: string) {
-    if (!target || recovery) return navigate("settings");
-    byId("home-root")?.dispatchEvent(
-      new CustomEvent("home-setting", {
-        detail: { account, key: target },
-      }),
-    );
-  }
-  return (
-    <section className="harbor-plan" aria-label="挂机计划">
-      <div className="harbor-heading">
-        <h2>挂机计划</h2>
-        {controls && (
-          <>
-            <span className="harbor-chip">已选 {total} 项</span>
-            {!recovery && (
-              <span className="harbor-totals">
-                {ready} 项就绪　·　{issues.length} 项
-                {issues.every((entry) => entry.blocked) ? "受限" : "待处理"}
-              </span>
-            )}
-          </>
-        )}
-      </div>
-      <div className="plan-focus" data-attention={!!issue || recovery}>
-        <span className="building-art" aria-hidden="true" />
-        <div>
-          <strong>{title}</strong>
-          <p>{message}</p>
-        </div>
-        <button
-          type="button"
-          className="harbor-link"
-          onClick={() => settings(issue?.target)}
-        >
-          {issue || !total || recovery ? "去设置" : "编辑计划"}
-          <ArrowRight aria-hidden="true" />
-        </button>
-      </div>
-      <div className="plan-links">
-        <button
-          type="button"
-          className="harbor-link"
-          onClick={() => openOverview("overview-task-groups")}
-        >
-          运行概览
-          <ArrowRight aria-hidden="true" />
-        </button>
-        <button
-          className="harbor-link"
-          type="button"
-          onClick={() => byId("logs-open")?.click()}
-        >
-          <FileText aria-hidden="true" />
-          查看运行日志
-        </button>
-      </div>
-      {issues.length > 1 && !recovery && (
-        <details className="plan-issues">
-          <summary>其他待处理任务（{issues.length - 1}）</summary>
-          {issues
-            .filter((entry) => entry !== issue)
-            .map((entry) => (
-              <div key={entry.key}>
-                <span>
-                  <strong>{entry.name}</strong>　{entry.problem}
-                </span>
-                <button
-                  type="button"
-                  className="harbor-link"
-                  onClick={() => settings(entry.target)}
-                >
-                  去设置
-                </button>
-              </div>
-            ))}
-        </details>
-      )}
-    </section>
-  );
-}
-
 function Dashboard({ account }: { account: string }) {
   const store = getConsoleStore();
   const player = useStore(store, (s) => s.accountsById[account]);
@@ -247,15 +140,17 @@ function Dashboard({ account }: { account: string }) {
     <>
       {account ? (
         <div className="harbor-summary">
+          <Report
+            account={account}
+            controls={game?.loop?.controls}
+            running={Boolean(player?.status?.looping)}
+            connected={connected}
+            recovery={game?.loop?.settingsRecovery?.required}
+          />
           <DailySummary
             key={connected ? "online" : "offline"}
             account={account}
             connected={connected}
-          />
-          <Plan
-            account={account}
-            controls={game?.loop?.controls}
-            recovery={game?.loop?.settingsRecovery?.required}
           />
         </div>
       ) : (

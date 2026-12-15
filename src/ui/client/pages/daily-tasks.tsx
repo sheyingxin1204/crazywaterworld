@@ -50,6 +50,7 @@ function statusLabel(task: DailyTask) {
 }
 
 function TaskList({ account }: { account: string }) {
+  const [filter, setFilter] = useState("全部");
   const [tasks, setTasks] = useState<DailyTask[] | null>(null);
   const [busy, setBusy] = useState(true);
   const [revision, setRevision] = useState(0);
@@ -127,6 +128,16 @@ function TaskList({ account }: { account: string }) {
     }
   }
 
+  const filtered =
+    tasks?.filter((t) => {
+      if (filter === "可操作") return !!t.action;
+      if (filter === "已领取") return t.rewardClaimed;
+      if (filter === "待完成")
+        return !t.rewardClaimed && t.progress < t.targetProgress;
+      if (filter === "达标未领")
+        return !t.rewardClaimed && t.progress >= t.targetProgress;
+      return true;
+    }) ?? [];
   const completed = tasks?.filter(
     (t) => t.rewardClaimed || t.progress >= t.targetProgress,
   ).length;
@@ -171,6 +182,21 @@ function TaskList({ account }: { account: string }) {
         {tasks?.length === 0 && <p className="dim">当前账号暂无日常任务</p>}
         {tasks && tasks.length > 0 && (
           <div className="table-stack">
+            <div className="daily-filters">
+              {["全部", "可操作", "待完成", "达标未领", "已领取"].map(
+                (name) => (
+                  <button
+                    key={name}
+                    type="button"
+                    aria-pressed={name === filter}
+                    onClick={() => setFilter(name)}
+                  >
+                    {name}
+                  </button>
+                ),
+              )}
+            </div>
+            {!filtered.length && <p role="status">此分类暂无任务</p>}
             <Table aria-label="日常任务进度" aria-busy={busy}>
               <TableHeader>
                 <TableRow>
@@ -181,7 +207,7 @@ function TaskList({ account }: { account: string }) {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {tasks.map((task) => (
+                {filtered.map((task) => (
                   <TableRow key={task.id}>
                     <TableCell>
                       <span className="font-medium">{task.title}</span>

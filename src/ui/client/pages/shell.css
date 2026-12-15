@@ -20,13 +20,7 @@ body[data-island] {
   --bar: clamp(60px, 4.34vw, 82px);
   background: var(--paper);
 }
-html[data-theme="dark"] body[data-island] {
-  --paper: #0e212b;
-  --ink: #ecf4f4;
-  --ocean: #71e3d8;
-  --rule: #324752;
-  --subtle: #c2ced5;
-}
+
 body[data-island] header,
 #home-root {
   color: var(--ink);
@@ -79,7 +73,7 @@ body[data-island] #tabs {
   flex: 1;
   align-items: center;
   justify-content: space-evenly;
-  padding: 0 20vw 0 5vw;
+  padding: 0 16.6vw 0 2vw;
   gap: 0;
   margin: 0;
   overflow: visible;
@@ -100,7 +94,7 @@ body[data-island]
   border-radius: 0;
   box-shadow: none;
   background: none;
-  font: 700 clamp(16px, 1.39vw, 25px) / 1.2 var(--serif);
+  font: 700 clamp(16px, 1.22vw, 25px) / 1.2 var(--serif);
   color: inherit;
   white-space: nowrap;
   cursor: pointer;
@@ -110,7 +104,7 @@ body[data-island]
   :is(
     .nav-tab svg:first-child,
     .nav-short,
-    [data-tab]:not([data-tab="settings"]) .nav-full
+    [data-tab]:not([data-tab="settings"], [data-tab="automation"]) .nav-full
   ),
 body[data-island]
   #tabs
@@ -122,7 +116,10 @@ body[data-island]
   ) {
   display: none;
 }
-body[data-island] #tabs [data-tab="settings"] .nav-full {
+body[data-island]
+  #tabs
+  :is([data-tab="settings"], [data-tab="automation"])
+  .nav-full {
   display: block;
 }
 body[data-island] #tabs .nav-tab[aria-current="page"] {
@@ -187,13 +184,13 @@ body[data-island] #tabs [data-tab="account"]::before {
   border-radius: 50%;
 }
 
-body[data-island] :is(#console-quick-open, #theme-picker, #logs-open) {
+body[data-island] :is(#console-quick-open, #logs-open) {
   position: absolute;
   top: calc(var(--bar) / 2);
   transform: translateY(-50%);
   color: var(--ink);
 }
-body[data-island] :is(#console-quick-open, #theme-trigger, #logs-open) {
+body[data-island] :is(#console-quick-open, #logs-open) {
   transition-property: background-color, color;
   width: clamp(34px, 2.7vw, 50px);
   height: clamp(34px, 2.7vw, 50px);
@@ -203,26 +200,20 @@ body[data-island] :is(#console-quick-open, #theme-trigger, #logs-open) {
   padding: 0;
   gap: 0;
 }
-body[data-island] :is(#console-quick-open, #theme-trigger, #logs-open):hover {
+body[data-island] :is(#console-quick-open, #logs-open):hover {
   background: var(--accent);
 }
-body[data-island] :is(#console-quick-open, #theme-trigger, #logs-open) .lucide {
+body[data-island] :is(#console-quick-open, #logs-open) .lucide {
   display: block;
   width: clamp(18px, 1.5vw, 28px);
   height: clamp(18px, 1.5vw, 28px);
 }
 body[data-island] #logs-open {
-  right: 16.4vw;
+  right: 13.4vw;
   font-size: 0;
 }
 body[data-island] #console-quick-open {
-  right: 13vw;
-}
-body[data-island] #theme-picker {
-  z-index: 51;
-  right: 9.6vw;
-  padding-right: 0.55vw;
-  border-right: 1px solid var(--rule);
+  right: 9.8vw;
 }
 body[data-island] #console-version-open {
   position: absolute;
@@ -233,16 +224,13 @@ body[data-island] #console-version-open {
 
 @media (max-width: 1150px) {
   body[data-island] #tabs {
-    padding-inline: 1vw 205px;
+    padding-inline: 1vw 175px;
   }
   body[data-island] #logs-open {
-    right: 168px;
+    right: 130px;
   }
   body[data-island] #console-quick-open {
-    right: 128px;
-  }
-  body[data-island] #theme-picker {
-    right: 84px;
+    right: 85px;
   }
 }
 @media (max-width: 940px) {
@@ -626,15 +614,11 @@ body[data-area] #home-root {
     position: relative;
     z-index: 10;
   }
-  body[data-island] #theme-picker {
-    right: 68px;
-    padding: 0;
-  }
   body[data-island] #console-quick-open {
-    right: 114px;
+    right: 79px;
   }
   body[data-island] #logs-open {
-    right: 160px;
+    right: 125px;
   }
   body[data-island] #tabs [data-tab="account"] {
     right: 31px;
@@ -661,7 +645,7 @@ body[data-area] #home-root {
     width: 4.2rem;
   }
   body[data-island]:not([data-home]) #account-picker-trigger {
-    min-height: 42px;
+    min-height: 44px;
   }
   .island-title {
     gap: 10px;
@@ -812,4 +796,65 @@ body[data-island] .island-related .island-config-link {
 .island-config-link svg {
   width: 16px;
   height: 16px;
+}
+
+@media (max-width: 1050px) {
+  body[data-island] #tabs {
+    padding-inline: 1vw 175px;
+  }
+  body[data-island]
+    #tabs
+    :is(.nav-tab, .harbor-daily, .harbor-map, .harbor-heroes, .harbor-more) {
+    font-size: 15px;
+    padding-inline: 4px;
+  }
+}
+@media (max-width: 940px) {
+  body[data-island] #tabs {
+    padding: 0 2vw;
+  }
+}
+@media (max-width: 620px) {
+  body[data-island]
+    #tabs
+    :is([data-tab="manual"], .harbor-heroes, .harbor-map) {
+    display: none;
+  }
+  body[data-island]
+    #tabs
+    :is([data-tab="settings"], [data-tab="automation"])
+    .nav-full {
+    display: none;
+  }
+  body[data-island]
+    #tabs
+    button.nav-tab:is([data-tab="settings"], [data-tab="automation"])
+    .nav-short {
+    display: inline;
+  }
+  body[data-island]
+    #home-menu
+    :is(.menu-manual, .menu-heroes, .menu-world-map-fleets) {
+    display: block;
+  }
+}
+
+#console-offline:not([hidden]) {
+  background: var(--error-muted);
+  color: var(--error);
+  padding: 12px 18px;
+  border-radius: 12px;
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+body:has(#console-offline:not([hidden]))
+  :is(#account-picker-status, .role-tags) {
+  visibility: hidden;
+}
+body:has(#console-offline:not([hidden])) #console-offline {
+  position: fixed;
+  bottom: 12px;
+  inset-inline: 4vw;
+  z-index: 80;
+  box-shadow: var(--coast-shadow);
 }

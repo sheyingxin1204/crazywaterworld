@@ -3,9 +3,7 @@
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @source "./*.tsx";
 @source "./client";
-@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
-/* neutral 主题；运行时在根节点设置 data-theme，组件与原生控件共用配色。 */
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -70,34 +68,6 @@
   :root { --text-sm: 0.8125rem; --text-sm--line-height: 1.45; }
 }
 
-html[data-theme="dark"] {
-  color-scheme: dark;
-  --background: #0e212b;
-  --foreground: #edf6f6;
-  --card: #162e39;
-  --card-foreground: #edf6f6;
-  --popover: #193442;
-  --popover-foreground: #edf6f6;
-  --primary: #72ddce;
-  --primary-foreground: #062b31;
-  --secondary: #204642;
-  --secondary-foreground: #c3f6ed;
-  --muted: #1b3844;
-  --muted-foreground: #b2c9d0;
-  --accent: #204b4e;
-  --accent-foreground: #bbf8ee;
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: #324d58;
-  --input: #466776;
-  --ring: #6ee0cc;
-  --success: #6ee7b7;
-  --success-muted: #10352b;
-  --success-border: #235a47;
-  --warning: #fcd34d;
-  --warning-muted: #382a12;
-  --error: #fca5a5;
-  --error-muted: #451a1a;
-}
 
 @layer base {
   * { @apply border-border outline-ring/50; }
@@ -151,9 +121,6 @@ html[data-theme="dark"] {
     background-position: center;
     background-repeat: no-repeat;
     background-size: 0.75rem;
-  }
-  html[data-theme="dark"] input[type=checkbox]:checked {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23171717' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
   }
 
   /* Radio Group */
@@ -265,8 +232,6 @@ html[data-theme="dark"] {
   .config-switch-track { display: contents; }
   .config-switch-thumb { @apply pointer-events-none block size-4 rounded-full bg-background ring-0 transition-transform; }
   .config-switch[data-state=checked] .config-switch-thumb { @apply translate-x-[calc(100%-2px)]; }
-  html[data-theme="dark"] .config-switch-thumb { @apply bg-foreground; }
-  html[data-theme="dark"] .config-switch[data-state=checked] .config-switch-thumb { @apply bg-primary-foreground; }
 
   /* Table */
   table { @apply w-full caption-bottom text-sm; }
@@ -366,9 +331,6 @@ html[data-theme="dark"] {
   .log-tag[data-tone=purple] { --log-tag-bg:#f5f3ff; --log-tag-fg:#6d28d9; }
   .log-tag[data-tone=warning] { --log-tag-bg:var(--warning-muted); --log-tag-fg:var(--warning); }
   .log-tag[data-tone=error] { --log-tag-bg:var(--error-muted); --log-tag-fg:var(--error); }
-  html[data-theme="dark"] .log-tag[data-tone=green] { --log-tag-bg:#10352b; --log-tag-fg:#6ee7b7; }
-  html[data-theme="dark"] .log-tag[data-tone=blue] { --log-tag-bg:#172b4d; --log-tag-fg:#93c5fd; }
-  html[data-theme="dark"] .log-tag[data-tone=purple] { --log-tag-bg:#30204d; --log-tag-fg:#c4b5fd; }
   button.log-tag { @apply cursor-pointer outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50; }
   button.log-tag:hover { border-color:var(--log-tag-fg); }
   .log-group-tag { @apply min-h-8 gap-1.5 rounded-full px-2.5; }
@@ -388,8 +350,6 @@ html[data-theme="dark"] {
   .activity-badge.permanent { @apply border-border bg-transparent text-foreground; }
   .activity-ready { @apply inline-flex w-fit shrink-0 items-center justify-center rounded-full bg-primary px-2 py-0.5 text-xs font-medium whitespace-nowrap text-primary-foreground; }
 
-  html[data-theme="dark"] [data-variant=destructive] { @apply bg-red-700 text-white; }
-  html[data-theme="dark"] :is(button, a)[data-variant=destructive]:hover { @apply bg-red-800; }
 
   /* 与手机布局使用相同的 768px 边界，避免输入框在临界宽度恢复桌面尺寸。 */
   @media (max-width: 768px) {
@@ -440,7 +400,7 @@ html[data-theme="dark"] {
 
 @media (max-width:768px) and (pointer:coarse) {
   [data-slot=button]:is([data-size=sm], [data-size=default]), .hosting-controls #loop-every { min-height:2.75rem; }
-  #theme-trigger, #console-quick-open { min-width:2.75rem; min-height:2.75rem; }
+  #console-quick-open { min-width:2.75rem; min-height:2.75rem; }
 }
 
 /* 只放必须盖过工具类的规则。 */

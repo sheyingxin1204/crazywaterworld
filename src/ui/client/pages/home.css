@@ -269,15 +269,9 @@ body[data-home="empty"] #tab-overview > .grid {
 .harbor-dailies {
   padding-right: 2.7vw;
 }
-.harbor-plan {
-  border-left: 1px solid var(--rule);
-  padding-left: 1.65vw;
-}
 .harbor-heading,
-.plan-links,
 .harbor-link,
-.daily-row,
-.plan-focus {
+.daily-row {
   display: flex;
   align-items: center;
 }
@@ -290,12 +284,6 @@ body[data-home="empty"] #tab-overview > .grid {
   margin: 0;
   font: 900 clamp(23px, 2.17vw, 42px) / 1.25 var(--serif);
   color: inherit;
-}
-.harbor-totals {
-  padding-left: 1.25em;
-  border-left: 1px solid var(--subtle);
-  font-size: 0.91em;
-  color: var(--subtle);
 }
 .harbor-link {
   gap: 0.48em;
@@ -416,52 +404,6 @@ body[data-home="empty"] #tab-overview > .grid {
 .map {
   background-image: var(--art-map);
 }
-.plan-focus {
-  gap: 1.15em;
-  margin-top: 2em;
-  min-height: 7em;
-  padding: 0.55em 1em 0.55em 0.55em;
-  border: 1px solid #cce3df;
-  border-radius: 1em;
-  background: #e6f5ef;
-  color: #082b41;
-}
-.plan-focus[data-attention="true"] {
-  border-color: #f6dfbb;
-  background: #fff0da;
-}
-.building-art {
-  flex: 0 0 26%;
-  height: 5.9em;
-  background: var(--art-building) center / contain no-repeat;
-}
-.plan-focus > div {
-  flex: 1;
-  min-width: 0;
-  border-left: 1px solid #d6b58d;
-  padding-left: 1.3em;
-  overflow-wrap: anywhere;
-}
-.plan-focus strong {
-  font-size: 1.38em;
-  line-height: 1.3;
-  font-weight: 900;
-}
-.plan-focus p {
-  color: #534738;
-  margin-top: 0.35em;
-  font-size: 0.95em;
-  font-weight: 500;
-}
-.plan-focus .harbor-link {
-  color: #006966;
-  text-decoration: none;
-}
-.plan-links {
-  margin: 1.4em 0 0 1em;
-  gap: 1.5em;
-  flex-wrap: wrap;
-}
 .harbor-note,
 .harbor-welcome {
   display: grid;
@@ -481,15 +423,6 @@ body[data-home="empty"] #tab-overview > .grid {
   .harbor-heading {
     gap: 0.7em;
   }
-  .plan-focus {
-    gap: 0.6em;
-  }
-  .plan-focus > div {
-    padding-left: 0.75em;
-  }
-  .harbor-totals {
-    padding-left: 0.7em;
-  }
 }
 @media (max-width: 940px) {
   body[data-home] .connection {
@@ -505,14 +438,8 @@ body[data-home="empty"] #tab-overview > .grid {
   body[data-home] .hosting-interval-label {
     display: inline;
   }
-  .plan-focus .building-art {
-    flex-basis: 20%;
-  }
   .harbor-summary {
     padding-inline: 2.5vw;
-  }
-  .harbor-totals {
-    font-size: 0.84em;
   }
 }
 @media (max-width: 768px) {
@@ -562,17 +489,9 @@ body[data-home="empty"] #tab-overview > .grid {
   .harbor-dailies {
     padding: 0;
   }
-  .harbor-plan {
-    border-left: none;
-    border-top: 1px solid var(--rule);
-    padding: 18px 0 0;
-  }
   .harbor-heading {
     gap: 9px;
     padding: 0;
-  }
-  .harbor-totals {
-    font-size: 14px;
   }
   .daily-row {
     font-size: 16px;
@@ -584,16 +503,6 @@ body[data-home="empty"] #tab-overview > .grid {
   }
   .milestone.gold {
     left: 94%;
-  }
-  .plan-focus {
-    margin-top: 16px;
-    font-size: 15px;
-  }
-  .plan-focus strong {
-    font-size: 18px;
-  }
-  .plan-links {
-    margin: 14px 0 0;
   }
   .harbor-link {
     min-height: 36px;
@@ -610,30 +519,6 @@ body[data-home="empty"] #tab-overview > .grid {
   #home-root h2 {
     font-size: 21px;
   }
-  .plan-focus {
-    display: grid;
-    grid-template-columns: 24% 1fr;
-    gap: 0 0.8em;
-    padding: 12px;
-  }
-  .plan-focus .building-art {
-    grid-row: span 2;
-  }
-  .plan-focus > div {
-    border: 0;
-    padding: 0;
-  }
-  .plan-focus .harbor-link {
-    justify-self: start;
-  }
-  .plan-links {
-    gap: 10px;
-  }
-  .harbor-totals {
-    font-size: 13px;
-    padding: 0;
-    border: 0;
-  }
   .harbor-heading {
     flex-wrap: wrap;
   }
@@ -642,25 +527,4 @@ body[data-home="empty"] #tab-overview > .grid {
   body[data-home] .hosting-controls {
     gap: 6px;
   }
-  .harbor-totals {
-    flex-basis: 100%;
-  }
-}
-
-.plan-issues {
-  margin: 1em;
-  font: 500 max(15px, 0.82em) / 1.7 var(--font-sans);
-}
-.plan-issues summary {
-  cursor: pointer;
-  color: var(--ocean);
-}
-.plan-issues > div {
-  display: flex;
-  align-items: center;
-  gap: 1em;
-  justify-content: space-between;
-  padding: 0.6em 0;
-  border-top: 1px solid var(--rule);
-  overflow-wrap: anywhere;
 }

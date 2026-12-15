@@ -16,6 +16,32 @@ if (shell) {
   void load();
 }
 
+const automation = document.getElementById("automation-root");
+if (automation) {
+  const host = automation;
+  const store = getConsoleStore();
+  let loading = false;
+  async function loadCenter() {
+    if (loading || store.getState().view.page !== "automation") return;
+    loading = true;
+    try {
+      const { mountCenter } = await import("./pages/automation");
+      mountCenter(host);
+      unsubscribe();
+    } catch {
+      loading = false;
+      const retry = document.createElement("button");
+      retry.textContent = "自动化中心加载失败，点击重试";
+      retry.onclick = loadCenter;
+      host.replaceChildren(retry);
+    }
+  }
+  const unsubscribe = store.subscribe((state, previous) => {
+    if (state.view.page !== previous.view.page) void loadCenter();
+  });
+  void loadCenter();
+}
+
 const home = document.getElementById("home-root");
 if (home) {
   const store = getConsoleStore();

@@ -391,8 +391,7 @@ body[data-island]
   color: var(--ink);
   font: 800 21px / 1.4 var(--serif);
 }
-body[data-island]
-  :is(#account-picker-list, #theme-menu, .account-menu-content) {
+body[data-island] :is(#account-picker-list, .account-menu-content) {
   border-radius: 12px;
   box-shadow: 0 12px 32px #04263720;
 }
@@ -709,5 +708,91 @@ body[data-island] .log-account-filter[aria-pressed="true"] {
   }
   .island-title:has(.preview-jump) p {
     display: none;
+  }
+}
+
+.daily-filters {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0 0 14px;
+}
+.daily-filters :where(button) {
+  cursor: pointer;
+  color: var(--ocean);
+  border: 1px solid var(--sea-line);
+  background: var(--card);
+  font-size: 14px;
+  padding: 8px 14px;
+  height: auto;
+  border-radius: 20px;
+}
+.daily-filters :where(button)[aria-pressed="true"],
+.daily-filters :where(button):hover {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+#tab-manual
+  :is(
+    [data-slot="card"],
+    .world-farm-section,
+    .world-slot-section,
+    .world-factory-section
+  ) {
+  scroll-margin-top: calc(var(--header-h) + 18px);
+}
+@media (max-width: 768px) {
+  .daily-filters :where(button) {
+    min-height: 44px;
+    padding: 6px 10px;
+  }
+}
+
+.playbook {
+  display: flex;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  align-items: center;
+  font-size: 14px;
+  margin-bottom: 18px;
+}
+.playbook span {
+  font-weight: 650;
+}
+.playbook a {
+  color: var(--ocean);
+  text-underline-offset: 4px;
+}
+.base-summary:not(:empty) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(126px, 1fr));
+  gap: 12px;
+}
+.base-summary > :where(div) {
+  display: grid;
+  gap: 6px;
+  padding: 15px 18px;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  background: var(--card);
+}
+.base-summary span {
+  font-size: 14px;
+  color: var(--subtle);
+}
+.base-summary strong {
+  font: 800 26px / 1.3 var(--serif);
+  color: var(--ocean);
+}
+@media (max-width: 768px) {
+  .playbook {
+    flex-wrap: nowrap;
+    overflow: auto;
+    white-space: nowrap;
+    min-height: 44px;
+    margin-bottom: 6px;
+  }
+  .base-summary > :where(div) {
+    padding: 10px;
   }
 }

@@ -29,7 +29,6 @@ const accountAddScript = readFileSync(new URL('./account-add-ui.js', import.meta
 const accountBackupScript = readFileSync(new URL('./account-backup-ui.js', import.meta.url), 'utf8');
 const accountPickerScript = readFileSync(new URL('./account-picker-ui.js', import.meta.url), 'utf8');
 const helpTipsScript = readFileSync(new URL('./help-tips.js', import.meta.url), 'utf8');
-const themeScript = readFileSync(new URL('./theme-ui.js', import.meta.url), 'utf8');
 const consoleQuickScript = readFileSync(new URL('./console-quick-nav.js', import.meta.url), 'utf8');
 const consoleStoreScript = readFileSync(new URL('./ui/dist/console-store.js', import.meta.url), 'utf8');
 
@@ -40,14 +39,14 @@ export const PAGE = `<!doctype html>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect fill='%23102d39' width='40' height='40' rx='8'/%3E%3Cpath fill='%23ffbd77' d='m20 3 4 13 13 4-13 4-4 13-4-13-13-4 13-4z'/%3E%3C/svg%3E">
 <title>疯狂水世界</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#fcf8f0">
 <meta name="format-detection" content="telephone=no">
-<script id="theme-init">${themeScript}</script>
 <style>@layer properties, theme, base, components, page, utilities; @layer page { ${consoleCss} ${settingsCss} ${lineupCss} ${siliconOverviewCss} ${resourceFieldsCss} } ${componentCss}</style>
 </head>
 <body>
 ${chrome()}
 <div class="deck"><main>
+  <div id="console-offline" role="alert" hidden>无法连接本地控制台，当前运行状态未知。请检查服务是否启动，恢复后再核对操作结果。</div>
   <div id="island-root"></div>
   <nav id="resource-tabs" class="resource-tabs" aria-label="杂项分类" hidden>
     <button type="button" data-resource-tab="guild">联盟</button><button type="button" data-resource-tab="inventory">仓库</button><button type="button" data-resource-tab="heroes">英雄与装备</button><button type="button" data-resource-tab="giftcodes">礼包兑换</button>
@@ -58,6 +57,7 @@ ${chrome()}
     ${overviewPage()}
   </section>
 
+  <section id="tab-automation" class="hidden"><div id="automation-root"></div></section>
   <section id="tab-settings" class="hidden">
     ${settingsPage()}
   </section>
@@ -229,6 +229,7 @@ async function call(path, options) {
     const data = await res.json();
     versionGuard.check(res, data);
     versionGuard.assertWritable(path, method);
+    if (path === '/api/accounts' && res.ok && $('console-offline')) $('console-offline').hidden = true;
     if (!res.ok) {
       const error = new Error(data.error || res.statusText);
       if (data.code) error.code = data.code;
@@ -241,6 +242,7 @@ async function call(path, options) {
     return data;
   } catch (error) {
     if (method === 'GET' && opts.signal?.aborted) throw error;
+    if (path === '/api/accounts' && error instanceof TypeError && $('console-offline')) $('console-offline').hidden = false;
     if (!error.logged) reportError(error, path, account);
     error.logged = true;
     throw error;
@@ -1256,7 +1258,7 @@ function renderAutomationOverview(data){
  const focusedGroup=document.activeElement?.closest('.overview-task-group')?.dataset.group;clear(root);
  if(!Array.isArray(data.controls)){clear(root);$('overview-task-summary').textContent='未同步';return;}
  const selected=controls.filter(t=>(mode==='all'||mode==='enabled'&&t.enabled||mode==='issues'&&issue(t))&&(!query||(t.label+' '+(t.key==='building.collect'?'收取建筑产出 ':'')+(t.observation?.text??'')).toLowerCase().includes(query)));
- $('overview-task-summary').textContent=(data.running?'运行中':'已停止')+' · 已开 '+controls.filter(t=>t.enabled).length+' · 异常/受限 '+controls.filter(issue).length+((query||mode!=='enabled')?' · 筛出 '+selected.length:'');
+ $('overview-task-summary').textContent=(data.running?'运行中':'已停止')+' · 已开（含总控） '+controls.filter(t=>t.enabled).length+' · 异常/受限 '+controls.filter(issue).length+((query||mode!=='enabled')?' · 筛出 '+selected.length:'');
  for(const group of [...new Set(selected.map(t=>t.group))]){
   const items=selected.filter(t=>t.group===group),section=el('details','overview-task-group');section.dataset.group=group;section.open=expanded(group);
   section.append(el('summary','',group+' · '+items.length+' 项'));
@@ -1804,6 +1806,21 @@ function renderWorld(data) {
   $('world-view').textContent = '';
   const recipes = new Map((data.recipes || []).map(recipe => [recipe.productId, recipe]));
   const fbox = $('world-factories');
+  const summary = $('base-summary');
+  if (summary) {
+    const now = Date.now() + orderClockOffset;
+    const factories = data.factories ?? [];
+    const ready = factories.filter(f => f.jobs?.some(j => j.finishTime > 0 && j.finishTime * 1000 <= now));
+    const making = factories.filter(f => f.jobs?.some(j => j.finishTime * 1000 > now));
+    const tiles = [['工厂', factories.length], ['预计有成品',ready.length], ['生产中',making.length],
+      ['农田',data.farms?.length], ['居民订单',data.orders?.length]];
+    clear(summary);
+    for (const [label, value] of tiles) {
+      const row = el('div');
+      row.append(el('span', null, label), el('strong', null, value == null ? '待同步' : String(value)));
+      summary.append(row);
+    }
+  }
   const expanded = new Set([...fbox.querySelectorAll('[aria-expanded="true"]')].map(node => node.dataset.factoryProduction).filter(Boolean));
   const collapsed = new Set([...fbox.querySelectorAll('[data-building-list]')].filter(node => node.hidden).map(node => node.dataset.buildingList));
   const focusedFactory = document.activeElement?.dataset.factoryProduction;
@@ -1864,7 +1881,7 @@ function renderWorld(data) {
       residentOrderActions(o),
     ]), 'sea-records');
     obox.appendChild(ordersTable);
-  }
+  } else obox.appendChild(el('p','dim','暂无居民订单'));
   renderInventory(data.stock);
 }
 
@@ -1882,6 +1899,7 @@ function refreshManualWorld(force = false) {
     worldVersion++;
     worldRead = null;
     for (const id of ['world-factories', 'world-orders', 'world-stock']) clear($(id));
+    if ($('base-summary')) clear($('base-summary'));
     if (!available) $('world-view').textContent = account ? '账号已断开连接' : '请先选择账号';
   }
   if (!available || worldRead?.account === account) return;
@@ -2526,6 +2544,7 @@ function activateConsolePage(button, resource = selectedResource, settingKey, ar
     refreshProgression();
     if (button.dataset.tab === 'overview') {refreshOverview();refreshLoop();}
     if(isResource&&resource==='inventory')refreshManualWorld();
+    if (target === 'automation') void refreshLoop();
     if (target === 'lineups') void refreshSavedLineups();
     if (button.dataset.tab === 'account') {
       renderAccounts();
@@ -2544,6 +2563,27 @@ function activateConsolePage(button, resource = selectedResource, settingKey, ar
     if(target==='giftcodes')void refreshGiftCodes();
     if (target === 'activities') refreshActivities();
     if (button.dataset.tab === 'stages') {refreshStages();void refreshSavedLineups();}
+}
+$('home-root').addEventListener('role-journal', () => {
+  if (!current || $('journal-dialog').open) return;
+  const previous = { logAccount, logGroup, onlyIssues };
+  stateActions.setView({ logAccount:current, logGroup:'all', onlyIssues:false });
+  $('journal-dialog').addEventListener('close', () => stateActions.setView(previous), { once:true });
+  openJournal();
+});
+$('automation-root').addEventListener('plan-saved', () => {void refreshLoop();});
+for (const button of document.querySelectorAll('[data-base-jump]')) {
+  button.onclick = () => {
+    const id = button.dataset.baseJump;
+    const target = $(id) || $('world-factories').querySelector('.' + id);
+    const section = target?.closest('[data-slot="card"]') || target;
+    if (!section || !section.getClientRects().length) {
+      $('world-view').textContent = '暂无' + button.textContent + '数据，连接后请等待同步。';
+      return;
+    }
+    $('world-view').textContent = '';
+    section.scrollIntoView({ block: 'start' });
+  };
 }
 const overviewAreas = ['world-map-fleets','resource-fields-overview','silicon-overview','overview-task-groups'];
 $('island-root').addEventListener('overview-area', event => {

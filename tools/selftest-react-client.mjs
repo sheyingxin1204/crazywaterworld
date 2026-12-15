@@ -44,7 +44,7 @@ try {
   await build({
     stdin: {
       contents:
-        'export * from "./src/ui/client/contracts/login-settings.ts"; export * from "./src/ui/client/contracts/home.ts"; export * from "./src/ui/client/lib/api.ts"; export * from "./src/ui/client/lib/time.ts";',
+        'export * from "./src/ui/client/contracts/login-settings.ts"; export * from "./src/ui/client/contracts/home.ts"; export * from "./src/ui/client/contracts/plan.ts"; export * from "./src/ui/client/lib/api.ts"; export * from "./src/ui/client/lib/time.ts";',
       resolveDir: path.resolve(import.meta.dirname, ".."),
     },
     outfile,
@@ -60,7 +60,12 @@ try {
     createAccountApi,
     ApiError,
     formatGameTime,
-    homePlan,
+    selectedActions,
+    blockedTarget,
+    status,
+    rewardPlan,
+    applyChoices,
+    snapshot,
   } = await import(pathToFileURL(outfile).href);
   await test("首页区分已选动作和总开关，逐级定位受限任务", async () => {
     const { defaultSettings } = await import("../src/automation-settings.mjs");
@@ -85,10 +90,13 @@ try {
       controls.find((item) => item.key === "building.enabled").observation = {
         text: "分组控制，具体动作状态见下方子项",
       };
-      const plan = homePlan(controls);
-      assert.equal(plan.total, 1);
-      assert.equal(plan.ready, target ? 0 : 1);
-      assert.equal(plan.issues[0]?.target, target);
+      const actions = selectedActions(controls);
+      assert.equal(actions.length, 1);
+      assert.equal(status(actions[0]), target ? "需处理" : "未检查");
+      assert.equal(
+        blockedTarget(actions[0], controls),
+        target ?? "building.collect",
+      );
       assert.equal(saved.building.collect, true);
     }
   });
@@ -100,10 +108,64 @@ try {
       enabled: true,
       observation: { state, text: state },
     }));
-    const plan = homePlan(sample);
-    assert.equal(plan.ready, 1);
-    assert.equal(plan.issues.length, 3);
-    assert.deepEqual(homePlan([]), { total: 0, ready: 0, issues: [] });
+    assert.deepEqual(selectedActions(sample).map(status), [
+      "等待中",
+      "待确认",
+      "需处理",
+      "最近成功",
+    ]);
+    assert.deepEqual(selectedActions([]), []);
+  });
+  await test("免费方案拒绝异常配置，保留用户参数与登录策略，舰队加速需先处理", async () => {
+    const { defaultSettings, settingsUiRules, validateSettings } = await import(
+      "../src/automation-settings.mjs"
+    );
+    const { automationControlView } = await import(
+      "../src/automation-controls.mjs"
+    );
+    const settings = defaultSettings();
+    settings.resources.allowDiamonds = true;
+    settings.schedule.seasonChest = true;
+    settings.building.upgrade = true;
+    settings.treasure.enabled = true;
+    settings.treasure.fleetIds = ["1远征船"];
+    const source = snapshot({
+      settings,
+      baseRevision: "abc",
+      revision: 1,
+      rules: settingsUiRules(),
+    });
+    const c = automationControlView(settings);
+    const original = structuredClone(settings);
+    assert.throws(() => rewardPlan(source, []));
+    assert.throws(() =>
+      applyChoices(source, { "constructor.prototype": false }),
+    );
+    const patched = applyChoices(source, rewardPlan(source, c));
+    assert.deepEqual(original, settings);
+    assert.deepEqual(
+      patched.settings.treasure.fleetIds,
+      settings.treasure.fleetIds,
+    );
+    assert.deepEqual(patched.settings.login, original.login);
+    assert.equal(patched.settings.resources.allowDiamonds, false);
+    assert.equal(patched.settings.schedule.seasonChest, false);
+    const valid = validateSettings(patched.settings);
+    assert.deepEqual(
+      automationControlView(valid)
+        .filter((x) => x.enabled)
+        .map((x) => x.key)
+        .sort(),
+      [
+        "dailies.enabled",
+        "dailies.claimGift",
+        "dailies.claimTasks",
+        "dailies.claimDailyChest",
+        "dailies.claimWeeklyChest",
+      ].sort(),
+    );
+    settings.fleetSpeed.fleets[0].march = true;
+    assert.throws(() => rewardPlan(source, c), /加速/);
   });
   const base = await app.listen();
   const transport = (url, options) => fetch(new URL(url, base), options);

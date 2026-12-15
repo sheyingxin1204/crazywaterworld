@@ -62,7 +62,7 @@ try {
   await assertPanel(page, panel);
   assert.equal(await page.locator(panel + ' input[type=search]').evaluate(node => node === document.activeElement), true);
   console.log('通过：禁止建筑下拉完整越过配置卡片边界，四角和中心均可操作');
-  assert.match(await page.locator('#tabs [data-tab=settings]').textContent(), /挂机配置/);
+  assert.match(await page.locator('#tabs [data-tab=settings]').textContent(), /高级配置/);
   assert.match(await page.locator('#config-account-name').textContent(), /的挂机配置$/);
   await page.locator(panel + ' input[type=search]').fill('验收建筑30');
   await page.locator(panel + ' input[type=checkbox]').check();
@@ -230,8 +230,8 @@ try {
     await page.locator('#account-picker-trigger').click();
     await assertPanel(page, '#account-picker-list');
     await page.keyboard.press('Escape');
-    await page.locator('#theme-trigger').click();
-    await assertPanel(page, '#theme-menu');
+    await page.locator('.profile-menu-trigger').click();
+    await assertPanel(page, '#profile-menu');
     await page.keyboard.press('Escape');
     await page.locator('#tabs [data-tab=account]').click();
     await page.locator('.account-card-menu > summary').first().click();
@@ -265,7 +265,7 @@ try {
   await mobile.waitForFunction(() => !document.querySelector('.config-multi-panel:popover-open'));
   assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.deepEqual(errors, []); assert.equal(connections, 0);
-  console.log('通过：桌面和手机的账号选择、主题、更多账号操作菜单均无遮挡；触屏展开及切页收起正常，无脚本错误或游戏连接');
+  console.log('通过：桌面和手机的账号选择、账号快捷菜单、更多账号操作菜单均无遮挡；触屏展开及切页收起正常，无脚本错误或游戏连接');
 } catch (error) {
   const page = browser?.contexts()[0]?.pages()[0];
   if (page) {

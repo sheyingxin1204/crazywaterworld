@@ -13,7 +13,6 @@ header { position:sticky; top:0; z-index:30; background:color-mix(in oklab,var(-
 .headline,#tabs,.deck { width:min(1180px,100%); margin-inline:auto; padding-inline:24px }
 .headline { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; padding-block:10px 8px }
 .mast { display:flex; align-items:center; gap:10px; min-width:0 }
-.theme-picker { position:relative; flex:none }
 .mast-icon { display:grid; place-items:center; flex:none; width:32px; height:32px; border-radius:8px; background:var(--primary); color:var(--primary-foreground) }
 .mast-icon svg { width:18px; height:18px }
 h1 { font-size:16px; font-weight:600; line-height:1.2; letter-spacing:-.01em; white-space:nowrap }
@@ -757,7 +756,6 @@ summary.plan-material-label::after { width:12px; height:12px }
   .headline { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:6px; padding-block:8px }
   .mast { grid-column:1; grid-row:1; gap:8px }
   #console-quick-open { grid-column:2; grid-row:1 }
-  .theme-picker { grid-column:3; grid-row:1; justify-self:end }
   .brand-label,.account-label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
   .connection { display:contents }
   .account-picker { grid-column:1 / -1; grid-row:2; width:100%; max-width:none }
@@ -814,3 +812,5 @@ summary.plan-material-label::after { width:12px; height:12px }
 .wechat-qr { display:block; max-width:100%; width:256px; height:auto; margin:12px auto }
 .wechat-qr[hidden] { display:none }
 .wechat-flow { display:grid; gap:12px; min-width:0 }
+
+#home-root .report-detail button { height:auto; min-height:44px; line-height:1.5 }

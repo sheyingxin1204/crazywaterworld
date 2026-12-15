@@ -174,7 +174,7 @@ try {
     );
   });
 
-  await test("桌面、手机和深色主题保持可读且没有横向溢出", async () => {
+  await test("桌面、手机和系统深色偏好下保持可读且没有横向溢出", async () => {
     await page.screenshot({
       path: path.join(output, "login-desktop.png"),
       fullPage: true,
@@ -209,17 +209,19 @@ try {
       animations: "disabled",
     });
     await page.locator("#account-login-close").scrollIntoViewIfNeeded();
-    await page.evaluate(() =>
-      document.documentElement.setAttribute("data-theme", "dark"),
+    await page.emulateMedia({ colorScheme: "dark" });
+    assert.equal(
+      await page.evaluate(
+        () => getComputedStyle(document.documentElement).colorScheme,
+      ),
+      "light",
     );
     await page.screenshot({
-      path: path.join(output, "login-mobile-dark.png"),
+      path: path.join(output, "login-mobile-light.png"),
       fullPage: true,
       animations: "disabled",
     });
-    await page.evaluate(() =>
-      document.documentElement.setAttribute("data-theme", "light"),
-    );
+    await page.emulateMedia({ colorScheme: "light" });
     await page.setViewportSize({ width: 1440, height: 1080 });
   });
 
@@ -566,6 +568,100 @@ try {
     }
     app.sessions.get("a").paused = true;
     await page.locator('#tabs [data-tab="account"]').click();
+  });
+
+  await test("自动化中心预览不写入，仅保存免费领奖且不启动，保留其他账号与高级参数", async () => {
+    await closeSettings();
+    const before = loadAutomationSettings("a");
+    const other = loadAutomationSettings("b");
+    const example = structuredClone(before.settings);
+    example.loop.world = true;
+    example.building.enabled = true;
+    example.building.collect = true;
+    example.building.upgrade = true;
+    example.resources.allowDiamonds = true;
+    example.schedule.seasonChest = true;
+    example.resources.diamondThreshold = 456;
+    saveAutomationSettings("a", example, { revision: before.revision });
+    const baseline = loadAutomationSettings("a");
+    const writes = () =>
+      requests.filter(
+        (r) =>
+          r.method === "POST" && new URL(r.url).pathname === "/api/settings",
+      ).length;
+    const initial = writes();
+    await page.setViewportSize({ width: 1440, height: 950 });
+    await page.locator("#tabs [data-tab=automation]").click();
+    const center = page.locator("#automation-root");
+    const free = center.getByRole("button", { name: "只领免费奖励" });
+    await free.click();
+    await center.getByRole("status").filter({ hasText: "仅勾选" }).waitFor();
+    const preview = center.getByRole("button", { name: /预览变更/ });
+    await preview.click();
+    const dialog = center.getByRole("dialog");
+    await dialog.getByText("自动升级建筑").waitFor();
+    assert.equal(writes(), initial);
+    await dialog.getByText("返回修改").click();
+    await page.screenshot({
+      path: path.join(output, "automation-desktop.png"),
+    });
+    await center.getByRole("button", { name: "查看详情 每日免费赠礼" }).click();
+    await center.getByText("执行条件", { exact: true }).waitFor();
+    await page.screenshot({ path: path.join(output, "automation-detail.png") });
+    await center.getByRole("button", { name: "关闭详情" }).click();
+    for (const width of [320, 390, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 880 });
+      for (const name of ["automation", "settings"]) {
+        const button = page.locator(`#tabs [data-tab="${name}"]`);
+        assert(
+          (await button.innerText()).trim().length > 0,
+          "手机顶部入口文字不能为空",
+        );
+      }
+      assert(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+        `${width}px 自动化中心不能横向溢出`,
+      );
+      if (width === 390)
+        await page.screenshot({
+          path: path.join(output, "automation-mobile.png"),
+        });
+    }
+    assert.deepEqual(loadAutomationSettings("a"), baseline);
+    await preview.click();
+    await page.screenshot({
+      path: path.join(output, "automation-review.png"),
+      animations: "disabled",
+    });
+    await dialog.getByText("仅保存计划", { exact: true }).click();
+    await center
+      .getByRole("status")
+      .filter({ hasText: "配置已保存。未改变挂机状态。" })
+      .waitFor();
+    const after = loadAutomationSettings("a");
+    assert.equal(writes(), initial + 1);
+    assert.equal(after.revision, baseline.revision + 1);
+    assert.equal(after.settings.dailies.claimGift, true);
+    assert.equal(after.settings.dailies.claimDailyChest, true);
+    assert.equal(after.settings.dailies.claimWeeklyChest, true);
+    assert.equal(after.settings.dailies.claimTasks, true);
+    assert.equal(after.settings.schedule.seasonChest, false);
+    assert.equal(after.settings.resources.allowDiamonds, false);
+    assert.equal(after.settings.resources.diamondThreshold, 456);
+    assert.equal(after.settings.building.upgrade, false);
+    assert.equal(after.settings.loop.world, false);
+    assert.equal(app.sessions.get("a").loop.running, false);
+    assert.deepEqual(loadAutomationSettings("b"), other);
+    await page.getByRole("button", { name: "总览", exact: true }).click();
+    await page.locator(".report-row").first().waitFor();
+    await page.getByRole("button", { name: "未检查 4" }).waitFor();
+    await page.screenshot({
+      path: path.join(output, "report-home.png"),
+      animations: "disabled",
+    });
+    await page.locator("#tabs [data-tab=account]").click();
   });
 
   await test("没有账号时显示添加账号入口，且不加载登录设置表单", async () => {

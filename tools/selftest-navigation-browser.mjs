@@ -77,16 +77,19 @@ try {
       await page.reload();
     };
 
+    await page.addInitScript(()=>localStorage.setItem('cw-theme','dark'));
+    await page.emulateMedia({colorScheme:'dark'});
     await page.goto(base);
+    assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).colorScheme),'light');
     await tab('overview');
     await page.locator('#home-root').getByText('今日任务').waitFor();
     const search = page.getByRole('button', { name: '站内搜索', exact: true });
     const dialog = page.getByRole('dialog', { name: '站内搜索' });
     const query = dialog.getByRole('combobox');
     const searchBox = await search.boundingBox();
-    const themeBox = await page.locator('#theme-trigger').boundingBox();
-    assert(searchBox.x + searchBox.width <= themeBox.x && Math.abs(searchBox.y - themeBox.y) <= 1,
-      '首页搜索与主题按钮应对齐且不重叠 ' + JSON.stringify({ searchBox, themeBox }));
+    const accountBox = await page.locator('#tabs [data-tab=account]').boundingBox();
+    assert(searchBox.x + searchBox.width <= accountBox.x, '搜索和头像不重叠');
+    assert.equal(await page.locator('#theme-trigger, #theme-menu, #theme-init').count(),0);
     if (name === 'desktop') {
       const logBox = await page.locator('#logs-open').boundingBox();
       assert(logBox.x + logBox.width <= searchBox.x && Math.abs(logBox.y - searchBox.y) <= 1);
@@ -273,7 +276,7 @@ try {
       await chooseMore(key);
       await verifyShell(key,title);
     }
-    await page.locator('.harbor-map').click();
+    if (name === 'mobile') await chooseMore('world-map-fleets'); else await page.locator('.harbor-map').click();
     await verifyShell('overview','世界地图');
     await shell.getByRole('button',{name:'资源田'}).click();
     await verifyShell('overview','资源田');

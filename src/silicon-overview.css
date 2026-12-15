@@ -20,9 +20,6 @@
 .silicon-mine { --mine-color:#2563eb; min-width:0; padding:14px; border:1px solid var(--border); border-top:3px solid var(--mine-color); border-radius:var(--radius); display:flex; flex-direction:column }
 .silicon-mine[data-tier=PURPLE] { --mine-color:#9333ea }
 .silicon-mine[data-tier=ORANGE] { --mine-color:#b45309 }
-[data-theme=dark] .silicon-mine[data-tier=BLUE] { --mine-color:#60a5fa }
-[data-theme=dark] .silicon-mine[data-tier=PURPLE] { --mine-color:#c084fc }
-[data-theme=dark] .silicon-mine[data-tier=ORANGE] { --mine-color:#fbbf24 }
 .silicon-crystal { width:12px; height:16px; flex:none; background:color-mix(in srgb,var(--mine-color) 18%,var(--card)); border:2px solid var(--mine-color); transform:rotate(30deg); border-radius:3px }
 .silicon-mine-heading>.dim { font-size:11px }
 .silicon-mine-count { font-size:12px; margin-block:12px }
