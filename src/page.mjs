@@ -199,7 +199,7 @@ function when(value) {
   const timestamp = typeof value === 'number' || /^[0-9]+$/.test(value) ? Number(value) : null;
   if (timestamp !== null && (!Number.isFinite(timestamp) || timestamp <= 0)) return '';
   const date = new Date(timestamp === null ? value : timestamp < 1e11 ? timestamp * 1000 : timestamp);
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('zh-CN', { hour12: false });
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('zh-CN', { timeZone:'Asia/Shanghai', hour12: false });
 }
 
 let callsInFlight = 0, callProgressTimer = 0;
@@ -235,6 +235,7 @@ async function call(path, options) {
     if (path === '/api/accounts' && res.ok && $('console-offline')) $('console-offline').hidden = true;
     if (!res.ok) {
       const error = new Error(data.error || res.statusText);
+      error.status=res.status;
       if (data.code) error.code = data.code;
       if (data.fields) error.fields = data.fields;
       if (data.log) appendLog(data.log);

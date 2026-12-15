@@ -220,3 +220,24 @@
 .weekly-resource-note { padding:10px 12px; border-radius:8px; background:var(--warning-muted); color:var(--warning); font-size:13px; line-height:1.6 }
 
 @media(max-width:480px) { #config-weekly-summary .config-feature-grid { grid-template-columns:repeat(2,minmax(0,1fr)) } }
+
+#config-history-dialog { width:min(680px,calc(100vw - 24px)); max-width:calc(100vw - 24px); max-height:calc(100dvh - 24px); }
+#config-history-dialog[open] { display:grid; grid-template-rows:auto auto minmax(0,1fr) auto; overflow:hidden; }
+#config-history-heading { grid-row:1; min-width:0; }
+#config-history-context { margin-top:6px; font-size:13px; line-height:1.6; overflow-wrap:anywhere; }
+#config-history-status { grid-row:2; max-height:18dvh; overflow:auto; }
+#config-history-body { grid-row:3; min-height:0; overflow:auto; overscroll-behavior:contain; }
+#config-history-actions { grid-row:4; }
+#config-history-dialog .history-action { min-height:44px; }
+#config-history-dialog[aria-busy=true] .history-close:not(:disabled) { opacity:1; cursor:pointer; }
+.history-boundaries { font-size:13px; line-height:1.6; margin-block:8px; }
+.history-boundaries summary { cursor:pointer; min-height:44px; display:flex; align-items:center; color:var(--ocean); }
+.history-record-name { font-weight:600; overflow-wrap:anywhere; }
+.history-risk { padding:12px; border-radius:10px; background:var(--warning-muted); color:var(--warning); font-size:14px; line-height:1.6; }
+.history-risk p { margin-top:6px; }
+
+.history-auxiliary { margin-block:8px; }
+.history-auxiliary > summary { min-height:44px; cursor:pointer; color:var(--ocean); }
+.history-auxiliary > p { font-size:13px; margin-block:6px; }
+
+.history-auxiliary-rows { display:grid; gap:6px; }

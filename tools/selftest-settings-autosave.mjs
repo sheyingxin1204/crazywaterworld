@@ -47,7 +47,7 @@ function fixture({ catalog = {} } = {}) {
       ...(env.recovery[account] ? { recovery: structuredClone(env.recovery[account]) } : {}) };
   };
   const env = {
-    node, calls: [], downloads: [], renders: 0, focuses: 0, confirmations: 0, failPosts: 0, inFlight: 0, maxInFlight: 0, recovery: {}, confirmResult: false, stale: false,
+    node, calls: [], downloads: [], imports: [], renders: 0, focuses: 0, confirmations: 0, failPosts: 0, inFlight: 0, maxInFlight: 0, recovery: {}, confirmResult: false, stale: false,
     setTimeout(callback, delay) { const id = ++timerId; timers.set(id, { at: now + delay, callback }); return id; },
     clearTimeout(id) { timers.delete(id); },
     confirm() { env.confirmations++; return env.confirmResult; },
@@ -84,6 +84,7 @@ function fixture({ catalog = {} } = {}) {
     const URL = { createObjectURL(blob) { env.downloads.push(blob); return 'blob:settings-fixture'; }, revokeObjectURL() {} };
     const setTimeout = env.setTimeout, clearTimeout = env.clearTimeout;
     const call = (route, options) => env.call(current, route, options);
+    const historyPreviewImport = (candidate,apply) => {env.imports.push({candidate,apply});return true;};
     const configRenderUsage = () => {}, configUpdateVisibility = () => env.updateVisibility?.();
     const configActivate = () => { env.focuses++; }, configActivateGroup = () => {};
     const configRender = () => { env.renders++; env.onRender?.(); };
@@ -752,12 +753,18 @@ await test('重新载入取消尚未提交的修改，载入期间新输入不�
   assert.equal(f.view('a').settings.factory.keepStock, 106);
 });
 
-await test('导入校验通过后自动保存，不需要额外点击按钮', async () => {
-  const f = fixture(); await f.load(); const settings = defaultSettings(); settings.ads.waitSeconds = 24;
-  const document = JSON.stringify(exportAutomationSettings(settings));
-  await f.importFile({ target: { value: 'fixture.json', files: [{ size: document.length, text: async () => document }] } });
-  await f.tick(600);
-  assert.equal(f.posts().length, 1); assert.equal(f.view('a').settings.ads.waitSeconds, 24); assert(!f.dirty());
+await test('导入先交给差异预览，确认后沿用原自动保存且不重置其他字段', async () => {
+  const f=fixture();await f.load();const original=structuredClone(f.editor.draft),settings=defaultSettings();settings.ads.waitSeconds=24;
+  const document=JSON.stringify(exportAutomationSettings(settings));await f.importFile({target:{value:'fixture.json',files:[{name:'fixture.json',size:document.length,text:async()=>document}]}});
+  await f.tick(1000);assert.deepEqual(f.editor.draft,original);assert.equal(f.posts().length,0);assert.equal(f.env.imports.length,1);assert.equal(f.env.imports[0].candidate.name,'fixture.json');
+  f.env.imports[0].apply();await f.tick(600);assert.equal(f.posts().length,1);assert.equal(f.view('a').settings.ads.waitSeconds,24);assert(!f.dirty());
+});
+await test('导入候选在切号后不能应用到新角色，预览本身不写配置', async () => {
+  const f=fixture();await f.load();const settings=defaultSettings();settings.factory.keepStock=765;const document=JSON.stringify(exportAutomationSettings(settings));
+  await f.importFile({target:{files:[{size:document.length,text:async()=>document}]}});const job=f.env.imports[0];f.change('b');await f.load();const before=structuredClone(f.editor.draft);assert.throws(()=>job.apply(),/角色已变化/);await f.tick(1000);assert.deepEqual(f.editor.draft,before);assert.equal(f.posts().length,0);
+});
+await test('未修改的旧基准遇到已知版本冲突仍提示重新载入', async () => {
+  const f=fixture();await f.load();f.editor.saveError={fields:{revision:'版本已变化'}};f.set('factory.keepStock',f.editor.baseline.factory.keepStock);assert.match(f.node('config-state').textContent,/配置有冲突/);await f.tick(1000);assert.equal(f.posts().length,0);
 });
 
 await test('草稿导出使用后端当前版本且不提前保存用户修改', async () => {

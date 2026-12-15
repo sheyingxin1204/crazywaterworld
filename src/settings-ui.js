@@ -744,6 +744,7 @@ function configUpdateState() {
   const node = $('config-state'); node.dataset.dirty = String(dirty);
   node.setAttribute('aria-busy', String(configEditor.saving));
   node.textContent = configEditor.loading ? '正在载入…' : configEditor.saving ? '正在自动保存…' : configEditor.busy ? '正在处理…' : (configEditor.recoveryNotice ?? configEditor.data?.recovery)?.reason === 'unavailable' ? '配置暂不可用 · 请修复后重新载入' : configEditor.recoveryBlocked ? '旧草稿未生效 · 请重新载入默认配置' : dirty ? configEditor.saveError ? configEditor.saveError.fields?.revision ? '配置有冲突，尚未保存' : configEditor.saveError.fields ? '请修正配置，尚未保存' : configEditor.saveTimer !== null ? '保存失败，正在等待重试…' : '自动保存失败，更改仍保留' : '等待自动保存…' : configEditor.data?.recovery?.required ? '已载入关闭的默认配置 · 请重新配置保存' : configEditor.draft ? '自动保存已开启 · 配置已同步' : '尚未载入';
+  if(!dirty && configEditor.saveError?.fields?.revision)node.textContent='配置有冲突，请重新载入（草稿已保留）';
   if (configPageStale()) node.textContent = '页面已过期 · 旧草稿已保留，请先下载再刷新';
   node.title = node.textContent;
   $('config-retry').hidden = configEditor.recoveryBlocked || !dirty || !configEditor.saveError || !!configEditor.saveError.fields || configEditor.saveTimer !== null;
@@ -2382,6 +2383,7 @@ async function configImportFile(event) {
   if (file.size > 262144) { configMessage('配置文件不能超过 256 KB。', 'error'); return; }
   const account = current, serial = configEditor.serial, original = JSON.stringify(configEditor.draft);
   const active = () => account === current && serial === configEditor.serial;
+  let candidate;
   configBusy(true); configUpdateState();
   try {
     let document;
@@ -2389,12 +2391,17 @@ async function configImportFile(event) {
     const data = await call('/api/settings/validate', { method: 'POST', body: JSON.stringify({ document }) });
     if (!active() || configPageStale()) return;
     if (JSON.stringify(configEditor.draft) !== original) { configMessage('导入期间草稿发生了更改，已保留当前草稿。需要替换时请再次导入。'); return; }
-    configEditor.draft = data.settings; configEditor.errors = {}; configEditor.saveRetries = 0;
-    if (!configEditor.saveError?.fields?.revision) configEditor.saveError = null;
-    configRender(); configScheduleSave();
-    configMessage('配置已通过导入校验，将自动保存。', 'info');
+    candidate={settings:data.settings,name:file.name||"导入配置.json",version:data.document?.version};
   } catch (error) { if (active()) configErrors(error); }
   finally { if (active()) { configBusy(false); configUpdateState(); } }
+  if(candidate && active() && !configPageStale())historyPreviewImport(candidate,()=>{
+    if(!active() || configPageStale() || JSON.stringify(configEditor.draft)!==original)throw Error('当前草稿或角色已变化，请重新导入并核对。');
+    const before=configEditor.draft;configEditor.draft=candidate.settings;configEditor.previewSummary=null;
+    try{configRender();}catch(error){configEditor.draft=before;configRender();throw Error('当前版本无法编辑导入配置，原草稿已保留：'+error.message);}
+    configClearErrors();configEditor.saveRetries=0;
+    if(!configEditor.saveError?.fields?.revision)configEditor.saveError=null;
+    configScheduleSave();configMessage('已确认导入，将由原自动保存生效。未改变账号或挂机启停。','info');
+  });
 }
 
 async function configExport() {

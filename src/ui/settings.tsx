@@ -20,7 +20,7 @@ export function settingsPage() {
       </div>
     </div>
     <dialog id="config-history-dialog" aria-labelledby="config-history-title">
-      <h2 id="config-history-title">历史配置</h2>
+      <div id="config-history-heading"><h2 id="config-history-title" tabIndex={-1}>历史配置</h2><p id="config-history-context" className="dim" /></div>
       <p id="config-history-status" role="status" />
       <div id="config-history-body" />
       <div id="config-history-actions" />

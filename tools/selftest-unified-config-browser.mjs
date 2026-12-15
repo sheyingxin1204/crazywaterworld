@@ -226,7 +226,11 @@ try {
     const newer = loadAutomationSettings('config-a');
     newer.settings.factory.keepStock = 334;
     saveAutomationSettings('config-a', newer.settings, { revision: newer.revision });
+    const originalDraft=await page.evaluate(()=>JSON.stringify(configEditor.draft));
     await action('直接恢复').click();
+    await history.locator('#config-history-status').filter({hasText:'其他页面更新'}).waitFor();
+    assert.equal(await page.evaluate(()=>JSON.stringify(configEditor.draft)),originalDraft,'版本冲突不替换原草稿');
+    await action('关闭').click();
     await page.locator('#config-state').filter({ hasText: '配置有冲突' }).waitFor();
     assert.equal(loadAutomationSettings('config-a').settings.factory.keepStock, 334);
     await page.reload(); await openConfig();
@@ -247,7 +251,7 @@ try {
     await record('待补水位').waitFor({ state: 'detached' });
     assert.deepEqual(await list('config-a'), [entries[1]]);
     assert.equal(await history.getByRole('status').isVisible(), false);
-    assert((await history.boundingBox()).height < 200, '一条记录的弹窗应紧凑');
+    assert((await history.boundingBox()).height < 320, '显示身份和版本后单条记录仍应紧凑');
     await page.setViewportSize({ width: 320, height: 800 });
     assert(await history.evaluate(node => node.scrollWidth <= node.clientWidth));
     page.once('dialog', dialog => dialog.accept());
