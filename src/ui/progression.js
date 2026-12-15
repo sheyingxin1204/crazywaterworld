@@ -404,7 +404,9 @@ function renderGuildMutual(box, state = {}, account) {
     stop.disabled=!currentState.running||currentState.stopping;refresh.disabled=draft.loading||!!currentState.running;
     const used=currentState.dailyUsed??0,pending=currentState.pendingGifts??0;
     status.textContent=(currentState.running?(currentState.stopping?'正在停止':'运行中'):'未运行')+' · '+(currentState.reason||'尚未开启')+'；本工具今日已计入'+used+'次'+(pending?'（含待确认'+pending+'次）':'')+'；本轮发起'+(currentState.published??0)+'条，确认赠送'+(currentState.sent??0)+'次，领取'+(currentState.received??0)+'份。';
-    askStatus.textContent='游戏今日已发起 '+(currentState.askUsed??draft.data?.askUsed??'待核对')+' / '+(currentState.askLimit??draft.data?.askLimit??'待核对')+' 次。'+(draft.data?.askReason||'')+' 赠送目标为0时只做发起和领取检查。';
+    askStatus.textContent='游戏今日已发起 '+(currentState.askUsed??draft.data?.askUsed??'待核对')+' / '+(currentState.askLimit??draft.data?.askLimit??'待核对')+' 次。'+(draft.data?.askReason||'')+ ' ' + (draft.target === '' ? '请填写今日赠送目标。' : Number(draft.target) === 0
+      ? '今日赠送目标为 0，仅检查求助和领取。'
+      : '今日赠送目标 ' + draft.target + ' 次，对象为' + (draft.mode === 'selected' ? '指定盟友（已选 ' + draft.memberIds.length + ' 位）' : '全部盟友') + '。实际赠送会扣除库存。');
     return wasRunning&&!currentState.running;
   }
   async function load(){
