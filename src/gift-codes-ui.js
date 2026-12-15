@@ -373,7 +373,8 @@ function giftConfirmationKey(scope){
 }
 function paintGiftConfirmation(job,message=''){
   const scope=job.scope;
-  $('gift-redeem-summary').textContent=scope?scope.accounts.length+' 个账号 · '+scope.codes.length+' 种礼包码 · 预计 '+scope.total+' 次兑换':'正在核对账号和码库…';
+  const summary=scope?scope.accounts.length+' 个账号 · '+scope.codes.length+' 种礼包码 · 预计 '+scope.total+' 次兑换':'正在核对账号和码库…';
+  $('gift-redeem-summary').textContent=job.phase==='error'?(scope?'上次核对范围 · '+summary:'本次范围尚未确认'):summary;
   const body=clear($('gift-redeem-accounts')),codes=clear($('gift-redeem-codes'));
   for(const account of scope?.accounts??[]){
     const row=el('div','gift-confirm-account');

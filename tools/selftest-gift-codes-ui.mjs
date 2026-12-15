@@ -253,12 +253,14 @@ await test('兑换范围变化后必须再次确认，数量未同步或账号�
   assert.match(e.node('gift-redeem-summary').textContent,/2 种礼包码 · 预计 2 次/);
   e.accounts[0].paused=true;
   await e.node('gift-redeem-confirm').onclick();
+  assert.match(e.node('gift-redeem-summary').textContent,/上次核对范围/);
   assert.equal(e.node('gift-redeem-confirm').disabled,true);
   assert.equal(e.calls.some(row=>row.path.endsWith('/redeem')),false);
   e.node('gift-redeem-cancel').onclick();
   e.accounts[0].paused=false;e.accounts[0].available=null;
   await e.node('gift-code-start').onclick();
   assert.match(e.node('gift-redeem-notice').textContent,/数量待核对/);
+  assert.equal(e.node('gift-redeem-summary').textContent,'本次范围尚未确认');
   assert.equal(e.node('gift-redeem-confirm').disabled,true);
 });
 
