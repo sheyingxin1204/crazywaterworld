@@ -222,7 +222,7 @@ function renderTrialProgress(box, rows, account) {
       for (const mode of ['paid','ad']) {
         const option = state[mode];
         const label = mode === 'paid' ? '钻石扫荡' + (option.cost > 0 ? ' · '+option.cost+'钻' : '') : '免广告扫荡';
-        const reason = row.task?.running ? '该副本正在连续推关，请先停止' : option.allowed ? '' : option.reason;
+        const reason = option.allowed ? '' : option.reason || '当前不可扫荡';
         actions.appendChild(progressionAction(label, '/api/trials/sweep', { raidId:row.raidId,mode,
           expected:{passedStage:state.passedStage,buyUsed:state.buyUsed,adUsed:state.adUsed,cost:option.cost,day:state.day} }, account, reason));
         if(reason)heading.querySelector('[data-help-text]').dataset.helpText+='\n'+label+'限制：'+reason;
@@ -233,7 +233,7 @@ function renderTrialProgress(box, rows, account) {
     if (row.reason) body.appendChild(el('p', 'dim', row.failed ? '进度读取失败，详情见运行日志' : row.reason));
     const manual=el('span','trial-single-action');
     if (row.next && !row.reason) manual.appendChild(progressionAction('挑战一次', '/api/trials/challenge',
-      { raidId: row.raidId, stageId: row.next.id }, account, row.task?.running ? '正在连续推关' : ''));
+      { raidId: row.raidId, stageId: row.next.id }, account, ''));
     if(manual.firstElementChild)manual.firstElementChild.setAttribute('aria-label',row.name+'挑战一次');
     if(previous){
       const controls=previous.trialControls;
@@ -283,7 +283,12 @@ function renderTrialProgress(box, rows, account) {
 }
 
 function paintTrialTask(controls,state){
-  for(const button of [...controls.details.querySelectorAll('button:not([data-help-text])'),...controls.manual.querySelectorAll('button')]){button.trialRestDisabled??=button.disabled;button.disabled=button.trialRestDisabled||controls.pending||!!state.running;}
+  for (const button of [...controls.details.querySelectorAll('button:not([data-help-text])'), ...controls.manual.querySelectorAll('button')]) {
+    button.trialRestDisabled ??= button.disabled;
+    button.trialRestTitle ??= button.title;
+    button.disabled = button.trialRestDisabled || controls.pending || !!state.running;
+    button.title = state.running ? '该副本正在连续推关，请先停止' : button.trialRestTitle;
+  }
   controls.start.disabled=controls.pending||!!state.running||!controls.row.next||!!controls.row.reason;
   controls.stop.disabled=controls.pending||!state.running||!!state.stopping;
   controls.input.disabled=controls.pending||!!state.running;

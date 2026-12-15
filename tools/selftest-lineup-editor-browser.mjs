@@ -442,6 +442,17 @@ try {
   await page.locator('#stage-start').click();
   await stageStart;
   const trialRow = page.locator('[data-trial-task="1"]').locator('xpath=ancestor::*[contains(@class,"progression-row")]');
+  const buttonStates = await page.evaluate(() => {
+    const box = document.createElement('div');
+    renderTrialProgress(box, [{ raidId: 99, name: '状态验收', next: { id: 1, level: 1, power: 1 },
+      task: { running: true }, sweeps: { paid: { allowed: false, reason: '钻石不足' }, ad: { allowed: true } } }], current);
+    const controls = box.firstElementChild.trialControls;
+    const buttons = [controls.manual.querySelector('button'), ...controls.details.querySelectorAll('.bar button')];
+    const running = buttons.map(button => button.disabled);
+    paintTrialTask(controls, { running: false });
+    return { running, stopped: buttons.map(button => button.disabled), paidReason: buttons[1].title };
+  });
+  assert.deepEqual(buttonStates, { running: [true, true, true], stopped: [false, true, false], paidReason: '钻石不足' });
   await trialRow.getByRole('button', { name: '查看所选阵容', exact: true }).click();
   await assertViewer(page, '桌面验证阵容');
   await page.keyboard.press('Escape');
