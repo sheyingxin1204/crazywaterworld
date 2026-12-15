@@ -35,13 +35,20 @@ h1 { font-size:16px; font-weight:600; line-height:1.2; letter-spacing:-.01em; wh
 #hint { font-size:12px; white-space:nowrap }
 
 #console-quick-dialog { gap:10px; padding:16px }
+#console-quick-dialog[open] { grid-template-rows:auto auto minmax(0,1fr) auto auto auto; overflow:hidden }
 #console-quick-results { display:grid; gap:2px; max-height:min(52dvh,420px); overflow:auto; overscroll-behavior:contain }
 #console-quick-results:empty { display:none }
-.console-quick-option { display:flex; align-items:center; gap:8px; min-height:42px; padding:6px 8px; border-radius:6px; cursor:pointer }
+.console-quick-option { display:flex; align-items:center; gap:8px; min-height:44px; padding:6px 8px; border-radius:6px; cursor:pointer }
 .console-quick-option:is(:hover,[aria-selected=true]) { background:var(--accent); color:var(--accent-foreground) }
 .console-quick-option svg { width:16px; height:16px; flex:none }
 .console-quick-option strong { min-width:0; overflow-wrap:anywhere }
 .console-quick-option span { max-width:42%; margin-inline-start:auto; color:var(--muted-foreground); font-size:12px; text-align:end; overflow-wrap:anywhere }
+@media(max-width:520px) {
+  .console-quick-option { display:grid; grid-template-columns:16px minmax(0,1fr); gap:4px 8px; padding:10px 8px }
+  .console-quick-option svg { grid-column:1; grid-row:1 / 3; align-self:center }
+  .console-quick-option strong,.console-quick-option span { grid-column:2 }
+  .console-quick-option span { max-width:none; margin-inline-start:0; text-align:start; font-size:11px; line-height:1.5 }
+}
 
 #tabs { display:flex; gap:4px; padding-bottom:8px; overflow-x:auto; scrollbar-width:none }
 #tabs::-webkit-scrollbar { display:none }

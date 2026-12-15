@@ -25,6 +25,7 @@ settings.building.collect = true;
 saveAutomationSettings(account, settings, { revision: 0 });
 const baseline = loadAutomationSettings(account);
 const app = createConsole({ port: 0, protocol: {} });
+const output=path.resolve('output/navigation');fs.mkdirSync(output,{recursive:true});
 let browser;
 const errors = [];
 let settingsWrites = 0;
@@ -60,7 +61,7 @@ try {
       if(id==='resources'){
         await page.locator('#console-quick-open').click();
         await page.locator('#console-quick-query').fill('杂项');
-        await page.getByRole('option').filter({hasText:'杂项'}).first().click();
+        await page.getByRole('option').filter({hasText:'更多功能'}).first().click();
       } else if(id==='activities'){
         await page.locator('.harbor-more').click();
         await page.locator('#home-menu .menu-activities').click();
@@ -111,6 +112,32 @@ try {
     await page.keyboard.press('Control+k');
     await query.fill('无此功能xyz');
     await dialog.getByRole('status').filter({ hasText: '没有找到匹配的结果' }).waitFor();
+    await page.locator('#console-quick-reset').click();
+    assert.equal(await query.inputValue(), '');
+    assert(await query.evaluate(input => input === document.activeElement));
+    await query.fill('首页');
+    await dialog.getByRole('option', { selected: true }).filter({ hasText: '首页' }).waitFor();
+    await query.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+    assert(await dialog.isVisible(), '中文输入法确认不会跳转');
+    for (const [word, area] of [['世界地图', 'world-map-fleets'], ['资源田', 'resource-fields-overview'], ['硅矿', 'silicon-overview'], ['运行概览', 'overview-task-groups']]) {
+      await query.fill(word);
+      await query.press('Enter');
+      await page.waitForFunction(area => window.cwConsoleStore.getState().view.area === area, area);
+      await page.locator('.island-title h2').filter({ hasText: word }).waitFor({ state: 'visible' });
+      assert(await page.locator('#' + area).evaluate(node => node.closest('[data-slot=card]').getBoundingClientRect().height > 0), '无游戏数据时仍显示目标页面');
+      await search.click();
+    }
+    for (const word of ['收取建筑产出', '自动领取产出']) {
+      await query.fill(word);
+      await dialog.getByRole('option').filter({ hasText: '自动领取产出' }).first().click();
+      await config('base', 'building');
+      await page.waitForFunction(() => { const field = document.getElementById('config-field-building-collect').getBoundingClientRect(); return field.top >= 0 && field.bottom <= innerHeight; });
+      await search.click();
+    }
+    await query.fill('巨轮');
+    await dialog.getByRole('option').filter({ hasText: '万吨巨轮' }).first().click();
+    await config('world', 'treasure');
+    await search.click();
     await query.fill('杂项 仓库');
     const first = await query.getAttribute('aria-activedescendant');
     await query.press('ArrowDown');
@@ -286,6 +313,25 @@ try {
     await verifyShell('overview','硅矿');
     await main('overview');
     await page.locator('#home-root .harbor-summary').waitFor();
+    if (name === 'desktop') {
+      for (const width of [320, 360, 390, 768, 1024, 1280, 1440, 1672]) {
+        await page.setViewportSize({ width, height: 720 });
+        await search.click();
+        await query.fill('领取');
+        await dialog.getByRole('option').first().waitFor();
+        const layout = await page.evaluate(() => {
+          const dialog = document.getElementById('console-quick-dialog'), bounds = dialog.getBoundingClientRect(), results = document.getElementById('console-quick-results').getBoundingClientRect();
+          return { fits: document.documentElement.scrollWidth <= innerWidth && dialog.scrollWidth <= dialog.clientWidth,
+            dialog: bounds.top >= 0 && bounds.bottom <= innerHeight, results: results.height > 0 && results.bottom <= bounds.bottom };
+        });
+        assert.deepEqual(layout, { fits: true, dialog: true, results: true }, '搜索弹窗 ' + width);
+        await page.screenshot({ path: path.join(output, 'search-' + width + '.png'), animations: 'disabled' });
+        await query.fill('无此功能xyz');
+        await page.locator('#console-quick-reset').click();
+        await query.press('Escape');
+        assert(await search.evaluate(button => button === document.activeElement));
+      }
+    }
     await context.close();
     console.log('通过：' + name + ' 页头搜索位置、快捷键、配置项滚动定位、总览与仓库分类跳转，导航刷新恢复、深链与无效状态回退');
   }

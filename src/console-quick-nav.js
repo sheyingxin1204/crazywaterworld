@@ -4,31 +4,43 @@ const quickResults = $('console-quick-results');
 let quickEntries = [];
 let quickIndex = 0;
 let quickConfigAccount;
+const quickPageNames = { overview: '首页', manual: '基地', lineups: '我的阵容', resources: '更多功能', activities: '活动中心', account: '账号管理' };
 
 function quickNavigationEntries(includeContent) {
   const entries = [];
   const nav = id => document.querySelector('#tabs [data-tab="' + id + '"]');
   const aliases = { overview: '首页 总览 资源田 城池 地图', automation: '自动化 托管方案 免费收菜 资源保护', settings: '挂机配置 历史配置 导入 导出',
     manual: '基地 工厂 生产 建筑 农田', lineups: '舰队 预设 编队', account: '登录 账号 微信 支付宝 手机号',
-    activities: '活动 奖励', stages: '试炼 海盗 关卡', inventory: '仓库 背包 库存' };
+    activities: '活动 奖励', resources: '更多 杂项 工具', stages: '试炼 海盗 关卡', inventory: '仓库 背包 库存' };
   for (const button of document.querySelectorAll('#tabs [data-tab]')) {
-    entries.push({ label: button.getAttribute('aria-label') || button.textContent.trim(), context: '页面',
+    entries.push({ label: quickPageNames[button.dataset.tab] || button.getAttribute('aria-label') || button.textContent.trim(), context: '页面',
       keywords: aliases[button.dataset.tab], icon: button.querySelector('svg'), open: () => {
         activateConsolePage(button);
         return () => document.querySelector('main > section:not(.hidden)');
       } });
   }
+  for (const [area, label, context, keywords] of [
+    ['world-map-fleets', '世界地图', '世界地图 · 页面', '地图 舰队 城池'],
+    ['resource-fields-overview', '资源田', '世界地图 · 页面', '资源 地块 领地'],
+    ['silicon-overview', '硅矿', '世界地图 · 页面', '采矿 矿位'],
+    ['overview-task-groups', '运行概览', '首页 · 页面', '完整运行概览 总开关 执行条件'],
+  ]) {
+    entries.push({ label, context, keywords, icon: nav('overview').querySelector('svg'), open: () => {
+      activateConsolePage(nav('overview'), selectedResource, undefined, area);
+      return () => $(area);
+    } });
+  }
   for (const button of document.querySelectorAll('[data-resource-tab]')) {
-    entries.push({ label: button.textContent.trim(), context: '杂项',
-      keywords: button.dataset.resourceTab === 'giftcodes' ? '礼包码 兑换 兑换码 抓取 渠道' : aliases[button.dataset.resourceTab],
+    entries.push({ label: button.textContent.trim(), context: '更多',
+      keywords: '杂项 ' + (button.dataset.resourceTab === 'giftcodes' ? '礼包码 兑换 兑换码 抓取 渠道' : aliases[button.dataset.resourceTab] || ''),
       icon: nav('resources').querySelector('svg'), open: () => {
         activateConsolePage(nav('resources'), button.dataset.resourceTab);
         return () => $('tab-' + button.dataset.resourceTab);
       } });
   }
   for (const button of document.querySelectorAll('[data-config-tab]')) {
-    entries.push({ label: button.textContent.trim(), context: '挂机配置',
-      keywords: button.dataset.configTab === 'base' ? '工厂 农田' : undefined,
+    entries.push({ label: button.textContent.trim(), context: '高级配置',
+      keywords: '挂机配置 ' + (button.dataset.configTab === 'base' ? '工厂 农田' : ''),
       icon: nav('settings').querySelector('svg'), open: () => {
         activateConsolePage(nav('settings')); button.click();
         return () => $(button.getAttribute('aria-controls')) || button;
@@ -53,12 +65,12 @@ function quickContentEntries(nav) {
     const resource = document.querySelector('[data-resource-tab="' + CSS.escape(key) + '"]');
     const main = nav(resource ? 'resources' : key);
     if (!main) continue;
-    const pageTitle = main.getAttribute('aria-label');
+    const pageTitle = resource ? '更多' : quickPageNames[key] || main.getAttribute('aria-label');
     const icon = main.querySelector('svg');
     const openPage = () => activateConsolePage(main, resource?.dataset.resourceTab);
     if (key === 'inventory') {
       for (const tab of page.querySelectorAll('#inventory-tabs [data-family]')) {
-        entries.push({ label: tab.querySelector('span').textContent, context: '杂项 › 仓库', icon, open: () => {
+        entries.push({ label: tab.querySelector('span').textContent, context: '基地 › 仓库', keywords: '杂项 仓库 背包 库存', icon, open: () => {
           openPage(); showInventoryFamily(tab.dataset.family);
           return () => $('inventory-panel');
         } });
@@ -95,7 +107,7 @@ function quickContentEntries(nav) {
       const signature = context + '|' + title;
       if (title.length < 2 || seen.has(signature)) continue;
       seen.add(signature);
-      entries.push({ label: title, context, icon, keywords: title === '自动领取产出' ? '收取建筑产出' : undefined, open: () => {
+      entries.push({ label: title, context, icon, keywords: [resource ? '杂项' : '', title === '自动领取产出' ? '收取建筑产出' : ''].join(' '), open: () => {
         openPage();
         if (groupId) {
           configActivate(config.dataset.configPanel);
@@ -112,7 +124,7 @@ function quickContentEntries(nav) {
     }
     if (key === 'activities') {
       for (const tab of page.querySelectorAll('[data-activity]')) {
-        entries.push({ label: tab.querySelector('.activity-tab-name').textContent, context: '活动',
+        entries.push({ label: tab.querySelector('.activity-tab-name').textContent, context: '更多 › 活动中心',
           icon, open: () => {
             openPage();
             selectActivity(tab.dataset.activity);
@@ -181,12 +193,14 @@ function renderQuickNavigation() {
     const option = el('div', 'console-quick-option');
     option.id = 'console-quick-option-' + index;
     option.setAttribute('role', 'option');
+    option.title = entry.context;
     if (entry.icon) option.append(entry.icon.cloneNode(true));
     option.append(el('strong', '', entry.label), el('span', '', entry.context));
     option.onclick = () => chooseQuickEntry(index);
     quickResults.append(option);
   }
   $('console-quick-empty').hidden = quickEntries.length > 0;
+  $('console-quick-reset').hidden = quickEntries.length > 0;
   paintQuickSelection();
 }
 
@@ -211,6 +225,7 @@ quickDialog.addEventListener('close', () => {
 $('console-quick-open').onclick = openQuickNavigation;
 $('console-quick-close').onclick = () => quickDialog.close();
 quickQuery.oninput = renderQuickNavigation;
+$('console-quick-reset').onclick = () => {quickQuery.value='';renderQuickNavigation();quickQuery.focus();};
 quickDialog.onkeydown = event => {
   if (event.isComposing || !quickEntries.length || event.target !== quickQuery) return;
   if (event.key === 'Enter') {

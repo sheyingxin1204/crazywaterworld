@@ -97,7 +97,8 @@ export function dialogs() {
       <DialogHeader className="flex-row items-center justify-between"><DialogTitle id="console-quick-title">站内搜索</DialogTitle><Button type="button" id="console-quick-close" size="icon-sm" variant="ghost" aria-label="关闭站内搜索"><X aria-hidden="true" /></Button></DialogHeader>
       <Input id="console-quick-query" type="search" role="combobox" aria-label="搜索功能或页面文字" placeholder="搜索功能或页面文字" autoComplete="off" aria-autocomplete="list" aria-controls="console-quick-results" aria-expanded="true" />
       <div id="console-quick-results" role="listbox" aria-label="搜索结果" />
-      <p id="console-quick-empty" className="dim" role="status" hidden>没有找到匹配的结果</p>
+      <p id="console-quick-empty" className="dim" role="status" hidden>没有找到匹配的结果。试试缩短关键词，或查看全部入口。</p>
+      <Button id="console-quick-reset" type="button" variant="outline" hidden>查看全部入口</Button>
       <p className="dim for-mouse">↑ ↓ 选择 · Enter 跳转 · Esc 关闭</p>
     </dialog>
     <dialog id="console-version-warning" aria-labelledby="console-version-title" aria-describedby="console-version-description">
