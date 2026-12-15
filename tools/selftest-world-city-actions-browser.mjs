@@ -352,6 +352,14 @@ try {
       await closeCity(); ownFleets[0].status = '行军中';
     }
     assert.equal(await page.locator('#world-map-notes').innerText(), '情报未同步');
+    const failOverview = route => route.fulfill({ status: 503, json: { error: '验收模拟断线' } });
+    await page.route('**/api/world/overview?*', failOverview);
+    await page.evaluate(() => refreshWorldMap());
+    assert.match(await page.locator('#world-map-time').innerText(), /显示上次地图.*刷新失败/);
+    assert.equal(await page.evaluate(() => mapStale()), true);
+    await page.unroute('**/api/world/overview?*', failOverview);
+    await page.evaluate(() => refreshWorldMap());
+    assert.equal(await page.evaluate(() => mapStale()), false);
     assert.doesNotMatch(await page.locator('#tab-overview').textContent(), /行军位置按已同步|未同步的行军不作推测/);
     const fortress = marker(13).locator('.map-symbol');
     if (!mobile) {

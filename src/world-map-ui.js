@@ -7,6 +7,7 @@ let worldMapReceivedAt=0,worldMapLastAttempt=0,worldMapRefreshEvery=10,worldMapM
 let worldCityAction=null;
 let worldMapPopupPlacement=null;
 let worldMapOverviewRead=null;
+let worldMapReadFailed=false;
 const worldCitySending=new Set();
 const worldFleetSpeedBusy=new Set();
 const mapModalScreen=matchMedia('(max-width:700px), (hover:none) and (pointer:coarse)');
@@ -27,6 +28,7 @@ bindConsoleSlice('worldMap', { worldMapOwner, worldMapData, worldMapLoading, wor
 });
 
 function resetWorldMap(){
+ worldMapReadFailed=false;
  closeWorldMapDetail();
  worldMapOverviewRead=null;
  if($('modal').open && $('m-body').querySelector('[data-fleet-speed-confirm]'))closeModal();
@@ -38,7 +40,8 @@ function resetWorldMap(){
 }
 const mapNumber=value=>Number.isSafeInteger(value)&&value>=0?fmt(value):'未同步';
 const mapElapsed=()=>worldMapReceivedAt?(Date.now()-worldMapReceivedAt)/1000:0;
-const mapStale=()=>mapElapsed()>Math.max(30,worldMapRefreshEvery*3);
+const mapStale=()=>worldMapReadFailed||mapElapsed()>Math.max(30,worldMapRefreshEvery*3);
+const mapTimeLabel=data=>Number.isFinite(data?.checkedAt)&&data.checkedAt>0?new Date(data.checkedAt*1000).toLocaleTimeString('zh-CN'):'时间未同步';
 const mapServerNow=()=>worldMapData?worldMapData.checkedAt+Math.min(mapElapsed(),Math.max(30,worldMapRefreshEvery*3)):Date.now()/1000;
 function mapDuration(seconds){if(!Number.isFinite(seconds))return '时间未同步';seconds=Math.max(0,Math.ceil(seconds));const minutes=Math.floor(seconds/60);return minutes?minutes+'分'+seconds%60+'秒':seconds+'秒';}
 function mapJourney(journey){if(!journey)return '—';const remaining=Math.max(0,Math.ceil(journey.endAt-mapServerNow()));return journey.from+' → '+journey.to+'（'+(mapStale()?'待同步':remaining?'剩余'+mapDuration(remaining):'到达待同步')+'）';}
@@ -554,7 +557,8 @@ async function refreshWorldMap(){
   const data=await worldMapOverviewRead;if(current!==account||serial!==worldMapSerial)return;
   const fresh=worldMapOwner!==account||worldMapData?.scenario!==data.scenario;setConsoleValue('worldMap', 'worldMapOwner', account);setConsoleValue('worldMap', 'worldMapData', data);setConsoleValue('worldMap', 'worldMapReceivedAt', Date.now());worldMapJourneyNodes=[];
   if(fresh){closeWorldMapDetail();setConsoleValue('worldMap', 'worldMapView', {x:data.width/2,y:data.height/2,zoom:1});setMapZoomInput(1);}
-  $('world-map-time').textContent='更新 '+new Date(data.checkedAt*1000).toLocaleTimeString('zh-CN');
+  worldMapReadFailed=false;
+  $('world-map-time').textContent='更新 '+mapTimeLabel(data);
   paintWorldFuel(data);
   const number=value=>Number.isSafeInteger(value)?String(value):'未同步';
   clear($('world-map-fleets')).append(table(['舰队','耐久','状态','征程','操作'],data.fleets.map(fleet=>{
@@ -584,13 +588,19 @@ async function refreshWorldMap(){
    const selected=marker || data.points.find(point=>point.key===worldMapSelected);
    if(selected)void showWorldMapTarget(selected,true);else closeWorldMapDetail();
   }
- }catch(error){if(current===account&&serial===worldMapSerial)$('world-map-time').textContent='未同步：'+error.message;}
+ }catch(error){
+  if(current===account&&serial===worldMapSerial){
+   worldMapReadFailed=true;
+   $('world-map-time').textContent=(worldMapData?'显示上次地图（'+mapTimeLabel(worldMapData)+'），刷新失败：':'地图未同步：')+error.message;
+  }
+ }
  finally{if(serial===worldMapSerial){worldMapOverviewRead=null;setConsoleValue('worldMap', 'worldMapLoading', false);worldMapLastAttempt=Date.now();$('world-map-refresh').disabled=false;}}
 }
 function maybeRefreshWorldMap(){
- if(!worldMapAutoRefresh||document.hidden||$('tab-overview').classList.contains('hidden'))return;
+ if(document.hidden||$('tab-overview').classList.contains('hidden'))return;
  if(!current||snapshot.paused||disconnected.has(current)){if(worldMapData)resetWorldMap();return;}
  if(worldMapOwner&&worldMapOwner!==current)resetWorldMap();
+ if(!worldMapAutoRefresh)return;
  if(!worldMapLoading&&Date.now()-worldMapLastAttempt>=worldMapRefreshEvery*1000)void refreshWorldMap();
 }
 function updateWorldMapMotion(){
