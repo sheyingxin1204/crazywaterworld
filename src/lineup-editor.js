@@ -30,8 +30,7 @@ function selectedLineupId(mode, raidId) {
 }
 
 function paintLineupChoiceStatus(node, state) {
-  node.textContent = state.bindingPending.size ? '正在保存阵容选择…' : state.bindingError;
-  node.hidden = !node.textContent;
+  node.textContent = state.bindingPending.size ? '正在保存阵容选择…' : state.bindingError || '选择阵容后自动保存，点击挑战才会出战。';
   node.className = state.bindingError && !state.bindingPending.size ? 'warn' : 'dim';
 }
 
@@ -166,7 +165,8 @@ async function refreshSavedLineups(account = current) {
         if (snapshot.revision === data.revision) fleets = snapshot.settings.worldBoss.fleetPresets;
       } catch { /* Keep preset browsing available while settings cannot be read. */ }
       if (serial !== state.readSerial) return;
-      fleetsChanged = JSON.stringify(state.fleetBindings) !== JSON.stringify(fleets) || state.fleetRevision !== data.revision;
+      const displayed = state.fleetRevision === state.saved?.revision ? state.fleetBindings : null;
+      fleetsChanged = JSON.stringify(displayed ?? null) !== JSON.stringify(fleets ?? null);
       state.fleetBindings = fleets;
       state.fleetRevision = Array.isArray(fleets) ? data.revision : null;
     }

@@ -295,7 +295,7 @@ await test('配置保存失败恢复服务器选择并显示错误，之后仍�
   await chooseLineup(f, 'mainline', undefined, 'p2').saving;
   assert.equal(f.server.get('account-a').mainlinePresetId, 'p2');
   assert.equal(f.state.bindingError, '');
-  assert.equal(status.textContent, '');
+  assert.match(status.textContent, /选择阵容后自动保存/);
 });
 
 await test('保存回包丢失后回读服务器配置，不把已写入选择误还原', async () => {

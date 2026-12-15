@@ -393,7 +393,7 @@ try {
   };
   const waitForChoiceSave = async targetPage => {
     await targetPage.waitForFunction(() => ![...document.querySelectorAll('[data-lineup-choice-status]')]
-      .some(status => !status.hidden && status.textContent));
+      .some(status => status.textContent.includes('正在保存')));
   };
   const chooseChallengeLineup = async (key, value) => {
     const response = page.waitForResponse(result => new URL(result.url()).pathname === '/api/lineup-presets/bind' && result.request().method() === 'POST');
