@@ -1957,6 +1957,7 @@ function renderWorld(data) {
   } else obox.appendChild(el('p','dim','暂无居民订单'));
   renderInventory(data.stock);
   renderBaseProductionSummary(data,recipes);
+  productionPlanWorldUpdated(data);
 }
 
 let worldVersion = 0, worldRead = null, displayedWorldAccount;

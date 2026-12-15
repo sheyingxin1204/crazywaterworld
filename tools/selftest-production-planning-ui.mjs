@@ -16,10 +16,18 @@ function fixture() {
   function element(tag = 'div', className = '', value = '') {
     let text = String(value ?? '');
     return {
-      tagName: tag, className, disabled: false, children: [],
+      tagName: tag, className, disabled: false, children: [], dataset: {}, attributes: {}, open: false, hidden: false,
       get textContent() { return text + this.children.map(child => child.textContent).join(''); },
       set textContent(value) { text = String(value ?? ''); this.children = []; },
-      appendChild(child) { this.children.push(child); return child; },
+      appendChild(child) { this.children.push(child); child.parentElement=this; return child; },
+      get lastElementChild() { return this.children.at(-1); },
+      remove() { if(this.parentElement)this.parentElement.children=this.parentElement.children.filter(child=>child!==this); },
+      setAttribute(key,value) { this.attributes[key]=String(value); },
+      getAttribute(key) { return this.attributes[key]??null; },
+      querySelectorAll(selector) {
+        const match=node=>selector==='[data-plan-group]'?node.dataset.planGroup!==undefined:node.tagName===selector;
+        return this.children.flatMap(child=>[...(match(child)?[child]:[]),...child.querySelectorAll(selector)]);
+      },
     };
   }
   env.node = id => {
@@ -45,12 +53,15 @@ function fixture() {
     const $ = env.node, el = env.element, clear = env.clear, table = env.table;
     const chip = (state, label) => el('span', state, label);
     const call = env.call, reportError = error => env.errors.push(error), disconnected = env.disconnected;
+    const fmt=value=>String(value);
     let current = env.current, snapshot = env.snapshot;
     ${script}
     env.reset = resetProductionPlan;
     env.time = productionPlanTime;
     env.duration = productionPlanDuration;
     env.render = renderProductionPlan;
+    env.worldUpdated=productionPlanWorldUpdated;
+    env.cacheWorld=data=>{$('base-summary').baseProductionSnapshot={account:current,data};};
     env.changeAccount = account => {
       current = account;
       resetProductionPlan();
@@ -79,7 +90,8 @@ await test('按钮触发真实读取脚本，展示北京时间、逐单完成�
   assert.match(text, /01\/01.*08:01:01/);
   assert.match(text, /约需 1分1秒/);
   assert.match(text, /面包 ×2/);
-  assert.doesNotMatch(text, /模型内最优|会话实测|工期下界|共同材料只分配一次/);
+  assert.doesNotMatch(env.node('production-plan-result').children[0].textContent, /模型内最优|会话实测|工期下界|共同材料只分配一次/);
+  assert.match(text,/评估依据与库存参考/);assert.match(text,/耗时依据：会话实测/);assert.match(text,/共同材料只分配一次/);
   assert.equal(env.tables.length, 2);
   assert.equal(env.errors.length, 0);
 });
@@ -116,7 +128,7 @@ await test('无需求、读取不全和条件不足时给出对应提示', () =>
   const env = fixture();
   const result = env.node('production-plan-result');
   env.render({ status: 'optimal', orders: [], completionAt: 1767225600, upperBound: 0 });
-  assert.equal(result.textContent, '当前没有需要备料的需求。');
+  assert.equal(result.children[0].textContent, '当前没有需要备料的需求。');
   env.render({ status: 'incomplete', missingReads: ['AllItemRequest'], orders: [] });
   assert.match(result.textContent, /生产数据还不完整/);
   assert.doesNotMatch(result.textContent, /AllItemRequest|没有需要/);
@@ -193,15 +205,42 @@ await test('生产顺序和已有队列默认收起，保留原料与并行开�
     { machineId: '农田', itemId: '小麦', quantity: 1, startAt: now, finishAt: now + 5, inputs: [] },
   ] });
   const details = env.node('production-plan-result').children.filter(child => child.tagName === 'details');
-  assert.deepEqual(details.map(node => node.children[0].textContent), ['建议生产顺序（2 批）', '游戏内生产队列（1 批）']);
+  assert.deepEqual(details.map(node => node.children[0].textContent), ['建议生产顺序（2 批）', '游戏内生产队列（1 批）','评估依据与库存参考']);
   assert.ok(details.every(node => !node.open));
   assert.deepEqual(env.tables[0].rows[0].map(cell => cell.textContent ?? cell), ['食品厂', '面包 ×1', env.time(now), env.time(now + 20)]);
   const bread = env.tables[0].rows[0][1].children[0].children[0];
   bread.open = true;
   bread.ontoggle();
   assert.equal(bread.children[1].textContent, '小麦 ×1');
-  assert.equal(env.tables[0].rows[1][2], env.time(now));
-  assert.equal(env.tables[1].rows[0][1].textContent, '木板 ×1');
+  assert.equal(env.tables[1].rows[0][2], env.time(now));
+  assert.equal(env.tables[2].rows[0][1].textContent, '木板 ×1');
+  const groups=details[0].children.filter(node=>node.dataset.planMachine);
+  assert.deepEqual(groups.map(node=>node.children[0].textContent),['食品厂 · 1 批','农田 · 1 批']);
+});
+
+await test('库存参考明确时间与可用量限制，库存变化标记旧计划，重算失败保留原结果', async () => {
+  const env=fixture(),snapshot={serverNow:1767225590,stock:[{id:'bread',name:'面包',num:1}]};
+  env.cacheWorld(snapshot);await env.click();
+  const root=env.node('production-plan-result');
+  assert.match(root.textContent,/库存与排产快照分别读取/);
+  assert.match(root.textContent,/不代表已扣除预留的可用量/);
+  env.worldUpdated(snapshot);assert.equal(env.node('production-plan-stale').hidden,true);
+  env.worldUpdated({...snapshot,stock:[{id:'bread',name:'面包',num:2}]});
+  assert.equal(env.node('production-plan-stale').hidden,false);
+  const summary=root.children[0].textContent;
+  env.respond=async()=>{throw Error('模拟重算失败');};await env.click();
+  assert.equal(root.children[0].textContent,summary);
+  assert.equal(env.node('production-plan-status').textContent,'生成失败，仍显示上次计划，请重试');
+  assert.equal(root.dataset.pending,'false');
+  env.changeAccount('account-b');assert.equal(root.textContent,'');assert.equal(env.node('production-plan-stale').hidden,true);
+});
+
+await test('过大或未知用量保持待核实，不产生零用量假象', () => {
+  const env=fixture();env.render({orders:[{label:'大数量需求',requirements:[{id:'A',num:Number.MAX_SAFE_INTEGER}]}],recipes:[{productId:'A',output:1,inputs:[{id:'B',num:2}]}]});
+  const tree=env.tables[0].rows[0][1].children[0],details=tree.children[0].children[0];
+  details.open=true;details.ontoggle();
+  assert.match(details.children[1].textContent,/B 数量待定/);
+  assert.doesNotMatch(details.children[1].textContent,/×0|Infinity|NaN/);
 });
 
 await test('切换账号清理结果，旧请求成功或失败均不会覆盖新账号', async () => {

@@ -2,6 +2,7 @@ import { newStateFunction } from './fixtures/console-state.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 const baseProductionScript=fs.readFileSync(new URL('../src/base-production-ui.js',import.meta.url),'utf8');
+const productionPlanningScript=fs.readFileSync(new URL('../src/production-planning-ui.js',import.meta.url),'utf8');
 import { PAGE } from '../src/page.mjs';
 import { inventoryStockRows } from '../src/world.mjs';
 
@@ -12,9 +13,6 @@ const end = script.indexOf('let worldVersion =', start);
 assert(start >= 0 && end > start, '页面应包含工厂和农田的实际展示代码');
 const refreshEnd = script.indexOf("$('inventory-refresh').onclick=", end);
 assert(refreshEnd > end, '页面应包含账号切换时的海面刷新逻辑');
-const durationStart = script.indexOf('function productionPlanDuration(');
-const durationEnd = script.indexOf('function renderProductionPlan(', durationStart);
-assert(durationStart >= 0 && durationEnd > durationStart);
 
 function element(tag = 'div', className = '', value = '') {
   let text = String(value ?? '');
@@ -122,7 +120,7 @@ function fixture() {
     let orderClockOffset = 0;
     ${script.slice(script.indexOf('function orderState('), script.indexOf('const pendingResidentOrders'))}
     env.orderState = orderState;
-    ${script.slice(durationStart, durationEnd)}
+    ${productionPlanningScript}
     ${baseProductionScript}
     ${script.slice(start, end)}
     ${script.slice(end, refreshEnd)}

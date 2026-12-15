@@ -212,6 +212,7 @@ export function manualPage() {
     </Panel></div>
     <Panel title="智能排产规划" help="按需求优先级估算备齐时间。点击带箭头的产物可逐层查看原料，数量按从头制作所需的整批用量计算。计划仅供查看。">
       <div className="bar"><Button id="production-plan-refresh" variant="outline">生成计划</Button><span id="production-plan-status" className="dim" role="status">连接账号后可生成计划</span></div>
+      <p id="production-plan-stale" className="warn" role="status" hidden />
       <div id="production-plan-result" aria-live="polite" />
     </Panel>
   </div>)

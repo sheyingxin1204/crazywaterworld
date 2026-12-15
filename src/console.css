@@ -902,3 +902,22 @@ summary.plan-material-label::after { width:12px; height:12px }
   #base-production-dialog [data-slot=dialog-footer] { display:flex; flex-wrap:wrap; gap:8px }
   #base-production-dialog [data-slot=dialog-footer]>button { flex:1 }
 }
+
+.production-plan-basis p { margin:10px 0; line-height:1.7 }
+.production-plan-basis h4,.plan-machine-group h4 { margin:14px 0 8px; font-size:14px; font-weight:600 }
+.production-plan-priorities,.production-plan-conditions { list-style:revert; margin:8px 0; padding-left:22px; line-height:1.7 }
+#production-plan-stale { padding:10px 14px; border:1px solid var(--border); border-radius:8px; line-height:1.7 }
+#production-plan-result[data-pending=true] { opacity:.65 }
+.plan-material-navigator { overflow-anchor:none; display:grid; gap:10px; min-width:0; max-width:100%; margin-top:8px; padding:10px; border:1px solid var(--border); border-radius:10px; background:var(--card) }
+.plan-material-nav-bar { display:flex; gap:8px }
+.plan-material-crumbs { display:flex; flex-wrap:wrap; align-items:center; gap:6px; min-width:0; font-size:12px; overflow-wrap:anywhere }
+.plan-material-crumbs>.material-current { font-weight:600 }
+.plan-material-level { display:grid; align-content:start; gap:8px; max-height:min(46dvh,360px); overflow:auto; min-width:0; overscroll-behavior:contain }
+.plan-material-current { font-weight:600; line-height:1.6; overflow-wrap:anywhere }
+.plan-material-next,.plan-material-leaf { display:grid; grid-template-columns:minmax(0,1fr) max-content; gap:4px 10px; min-width:0; min-height:44px; padding:8px 10px; border:1px solid var(--border); border-radius:8px; background:var(--background); text-align:start; color:var(--foreground) }
+.plan-material-next { cursor:pointer; border-color:var(--primary) }
+.plan-material-next:focus-visible { outline:2px solid var(--ring); outline-offset:2px }
+.plan-material-next>span,.plan-material-leaf>span { overflow-wrap:anywhere }
+.plan-material-leaf>small { grid-column:1 / -1; font-size:11px; line-height:1.6 }
+.plan-material-navigator>p { margin:0; font-size:11px; line-height:1.6 }
+@media(max-width:768px) { .plan-material-navigator button.config-small-button { min-height:44px } .plan-material-roots:has(.plan-material-navigator),.plan-material-roots>li:has(.plan-material-navigator) { width:100% } }
