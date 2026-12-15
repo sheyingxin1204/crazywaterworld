@@ -111,7 +111,7 @@ function fixture() {
       card.append(header, body);
       return card;
     }, iconEl = () => el('img');
-    const renderInventory = () => {}, fmt = value => String(value);
+    const renderInventory = () => {}, inventoryReadFailed=()=>{}, fmt = value => String(value);
     const smallButton=text=>el('button','',text);
     const resetInventory = () => {};
     const call = (...args) => env.call ? env.call(...args) : new Promise(() => {});

@@ -224,7 +224,7 @@ export function inventoryPage() {
     ["appearance", "外观装扮", Shirt], ["general", "通用道具", Backpack], ["all", "全部物品", LayoutGrid],
   ] as const
   return renderToStaticMarkup(<Card className="gap-3 py-4 max-md:gap-3">
-    <CardHeader><CardTitle>仓库</CardTitle><CardAction><Button id="inventory-refresh" variant="outline" size="sm">刷新库存</Button></CardAction>
+    <CardHeader><CardTitle>库存物品</CardTitle><CardAction><Button id="inventory-refresh" variant="outline" size="sm">刷新库存</Button></CardAction>
       <span id="inventory-status" className="dim" role="status">尚未读取</span>
     </CardHeader>
     <CardContent className="inventory-browser">
@@ -236,15 +236,22 @@ export function inventoryPage() {
       <section id="inventory-panel" role="tabpanel" aria-labelledby="inventory-tab-production">
         <div className="inventory-toolbar">
           <Input id="inventory-query" type="search" aria-label="搜索生产物资" placeholder="搜索生产物资" />
+          <Button id="inventory-query-clear" type="button" size="sm" variant="outline" hidden>清空搜索</Button>
           <select id="inventory-category" aria-label="物品细类" hidden><option value="">全部细类</option></select>
           <select id="inventory-sort" aria-label="库存排序">
-            <option value="scarcity">紧缺优先</option><option value="quantity">数量从多到少</option><option value="name">名称拼音</option>
+            <option value="scarcity">紧缺优先</option><option value="quantity">数量多到少</option><option value="name">名称拼音</option>
           </select>
         </div>
+        <p className="dim inventory-help">按名称、编号或来源查找物品，选择物品可查看详情。</p>
         <div id="inventory-match-count" className="dim" role="status" />
         <div id="world-stock" role="region" aria-label="库存物品" tabIndex={0} />
       </section>
     </CardContent>
+    <dialog id="inventory-detail-dialog" aria-labelledby="inventory-detail-title">
+      <div className="account-dialog-heading"><DialogHeader><DialogTitle id="inventory-detail-title">物品详情</DialogTitle><p id="inventory-detail-scope" className="dim" /><p id="inventory-detail-time" className="dim" /><p id="inventory-detail-notice" className="warn" role="status" hidden /></DialogHeader><Button id="inventory-detail-close" type="button" variant="ghost" size="icon-sm" aria-label="关闭物品详情"><X aria-hidden="true" /></Button></div>
+      <div id="inventory-detail-body" />
+      <DialogFooter><Button id="inventory-detail-related" type="button" variant="outline" hidden>查看关联需求</Button><Button id="inventory-detail-back" type="button">返回仓库</Button></DialogFooter>
+    </dialog>
   </Card>)
 }
 

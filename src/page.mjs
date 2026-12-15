@@ -1988,6 +1988,7 @@ function refreshManualWorld(force = false) {
       $('inventory-status').textContent='库存读取失败，请重试';
       $('world-view').textContent = '基地数据读取失败，请重新打开「基地」重试。';
       baseProductionReadFailed();
+      inventoryReadFailed();
       reportError(error);
     }
   }).finally(() => {
@@ -2624,6 +2625,7 @@ function activateConsolePage(button, resource = selectedResource, settingKey, ar
     const isResource = button.dataset.tab === 'resources';
     const target = isResource ? resource : button.dataset.tab;
     if(target!=='manual'&&$('base-production-dialog').open)closeBaseProductionDetail(false);
+    if(target!=='inventory'&&$('inventory-detail-dialog').open)closeInventoryDetail(false);
     if (target !== 'giftcodes' && $('gift-redeem-dialog').open) closeGiftConfirmation();
     // 当前历史记录随刷新保留；离开锚点对应的页面时移除旧地址。
     const staleAnchor = (target !== 'settings' && location.hash.startsWith('#config-group-'))

@@ -335,8 +335,8 @@ summary.plan-material-label::after { width:12px; height:12px }
 .inventory-values { grid-column:2; display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:0 4px }
 .inventory-kind { color:var(--muted-foreground); font-size:11px; overflow-wrap:anywhere }
 .inventory-amount { font-variant-numeric:tabular-nums; font-size:12px; overflow-wrap:anywhere }
-.inventory-item[data-level=low] { --stock-tone:var(--destructive) }
-.inventory-item[data-level=mid] { --stock-tone:var(--warning) }
+.inventory-item[data-level=low] { --stock-tone:var(--warning) }
+.inventory-item[data-level=mid] { --stock-tone:var(--muted-foreground) }
 .inventory-item[data-level=high] { --stock-tone:var(--success) }
 .inventory-gauge { grid-column:1 / -1; display:flex; align-items:center; gap:8px; margin-top:3px; color:var(--stock-tone) }
 .inventory-track { flex:1; height:4px; border-radius:4px; overflow:hidden; background:var(--border) }
@@ -921,3 +921,37 @@ summary.plan-material-label::after { width:12px; height:12px }
 .plan-material-leaf>small { grid-column:1 / -1; font-size:11px; line-height:1.6 }
 .plan-material-navigator>p { margin:0; font-size:11px; line-height:1.6 }
 @media(max-width:768px) { .plan-material-navigator button.config-small-button { min-height:44px } .plan-material-roots:has(.plan-material-navigator),.plan-material-roots>li:has(.plan-material-navigator) { width:100% } }
+
+.inventory-open { display:grid; grid-column:1 / -1; grid-template-columns:subgrid; align-items:center; gap:1px 8px; min-width:0; width:100%; min-height:44px; padding:0; border:0; border-radius:5px; text-align:start; color:inherit; background:transparent; cursor:pointer }
+.inventory-open>.ico { grid-row:span 2 }
+.inventory-open .inventory-name { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden }
+.inventory-open:hover .inventory-name { text-decoration:underline; text-underline-offset:3px }
+.inventory-help { font-size:12px; line-height:1.6; margin-top:8px }
+#inventory-detail-dialog { width:min(620px,calc(100vw - 32px)); max-width:none; max-height:90dvh; padding:24px }
+#inventory-detail-dialog[open] { grid-template-rows:auto minmax(0,1fr) auto; overflow:hidden }
+#inventory-detail-dialog .account-dialog-heading p { font-size:12px; line-height:1.7; overflow-wrap:anywhere }
+#inventory-detail-notice { font-size:13px; line-height:1.7; overflow-wrap:anywhere }
+#inventory-detail-body { min-height:0; min-width:0; overflow:auto; overscroll-behavior:contain; line-height:1.7 }
+#inventory-detail-body h3 { margin:18px 0 8px; font-size:17px }
+#inventory-detail-body>p { font-size:12px }
+.inventory-detail-facts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:0 0 12px }
+.inventory-detail-facts>div { min-width:0; padding:12px; border:1px solid var(--border); border-radius:12px; background:var(--accent) }
+.inventory-detail-facts dt { font-size:12px; color:var(--muted-foreground) }
+.inventory-detail-facts dd { margin:6px 0 0; font-weight:600; overflow-wrap:anywhere; font-variant-numeric:tabular-nums }
+.inventory-detail-list { list-style:revert; margin:0; padding-left:22px; overflow-wrap:anywhere }
+.inventory-detail-list li+li { margin-top:6px }
+.inventory-detail-id { margin-top:18px; overflow-wrap:anywhere }
+@container main (max-width:500px) {
+  .inventory-open { column-gap:5px }
+  .inventory-open>.ico { max-width:20px; max-height:20px; grid-row:1 }
+  .inventory-toolbar input { grid-column:1 }
+  .inventory-toolbar:has(#inventory-query-clear[hidden]) input { grid-column:1 / -1 }
+  #inventory-query-clear { grid-column:2; grid-row:1 }
+}
+@media(max-width:768px) {
+  #inventory-detail-dialog { inset:auto 0 0; margin:0; width:100%; max-width:100%; padding:16px; border-radius:18px 18px 0 0 }
+  #inventory-detail-dialog [data-slot=dialog-footer] { display:flex; flex-wrap:wrap; gap:8px }
+  #inventory-detail-dialog [data-slot=dialog-footer]>button { flex:1 }
+}
+
+@media(max-width:420px) { .inventory-detail-facts { grid-template-columns:minmax(0,1fr) } }
