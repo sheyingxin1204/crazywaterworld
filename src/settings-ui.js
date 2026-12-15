@@ -704,6 +704,97 @@ function configUpdateState() {
   if (configPageStale()) node.textContent = '页面已过期 · 旧草稿已保留，请先下载再刷新';
   node.title = node.textContent;
   $('config-retry').hidden = configEditor.recoveryBlocked || !dirty || !configEditor.saveError || !!configEditor.saveError.fields || configEditor.saveTimer !== null;
+  configRenderTreasureSummary();
+}
+
+function configRenderTreasureSummary() {
+  const root = $('config-treasure-summary');
+  const draft = configEditor.draft, baseline = configEditor.baseline;
+  if (!root?.isConnected || !draft?.treasure || !baseline?.treasure) return;
+  const plan = draft.treasure, saved = baseline.treasure;
+  const runtime = configEditor.runtime?.controls?.find(control => control.key === 'treasure.enabled');
+  const observation = runtime?.observation;
+  const changed = JSON.stringify(plan) !== JSON.stringify(saved) || JSON.stringify(draft.resources) !== JSON.stringify(baseline.resources);
+  const signature = JSON.stringify([plan, draft.resources, saved, changed, configEditor.saving,
+    configEditor.saveError?.message, configEditor.saveError?.fields, configEditor.errors, configEditor.data?.revision, observation, runtime?.stale]);
+  if (root.treasureSignature === signature) return;
+  root.treasureSignature = signature;
+  const focused = root.contains(document.activeElement) ? document.activeElement.dataset.treasureSummaryControl : null;
+  clear(root);
+  let saveStatus = '已保存的配置';
+  if (changed) {
+    if (configEditor.saving) saveStatus = '正在保存草稿';
+    else if (configEditor.saveError?.fields) saveStatus = '草稿有错误，尚未保存';
+    else if (configEditor.saveError) saveStatus = '草稿保存未确认';
+    else saveStatus = '草稿尚未保存';
+  }
+  const heading = el('div', 'treasure-summary-heading');
+  heading.append(el('h3', '', '巨轮出征概览'), el('span', changed ? 'warn' : 'dim', saveStatus));
+  root.append(heading);
+  if (changed) {
+    const mode = saved.follow ? '跟随指定玩家' : saved.autoJoin ? '常规自动参加' : '未选择参加方式';
+    root.append(el('p', 'dim', '上次确认的配置：总开关' + (saved.enabled ? '开启' : '关闭') + ' · ' + mode + ' · 已选 ' + saved.fleetIds.length + ' 支舰队。下方为当前草稿。'));
+  }
+  const issues = [];
+  if (!plan.enabled) issues.push(['巨轮总开关已关闭', 'treasure.enabled']);
+  if (plan.enabled && !plan.fleetIds.length) issues.push(['未选择参与舰队，无法派遣', 'treasure.fleetIds']);
+  if (plan.enabled && !plan.autoJoin && !plan.follow) issues.push(['请选择常规参加或跟随玩家', 'treasure.autoJoin']);
+  if (plan.follow && !plan.followNames.length && !plan.followPlayerIds.length) issues.push(['跟随名单为空，请添加玩家', 'treasure.followPlayerIds']);
+  else if (plan.follow) {
+    for (const key of ['treasure.followPlayerIds', 'treasure.followNames']) {
+      if (configEditor.errors[key]) issues.push(['跟随名单：' + configEditor.errors[key], key]);
+    }
+  }
+  if (plan.enabled && !plan.qualities.length) issues.push(['未选常规货轮类型，常规派遣与跟随暂停', 'treasure.qualities']);
+  if (issues.length) {
+    const list = el('ul', 'treasure-summary-issues');
+    for (const [message, key] of issues) {
+      const item = el('li');
+      const link = el('button', 'inline-link', '去设置'); link.type = 'button';
+      link.dataset.treasureSummaryControl = key;
+      link.setAttribute('aria-label', message + '，去设置'); link.onclick = () => configFocusField(key);
+      item.append(el('span', '', message), link); list.append(item);
+    }
+    root.append(list);
+  }
+  const catalog = configEditor.data?.catalog;
+  const label = (items, value) => items?.find(item => item.value === value)?.label || value;
+  const mode = plan.follow ? '跟随指定玩家 · 名单 ' + (plan.followNames.length + plan.followPlayerIds.length) + ' 项'
+    : plan.autoJoin ? '常规自动参加' : '未选择参加方式';
+  const fleets = plan.fleetIds.length ? plan.fleetIds.map(id => label(catalog?.expeditionFleets, id)).join('、') : '未选择';
+  const types = plan.qualities.length ? plan.qualities.map(id => label(catalog?.treasureQualities, id)).join('、') : '未选择常规类型';
+  const rewardNames = plan.rewardItems.map(id => label(catalog?.treasureRewards, id));
+  const rewardMode = treasureMatchOptions.find(([value]) => value === plan.rewardMatchMode)?.[1] || '未同步';
+  const rewards = rewardNames.length ? '奖励：' + rewardNames.slice(0, 3).join('、') + (rewardNames.length > 3 ? ' 等 ' + rewardNames.length + ' 项' : '') + '（' + rewardMode + '）' : '奖励不限';
+  const percentage = value => Number.isFinite(value) ? value + '%' : '未设置';
+  const daily = plan.dailyDispatchLimit === 0 ? '不限次数' : Number.isFinite(plan.dailyDispatchLimit) ? plan.dailyDispatchLimit + ' 次' : '未设置';
+  const personal = plan.personalProgressLimit === 0 ? '个人上限为 0，停止新派遣' : '个人上限 ' + percentage(plan.personalProgressLimit);
+  const stop = (plan.participationMode === 'always' ? '每次参与' : '打满就停') + ' · 货轮进度 ' + percentage(plan.maxProgress) + ' · ' + personal + ' · 每日出征 ' + daily;
+  const budget = value => Number.isFinite(value) ? value + ' 钻/天' : '预算未设置';
+  const speeds = [plan.outboundSpeedUp ? '去程 ' + budget(plan.dailyDiamondLimit) : '',
+    plan.returnSpeedUp ? '回程 ' + budget(plan.returnDailyDiamondLimit) : ''].filter(Boolean).join('、');
+  const speed = plan.marchSpeedUp ? '行军加速开启（' + (speeds || '未选去程或回程') + '；钻石总开关' + (draft.resources.allowDiamonds ? '开启' : '关闭') + '）' : '行军加速关闭';
+  const durability = plan.minDurabilityPercent === 0 ? '不设耐久比例门槛，零耐久仍需维修' : '最低耐久 ' + percentage(plan.minDurabilityPercent);
+  const protection = durability + ' · 自动维修' + (plan.autoRepair ? '开启，按报价消耗汽油' : '关闭') + ' · ' + speed;
+  const rows = el('dl', 'treasure-summary-grid');
+  for (const [name, value] of [['参加方式', mode], ['参与舰队', fleets], ['目标与奖励', types + ' · ' + rewards],
+    ['停止条件', stop], ['资源保护', protection], ['中小货轮兜底', plan.fallbackEnabled ? '开启 · ' + plan.fallbackAfter + ' 后检查' : '关闭']]) {
+    const row = el('div'); row.append(el('dt', '', name), el('dd', '', value)); rows.append(row);
+  }
+  root.append(rows);
+  const recent = observation?.checkedAt && observation.text
+    ? (runtime.stale ? '上次检查（当前未运行或未连接） · ' : '最近检查 · ') + new Date(observation.checkedAt * 1000).toLocaleTimeString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) + ' · ' + observation.text
+    : '暂无运行检查记录。是否出征还需检查货轮、舰队占用、耐久和汽油。';
+  const detail = el('p', 'dim', recent + ' ');
+  const preview = el('button', 'inline-link', '查看执行预览'); preview.type = 'button';
+  preview.dataset.treasureSummaryControl = 'preview';
+  preview.onclick = () => {
+    configActivateGroup('treasure', false, true, true);
+    $('config-preview').scrollIntoView({ block: 'center' }); $('config-preview').focus({ preventScroll: true });
+  };
+  detail.append(preview); root.append(detail);
+  if (focused) [...root.querySelectorAll('[data-treasure-summary-control]')]
+    .find(node => node.dataset.treasureSummaryControl === focused)?.focus({ preventScroll: true });
 }
 function configRevealTab(tab) {
   const bar = tab.parentElement, item = tab.getBoundingClientRect(), bounds = bar.getBoundingClientRect();
@@ -1020,6 +1111,7 @@ function configFocusField(key) {
   configActivate(widget.spec.category);
   configActivateGroup(widget.spec.groupId);
   configRevealSection(widget);
+  configUpdateVisibility();
   widget.control?.focus?.({ preventScroll: true });
   widget.row.scrollIntoView({ block: 'center' });
 }
@@ -1146,6 +1238,10 @@ function configRender() {
       const section = el('section', 'config-section'); section.id = 'config-group-' + group.id;
       section.setAttribute('role', direct ? 'group' : 'tabpanel');
       section.setAttribute('aria-labelledby', singleGroup ? 'config-tab-' + category : direct ? 'config-family-' + family.id : 'config-subtab-' + group.id);
+      if (group.id === 'treasure') {
+        const summary = el('section', 'treasure-summary'); summary.id = 'config-treasure-summary';
+        summary.setAttribute('aria-label', '巨轮出征概览'); section.append(summary);
+      }
       if (group.description) section.append(el('p','config-section-intro',group.description));
       if (['cityWar','silicon','treasure','resourceFields'].includes(group.id) && !configEditor.data.catalog?.fleetAvailability?.known) {
         section.append(el('p','config-section-intro','舰队名单尚未同步。连接游戏后重新打开挂机配置即可查看舰队名单。'));
@@ -1834,6 +1930,7 @@ function configMultiselect(spec, id, options = {}) {
     }
     paintList(); configOpenSearchPanel(root, panel, search);
   };
+  summary.onclick = () => { if (!root.open && !spec.fortNeeds) paintList(); };
   root.onkeydown = event => { if (event.key === 'Escape') { root.open = false; summary.focus(); event.stopPropagation(); } };
   const actions = el('div', 'config-select-foot-actions');
   function applySelection(values, button) {
@@ -2202,6 +2299,9 @@ window.addEventListener('hashchange', () => {
   if (configVisible() && configEditor.owner === current && configEditor.data) configApplyHash();
 });
 document.addEventListener('pointerdown', event => {
+  for (const root of document.querySelectorAll('details.config-multi[open]')) if (!root.contains(event.target)) root.open = false;
+});
+document.addEventListener('focusin', event => {
   for (const root of document.querySelectorAll('details.config-multi[open]')) if (!root.contains(event.target)) root.open = false;
 });
 // 同时覆盖配置页、活动详情及联盟互助动态生成的多选框。
