@@ -38,6 +38,8 @@ export function parseDailyTasks(value: unknown) {
       action = { token, ruby, label };
     }
     const details = new Map<string, number>();
+    const costs = new Set<string>();
+    if (action?.ruby) costs.add(`${action.ruby} 钻石`);
     if (action && Array.isArray(row.actions)) {
       for (const item of row.actions) {
         if (!isRecord(item) || typeof item.note !== "string") continue;
@@ -46,6 +48,8 @@ export function parseDailyTasks(value: unknown) {
             ? `${item.note}（${item.cost}）`
             : item.note;
         details.set(note, (details.get(note) ?? 0) + 1);
+        if (typeof item.cost === "string" && item.cost !== "无")
+          costs.add(item.cost);
       }
     }
     const notes = [...details].map(([note, times]) =>
@@ -61,12 +65,38 @@ export function parseDailyTasks(value: unknown) {
       rewardClaimed,
       action,
       status: row.status,
+      pending: !action && reason === "上次操作结果待确认，请稍后刷新",
+      condition: typeof row.task.desc === "string" ? row.task.desc : "",
+      costs: [...costs],
       detail: notes.join(" · "),
     };
   });
 }
 
 export type DailyTask = ReturnType<typeof parseDailyTasks>[number];
+
+export function dailyReached(task: DailyTask) {
+  return task.rewardClaimed || task.progress >= task.targetProgress;
+}
+export function dailyStatus(task: DailyTask) {
+  if (task.rewardClaimed) return "已领取";
+  if (task.pending) return "结果待确认";
+  if (dailyReached(task)) return "达标未领";
+  if (task.status === "partial" && task.action) return "部分可做";
+  if (task.action) return "可执行";
+  return task.status === "waiting" ? "等待中" : "暂无操作";
+}
+export function dailyCounts(tasks: DailyTask[]) {
+  return {
+    reached: tasks.filter(dailyReached).length,
+    claimed: tasks.filter((task) => task.rewardClaimed).length,
+    unclaimed: tasks.filter((task) => dailyReached(task) && !task.rewardClaimed)
+      .length,
+    claimable: tasks.filter(
+      (task) => dailyReached(task) && !task.rewardClaimed && task.action,
+    ).length,
+  };
+}
 
 export function parseDailyOutcome(value: unknown) {
   if (

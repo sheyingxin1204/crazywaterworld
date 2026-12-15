@@ -44,7 +44,7 @@ try {
   await build({
     stdin: {
       contents:
-        'export * from "./src/ui/client/contracts/login-settings.ts"; export * from "./src/ui/client/contracts/home.ts"; export * from "./src/ui/client/contracts/plan.ts"; export * from "./src/ui/client/lib/api.ts"; export * from "./src/ui/client/lib/time.ts";',
+        'export * from "./src/ui/client/contracts/login-settings.ts"; export * from "./src/ui/client/contracts/home.ts"; export * from "./src/ui/client/contracts/plan.ts"; export * from "./src/ui/client/contracts/daily-tasks.ts"; export * from "./src/ui/client/lib/api.ts"; export * from "./src/ui/client/lib/time.ts";',
       resolveDir: path.resolve(import.meta.dirname, ".."),
     },
     outfile,
@@ -55,6 +55,9 @@ try {
   });
   const {
     parseLoginSettings,
+    parseDailyTasks,
+    dailyCounts,
+    dailyStatus,
     toDraft,
     validateDraft,
     createAccountApi,
@@ -69,6 +72,65 @@ try {
     applyChoices,
     snapshot,
   } = await import(pathToFileURL(outfile).href);
+  await test("日常达标、已领与待确认分别统计，不把零钻石招募当成免费", () => {
+    const tasks = parseDailyTasks({
+      tasks: [
+        {
+          task: { id: 1, title: "待领奖", progress: 1, targetProgress: 1 },
+          manual: { token: "a", ruby: 0, label: "领取" },
+        },
+        {
+          task: {
+            id: 2,
+            title: "已领奖",
+            progress: 1,
+            targetProgress: 1,
+            rewardClaimed: true,
+          },
+          manual: {},
+        },
+        {
+          task: { id: 3, title: "结果待核对", progress: 1, targetProgress: 1 },
+          manual: { reason: "上次操作结果待确认，请稍后刷新" },
+        },
+        {
+          task: {
+            id: 4,
+            title: "招募",
+            desc: "持有招募券后执行",
+            progress: 0,
+            targetProgress: 1,
+          },
+          manual: { token: "b", ruby: 0, label: "完成此项" },
+          actions: [{ note: "招募", cost: "消耗招募券 ×1" }],
+        },
+      ],
+    });
+    assert.deepEqual(dailyCounts(tasks), {
+      reached: 3,
+      claimed: 1,
+      unclaimed: 2,
+      claimable: 1,
+    });
+    assert.deepEqual(tasks.map(dailyStatus), [
+      "达标未领",
+      "已领取",
+      "结果待确认",
+      "可执行",
+    ]);
+    assert.deepEqual(tasks[3].costs, ["消耗招募券 ×1"]);
+    assert.equal(tasks[3].condition, "持有招募券后执行");
+    assert.throws(() =>
+      parseDailyTasks({
+        tasks: [
+          {
+            task: { id: 1, title: "异常", targetProgress: 1, progress: -1 },
+            manual: {},
+          },
+        ],
+      }),
+    );
+  });
   await test("首页区分已选动作和总开关，逐级定位受限任务", async () => {
     const { defaultSettings } = await import("../src/automation-settings.mjs");
     const { automationControlView } = await import(

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { useStore } from "zustand";
 import { Badge } from "../../badge";
@@ -21,11 +21,15 @@ import {
 } from "../../table";
 import {
   type DailyTask,
+  dailyCounts,
+  dailyReached,
+  dailyStatus,
   parseDailyOutcome,
   parseDailyTasks,
 } from "../contracts/daily-tasks";
 import { createAccountRequest } from "../lib/api";
 import { type ConsoleState, getConsoleStore } from "../lib/console-store";
+import { formatGameTime } from "../lib/time";
 
 // A submitted action can outlive this view. Wait for it before rereading the same account.
 const pending = new Map<string, Promise<string>>();
@@ -41,14 +45,6 @@ function connectionHint(state: ConsoleState) {
   return "";
 }
 
-function statusLabel(task: DailyTask) {
-  if (task.rewardClaimed) return "已领取";
-  if (task.progress >= task.targetProgress) return "已达标";
-  if (task.status === "partial" && task.action) return "部分可做";
-  if (task.action) return "可执行";
-  return task.status === "waiting" ? "等待中" : "暂无操作";
-}
-
 function TaskList({ account }: { account: string }) {
   const [filter, setFilter] = useState("全部");
   const [tasks, setTasks] = useState<DailyTask[] | null>(null);
@@ -56,6 +52,31 @@ function TaskList({ account }: { account: string }) {
   const [revision, setRevision] = useState(0);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [order, setOrder] = useState("original");
+  const [readAt, setReadAt] = useState<number>();
+  const [today, setToday] = useState(() =>
+    formatGameTime(Date.now()).slice(0, 10),
+  );
+  const restoreScroll = useRef<number | undefined>(undefined);
+  const staleDay = !!readAt && formatGameTime(readAt).slice(0, 10) !== today;
+  useEffect(() => {
+    const timer = setInterval(
+      () => setToday(formatGameTime(Date.now()).slice(0, 10)),
+      60000,
+    );
+    return () => clearInterval(timer);
+  }, []);
+  useLayoutEffect(() => {
+    if (busy || restoreScroll.current === undefined) return;
+    const position = restoreScroll.current;
+    restoreScroll.current = undefined;
+    const frame = requestAnimationFrame(() => {
+      const state = getConsoleStore().getState();
+      if (state.currentAccountId === account && state.view.page === "dailies")
+        window.scrollTo(0, position);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [account, busy]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: Manual refresh and settled writes both require a fresh survey.
   useEffect(() => {
@@ -68,11 +89,19 @@ function TaskList({ account }: { account: string }) {
         const data = await createAccountRequest(account)("/api/dailies", {
           signal,
         });
-        if (!signal.aborted) setTasks(parseDailyTasks(data));
+        if (!signal.aborted) {
+          setTasks(parseDailyTasks(data));
+          setReadAt(Date.now());
+          setToday(formatGameTime(Date.now()).slice(0, 10));
+        }
       } catch (err) {
         if (!signal.aborted) {
-          setTasks(null);
-          setError(err instanceof Error ? err.message : "读取日常任务失败");
+          setError(
+            (tasks
+              ? "本次读取失败，以下保留上次进度，只读显示。"
+              : "日常进度读取失败，请重试。") +
+              (err instanceof Error ? err.message : ""),
+          );
         }
       } finally {
         if (!signal.aborted) setBusy(false);
@@ -83,6 +112,7 @@ function TaskList({ account }: { account: string }) {
   }, [account, revision]);
 
   function refresh() {
+    restoreScroll.current = window.scrollY;
     setBusy(true);
     setError("");
     setRevision((n) => n + 1);
@@ -94,6 +124,8 @@ function TaskList({ account }: { account: string }) {
     if (
       !action ||
       busy ||
+      error ||
+      staleDay ||
       pending.has(account) ||
       state.view.page !== "dailies" ||
       state.currentAccountId !== account ||
@@ -121,7 +153,9 @@ function TaskList({ account }: { account: string }) {
     try {
       setNotice(await job);
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "操作结果待确认");
+      setNotice(
+        `本次结果待确认，先核对最新进度，不会自动重试。「${task.title}」${err instanceof Error ? err.message : ""}`,
+      );
     } finally {
       pending.delete(account);
       refresh();
@@ -138,18 +172,45 @@ function TaskList({ account }: { account: string }) {
         return !t.rewardClaimed && t.progress >= t.targetProgress;
       return true;
     }) ?? [];
-  const completed = tasks?.filter(
-    (t) => t.rewardClaimed || t.progress >= t.targetProgress,
-  ).length;
+  const counts = dailyCounts(tasks ?? []);
+  const priority = (task: DailyTask) => {
+    if (order === "claimed") return task.rewardClaimed ? 0 : 1;
+    if (order === "progress")
+      return !dailyReached(task) ? 0 : task.rewardClaimed ? 2 : 1;
+    return dailyReached(task) && !task.rewardClaimed && task.action
+      ? 0
+      : !task.rewardClaimed && task.action
+        ? 1
+        : !dailyReached(task)
+          ? 2
+          : task.rewardClaimed
+            ? 4
+            : 3;
+  };
+  const displayed =
+    order === "original"
+      ? filtered
+      : filtered
+          .map((task, index) => ({ task, index }))
+          .sort(
+            (a, b) => priority(a.task) - priority(b.task) || a.index - b.index,
+          )
+          .map(({ task }) => task);
   return (
     <Card>
       <CardHeader>
         <CardTitle>
-          <h2>今日进度</h2>
+          <h2>{staleDay ? "上次日常快照" : "今日进度"}</h2>
         </CardTitle>
         {tasks && (
           <CardDescription>
-            已完成 {completed} / {tasks.length}
+            <span className="block">
+              已达标 {counts.reached} / {tasks.length}
+            </span>
+            <span className="block">
+              奖励已领 {counts.claimed} 项 · 达标未领 {counts.unclaimed} 项 ·
+              可领奖 {counts.claimable} 项
+            </span>
           </CardDescription>
         )}
         <CardAction>
@@ -167,11 +228,21 @@ function TaskList({ account }: { account: string }) {
         </CardAction>
       </CardHeader>
       <CardContent>
+        {readAt && (
+          <p className="daily-read-at dim">
+            读取于 {formatGameTime(readAt)}（北京时间）
+          </p>
+        )}
+        {staleDay && (
+          <p role="alert">
+            上次日常记录已跨日，以下为旧快照。请刷新今日进度后再操作。
+          </p>
+        )}
         {tasks && tasks.length > 0 && (
           <progress
             className="daily-meter"
-            aria-label="今日完成进度"
-            value={completed}
+            aria-label="今日达标进度"
+            value={counts.reached}
             max={tasks.length}
           />
         )}
@@ -196,6 +267,26 @@ function TaskList({ account }: { account: string }) {
                 ),
               )}
             </div>
+            <div className="daily-sort">
+              <label>
+                任务排序
+                <select
+                  aria-label="任务排序"
+                  value={order}
+                  onChange={(event) => setOrder(event.target.value)}
+                >
+                  <option value="original">原始顺序</option>
+                  <option value="rewards">领奖优先</option>
+                  <option value="progress">进行中优先</option>
+                  <option value="claimed">已领奖优先</option>
+                </select>
+              </label>
+              {order !== "original" && (
+                <button type="button" onClick={() => setOrder("original")}>
+                  恢复原顺序
+                </button>
+              )}
+            </div>
             {!filtered.length && <p role="status">此分类暂无任务</p>}
             <Table aria-label="日常任务进度" aria-busy={busy}>
               <TableHeader>
@@ -207,14 +298,18 @@ function TaskList({ account }: { account: string }) {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filtered.map((task) => (
+                {displayed.map((task) => (
                   <TableRow key={task.id}>
                     <TableCell>
                       <span className="font-medium">{task.title}</span>
                       {task.detail && (
-                        <p className="text-xs text-muted-foreground">
-                          {task.detail}
-                        </p>
+                        <p className="daily-reason">{task.detail}</p>
+                      )}
+                      {task.condition && (
+                        <details className="daily-condition">
+                          <summary>查看条件与消耗</summary>
+                          <p>{task.condition}</p>
+                        </details>
                       )}
                     </TableCell>
                     <TableCell
@@ -224,20 +319,32 @@ function TaskList({ account }: { account: string }) {
                       {task.progress} / {task.targetProgress}
                     </TableCell>
                     <TableCell data-label="状态">
-                      <Badge variant={task.action ? "secondary" : "outline"}>
-                        {statusLabel(task)}
+                      <Badge
+                        data-daily-state={dailyStatus(task)}
+                        variant={task.action ? "secondary" : "outline"}
+                      >
+                        {dailyStatus(task)}
                       </Badge>
                     </TableCell>
                     <TableCell data-label="操作">
                       {task.action && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={busy}
-                          onClick={() => void execute(task)}
-                        >
-                          {task.action.label}
-                        </Button>
+                        <div className="daily-actions">
+                          <p className="daily-action-cost">
+                            {task.costs.length
+                              ? task.costs.join(" · ")
+                              : dailyReached(task)
+                                ? "领取达标奖励"
+                                : "具体消耗见条件"}
+                          </p>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={busy || !!error || staleDay}
+                            onClick={() => void execute(task)}
+                          >
+                            {task.action.label}
+                          </Button>
+                        </div>
                       )}
                     </TableCell>
                   </TableRow>

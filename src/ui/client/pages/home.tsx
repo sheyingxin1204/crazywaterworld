@@ -3,15 +3,23 @@ import {
   ChevronDown,
   Circle,
   CircleCheck,
+  Clock,
   RefreshCw,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { useStore } from "zustand";
-import { type DailyTask, parseDailyTasks } from "../contracts/daily-tasks";
+import {
+  type DailyTask,
+  dailyCounts,
+  dailyReached,
+  dailyStatus,
+  parseDailyTasks,
+} from "../contracts/daily-tasks";
 import { createAccountRequest } from "../lib/api";
 import { getConsoleStore } from "../lib/console-store";
 import { navigate } from "../lib/navigation";
+import { formatGameTime } from "../lib/time";
 import { Report } from "./report";
 import "./home.css";
 
@@ -32,6 +40,7 @@ function DailySummary({
 }) {
   const [tasks, setTasks] = useState<DailyTask[]>();
   const [failed, setFailed] = useState(false);
+  const [readAt, setReadAt] = useState<number>();
   const [revision, reload] = useState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Refresh is explicitly requested by the user.
   useEffect(() => {
@@ -44,7 +53,10 @@ function DailySummary({
       .then(parseDailyTasks)
       .then(
         (data) => {
-          if (!signal.aborted) setTasks(data);
+          if (!signal.aborted) {
+            setTasks(data);
+            setReadAt(Date.now());
+          }
         },
         () => {
           if (!signal.aborted) setFailed(true);
@@ -52,10 +64,14 @@ function DailySummary({
       );
     return () => controller.abort();
   }, [account, connected, revision]);
-  const done = (t: DailyTask) =>
-    t.rewardClaimed || t.progress >= t.targetProgress;
-  const count = tasks?.filter(done).length ?? 0;
-  const total = tasks?.length ?? 0;
+  const stale =
+    !!readAt &&
+    formatGameTime(readAt).slice(0, 10) !==
+      formatGameTime(Date.now()).slice(0, 10);
+  const current = stale ? undefined : tasks;
+  const counts = dailyCounts(current ?? []);
+  const count = counts.reached;
+  const total = current?.length ?? 0;
   const percent = total ? (count / total) * 100 : 0;
   return (
     <section className="harbor-dailies" aria-label="今日任务">
@@ -71,9 +87,16 @@ function DailySummary({
           <ChevronDown aria-hidden="true" />
         </button>
       </div>
+      {current && (
+        <p className="daily-snapshot-note">
+          已达标 {count} / {total} · 奖励已领 {counts.claimed} 项 · 达标未领{" "}
+          {counts.unclaimed} 项
+          {readAt && <> · 读取于 {formatGameTime(readAt)}（北京时间）</>}
+        </p>
+      )}
       {total > 0 && (
-        <div className="daily-track" title="今日任务完成比例">
-          <progress aria-label="今日完成进度" max={total} value={count} />
+        <div className="daily-track" title="今日任务达标比例">
+          <progress aria-label="今日达标进度" max={total} value={count} />
           {["wood", "teal", "gold"].map((image, i) => {
             const Mark = percent >= [25, 50, 100][i] ? CircleCheck : Circle;
             return (
@@ -84,17 +107,21 @@ function DailySummary({
           })}
         </div>
       )}
-      {tasks?.slice(0, 3).map((task) => (
+      {current?.slice(0, 3).map((task) => (
         <div className="daily-row" key={task.id}>
           <span
             className={`task-art ${taskIcon(task.title)}`}
             aria-hidden="true"
           />
           <span>{task.title}</span>
-          {done(task) ? (
-            <span className="harbor-chip">
-              <Check aria-hidden="true" />
-              已完成
+          {dailyReached(task) || task.pending ? (
+            <span className="harbor-chip" data-daily-state={dailyStatus(task)}>
+              {task.rewardClaimed ? (
+                <Check aria-hidden="true" />
+              ) : (
+                <Clock aria-hidden="true" />
+              )}
+              {dailyStatus(task)}
             </span>
           ) : (
             <span>
@@ -107,11 +134,13 @@ function DailySummary({
         <div className="harbor-note" role="status">
           {!connected
             ? "连接角色后查看今日进度"
-            : failed
-              ? "暂时无法读取任务进度"
-              : tasks
-                ? "今日暂无任务"
-                : "正在读取今日任务…"}
+            : stale
+              ? "上次日常记录已跨日，请重新读取今日进度"
+              : failed
+                ? "暂时无法读取任务进度"
+                : tasks
+                  ? "今日暂无任务"
+                  : "正在读取今日任务…"}
           {connected && (failed || tasks) && (
             <button
               type="button"

@@ -590,7 +590,7 @@ try {
         .getState()
         .actions.patchStatus("a", { paused: false }),
     );
-    await panel.getByText("已完成 1 / 3").waitFor();
+    await panel.getByText("已达标 1 / 3").waitFor();
     const table = panel.getByRole("table", { name: "日常任务进度" });
     const names = table.locator("tbody tr td:first-child > span");
     const order = ["登录游戏", "领取挂机收益", "折扣商店购买"];
@@ -601,7 +601,7 @@ try {
     await paid.click();
     assert.deepEqual(writes, []);
     await panel.getByRole("button", { name: "完成此项" }).click();
-    await panel.getByText("已完成 2 / 3").waitFor();
+    await panel.getByText("已达标 2 / 3").waitFor();
     await table
       .getByRole("row", { name: /领取挂机收益/ })
       .getByText("已领取")

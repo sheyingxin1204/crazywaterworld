@@ -367,7 +367,6 @@ const pageArt: Partial<Record<Page, string>> = {
 const shortcuts: Partial<Record<Page, [string, string]>> = {
   manual: ["building", "建筑配置"],
   heroes: ["heroes", "养成设置"],
-  dailies: ["rewards", "任务与领奖"],
   lineups: ["progression", "阵容绑定"],
   stages: ["progression", "挑战配置"],
   inventory: ["resources", "资源设置"],
@@ -415,6 +414,7 @@ const quickGroups: Partial<Record<Page, [string, string][]>> = {
     ["river-series", "限时联动"],
   ],
   dailies: [
+    ["rewards", "任务与领奖"],
     ["daily-actions", "日常行动"],
     ["ad-rewards", "广告奖励"],
     ["gold", "每日点金"],
