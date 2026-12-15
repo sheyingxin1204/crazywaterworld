@@ -38,8 +38,8 @@ export function taskName(t: Task) {
   return t.key === "building.collect" ? "自动领取产出" : t.label;
 }
 export function status(t: Task) {
-  if (!t.enabled) return "已关闭";
   if (t.observation?.state === "pending") return "待确认";
+  if (!t.enabled) return "已关闭";
   if (
     t.blockedBy?.length ||
     t.configurationNote ||
@@ -52,6 +52,8 @@ export function status(t: Task) {
   return "未检查";
 }
 export function reason(t: Task) {
+  if (t.observation?.state === "pending")
+    return t.observation.text || "上次操作结果待确认，请先核对。";
   if (t.blockedBy?.length) return `受限于${t.blockedBy.join("、")}`;
   return (
     t.configurationNote || t.observation?.text || t.condition || "暂无执行记录"

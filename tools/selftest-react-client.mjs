@@ -61,6 +61,8 @@ try {
     ApiError,
     formatGameTime,
     selectedActions,
+    concreteActions,
+    reason,
     blockedTarget,
     status,
     rewardPlan,
@@ -101,6 +103,37 @@ try {
     }
   });
 
+  await test("报告动作按键去重，关闭开关也不隐藏未确认结果", () => {
+    const task = {
+      key: "gift",
+      label: "奖励",
+      enabled: true,
+      observation: { state: "waiting", text: "等待" },
+    };
+    const pending = {
+      key: "mail",
+      label: "邮件",
+      enabled: false,
+      blockedBy: ["总控"],
+      observation: { state: "pending", text: "回执待核对" },
+    };
+    const controls = [
+      task,
+      { ...task },
+      pending,
+      {
+        key: "gate",
+        label: "总控",
+        enabled: true,
+        group: "总控制",
+        observation: { state: "pending" },
+      },
+    ];
+    assert.equal(concreteActions(controls).length, 2);
+    assert.equal(selectedActions(controls).length, 1);
+    assert.equal(status(pending), "待确认");
+    assert.equal(reason(pending), "回执待核对");
+  });
   await test("首页不把等待和执行失败的任务标成就绪", () => {
     const sample = ["waiting", "pending", "error", "ok"].map((state) => ({
       key: state,
