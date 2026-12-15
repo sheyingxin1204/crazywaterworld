@@ -259,7 +259,7 @@ summary.plan-material-label::after { width:12px; height:12px }
   .plan-demand-table td:last-child { grid-column:2; grid-row:1; font-size:12px }
   .plan-demand-eta::before { content:"预计 "; color:var(--muted-foreground) }
 }
-#world-view:empty,#world-factories:empty,.world-orders-panel:has(#world-orders:empty) { display:none }
+#world-view:empty,#world-factories:empty { display:none }
 #world-factories { display:grid; grid-template-columns:minmax(0,1fr); align-items:start; gap:12px }
 #world-factories h2 { margin:0; font:inherit }
 #world-factories [data-slot=card]:has([data-building-list][hidden]) > [data-slot=card-content] { display:none }
@@ -999,4 +999,45 @@ summary.plan-material-label::after { width:12px; height:12px }
  .overview-gate { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 8px; }
  .overview-gate > strong, .overview-gate > span { grid-column:1; }
  .overview-gate > button { grid-column:2; grid-row:1 / span 2; }
+}
+/* 订单材料与一次操作范围。首尾固定，长清单只在正文内滚动。 */
+#resident-orders-read { line-height:1.65; margin:0 0 12px; }
+.resident-order-heading { display:grid; gap:6px; }
+.order-manual-actions button { min-height:44px; min-width:44px; }
+.order-material-list { grid-template-columns:minmax(0,1fr); }
+.order-material-list li { display:flex; flex-wrap:wrap; gap:4px 8px; }
+.order-material-name { flex-basis:100%; }
+#resident-order-dialog { width:min(760px,calc(100vw - 24px)); max-width:calc(100vw - 24px); max-height:calc(100dvh - 24px); padding:18px; border:1px solid var(--border); border-radius:18px; background:var(--background); color:var(--foreground); }
+#resident-order-dialog[open] { display:grid; grid-template-rows:auto minmax(0,1fr) auto; gap:12px; overflow:hidden; }
+#resident-order-dialog [hidden] { display:none !important; }
+.resident-dialog-heading { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; max-height:40dvh; overflow:auto; }
+.resident-dialog-heading h2 { margin:0; font:700 23px/1.4 Georgia,"Noto Serif SC","SimSun",serif; }
+#resident-order-context { margin-top:6px; line-height:1.6; overflow-wrap:anywhere; }
+#resident-order-notice { grid-column:1 / -1; line-height:1.6; color:var(--ocean,var(--foreground)); }
+#resident-order-body { min-height:0; overflow:auto; overscroll-behavior:contain; display:grid; gap:12px; overflow-wrap:anywhere; }
+.resident-action-scope { padding:10px 12px; border-radius:10px; background:var(--tide,var(--muted)); }
+.resident-materials { display:grid; gap:10px; }
+.resident-material { padding:12px; border:1px solid var(--border); border-radius:12px; background:var(--card); }
+.resident-material h3 { margin:0 0 10px; font-size:16px; line-height:1.5; }
+.resident-material dl { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+.resident-material dl > div { display:grid; gap:4px; min-width:0; }
+.resident-material dt { color:var(--muted-foreground); font-size:13px; }
+.resident-material dd { margin:0; font-variant-numeric:tabular-nums; }
+.resident-sources { min-width:0; }
+.resident-sources > summary { min-height:44px; cursor:pointer; padding:8px 0; }
+.resident-detail-links { display:flex; flex-wrap:wrap; gap:8px; }
+.resident-dialog-footer { border-top:1px solid var(--border); padding-top:12px; display:grid; gap:10px; }
+#resident-order-footer-scope { font-size:13px; line-height:1.5; overflow-wrap:anywhere; }
+.resident-dialog-footer > div { display:flex; justify-content:flex-end; gap:8px; }
+#resident-order-dialog button { min-height:44px; min-width:44px; }
+#resident-trade-summary { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.resident-trade-row { display:grid; align-content:start; justify-items:start; gap:8px; min-width:0; overflow-wrap:anywhere; }
+.resident-trade-row h3 { margin:0; }
+.resident-trade-row button { min-height:44px; min-width:44px; }
+@media(max-width:768px) {
+ .resident-material dl { grid-template-columns:repeat(2,minmax(0,1fr)); }
+ #resident-trade-summary { grid-template-columns:minmax(0,1fr); }
+ .resident-trade-row + .resident-trade-row { border-top:1px solid var(--border); padding-top:12px; }
+ #resident-order-dialog { padding:14px; }
+ .resident-dialog-footer > div > button { flex:1; }
 }

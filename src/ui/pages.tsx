@@ -209,9 +209,15 @@ export function manualPage() {
     <div id="world-view" className="dim" role="status" aria-label="海面" />
     <div id="world-factories" />
     <div id="growth-overview" />
-    <div className="world-orders-panel"><Panel title="居民订单" help="材料已齐时可手动提交，结果见运行日志。「需」为订单需求，「缺」为仍欠的数量，「留」为库存中已预留或被本轮其他操作占用的数量。">
-      <div id="world-orders" />
+    <div className="world-orders-panel"><Panel title="居民订单" help="提交前核对当前角色、订单和材料。库存、预留、可用量与缺口见材料明细；未提供的数量不当作零。" titleAfter={<Button id="resident-orders-refresh" variant="outline">刷新订单数据</Button>}>
+      <p id="resident-orders-read" className="dim" role="status">读取当前角色后显示订单与材料。</p><div id="world-orders" />
     </Panel></div>
+    <dialog id="resident-order-dialog" aria-labelledby="resident-order-title" aria-describedby="resident-order-context resident-order-notice">
+      <div className="resident-dialog-heading"><div><h2 id="resident-order-title">居民订单材料</h2><p id="resident-order-context" /></div><Button id="resident-order-close" variant="ghost" size="icon" aria-label="关闭订单材料"><X aria-hidden="true" /></Button><p id="resident-order-notice" role="status" /></div>
+      <div id="resident-order-body" />
+      <div className="resident-dialog-footer"><p id="resident-order-footer-scope" /><div><Button id="resident-order-cancel" variant="outline">返回</Button><Button id="resident-order-confirm" hidden>确认提交这单</Button></div></div>
+    </dialog>
+    <Panel title="贸易港与随机事件" help="保留原有自动策略和最近检查记录，查看不会交货或处理事件。"><div id="resident-trade-summary" /></Panel>
     <Panel title="智能排产规划" help="按需求优先级估算备齐时间。点击带箭头的产物可逐层查看原料，数量按从头制作所需的整批用量计算。计划仅供查看。">
       <div className="bar"><Button id="production-plan-refresh" variant="outline">生成计划</Button><span id="production-plan-status" className="dim" role="status">连接账号后可生成计划</span></div>
       <p id="production-plan-stale" className="warn" role="status" hidden />

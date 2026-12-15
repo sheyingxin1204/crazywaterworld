@@ -111,7 +111,7 @@ function fixture() {
       card.append(header, body);
       return card;
     }, iconEl = () => el('img');
-    const renderInventory = () => {}, inventoryReadFailed=()=>{}, fmt = value => String(value);
+    const renderInventory = () => {}, inventoryReadFailed=()=>{}, residentOrdersUpdated=()=>{}, residentOrdersPaintActions=()=>{},resetResidentOrders=()=>{},residentOrdersReadFailed=()=>{}, fmt = value => String(value);
     const smallButton=text=>el('button','',text);
     const resetInventory = () => {};
     const call = (...args) => env.call ? env.call(...args) : new Promise(() => {});
@@ -197,7 +197,7 @@ test('居民订单以材料标签和逐项需缺留数量展示缺口，关闭�
     assert.equal(state.textContent.includes('自动交付已关闭'), !autoDeliverOrders);
     assert.doesNotMatch(state.textContent, /旧版长说明/);
     assert.deepEqual(state.children[1].children.map(row => row.children.map(cellText)), [
-      ['烤鱼', '需：3', '缺：3', '留：50'], ['食盐', '需：5', '缺：3', '留：0'],
+      ['烤鱼', '需：3', '缺：3', '库存：50', '可用：0', '预留/占用：50'], ['食盐', '需：5', '缺：3', '库存：2', '可用：2', '预留/占用：0'],
     ]);
   }
   order.decision.status = 'reserved';

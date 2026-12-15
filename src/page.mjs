@@ -18,6 +18,7 @@ const settingsCss = readFileSync(new URL('./settings.css', import.meta.url), 'ut
 const giftCodeScript=readFileSync(new URL('./gift-codes-ui.js',import.meta.url),'utf8');
 const inventoryScript=readFileSync(new URL('./inventory-ui.js',import.meta.url),'utf8');
 const productionPlanningScript = readFileSync(new URL('./production-planning-ui.js', import.meta.url), 'utf8');
+const residentOrdersScript = readFileSync(new URL('./resident-orders-ui.js', import.meta.url), 'utf8');
 const baseProductionScript = readFileSync(new URL('./base-production-ui.js', import.meta.url), 'utf8');
 const worldMapScript=readFileSync(new URL('./world-map-ui.js',import.meta.url),'utf8');
 const siliconOverviewScript = readFileSync(new URL('./silicon-overview-ui.js', import.meta.url), 'utf8');
@@ -1456,6 +1457,7 @@ function orderState(order, data) {
   if (decision?.reason) status.title = decision.reason;
   tags.appendChild(status);
   if (showDisabled && label !== labels.disabled) tags.appendChild(chip('unknown', labels.disabled));
+  box.dataset.orderStatus=label;
   box.appendChild(tags);
   if(order.refreshTime>0){const time=el('span','order-refresh-time',orderRefreshLabel(order.refreshTime));time.dataset.orderRefreshAt=String(order.refreshTime);box.append(time);}
   if (shortages.length) {
@@ -1466,7 +1468,7 @@ function orderState(order, data) {
         ? Math.max(0, item.owned - item.available) : null;
       row.append(el('span', 'order-material-name', item.name || item.id),
         el('span', null, '需：' + fmt(item.required)), el('span', 'order-material-missing', '缺：' + fmt(item.missing)),
-        el('span', null, '留：' + fmt(held)));
+        el('span', null, '库存：' + fmt(item.owned)),el('span', null, '可用：' + fmt(item.available)),el('span', null, '预留/占用：' + fmt(held)));
       list.appendChild(row);
     }
     box.appendChild(list);
@@ -1477,50 +1479,35 @@ function orderState(order, data) {
 }
 
 const pendingResidentOrders = new Set();
+${residentOrdersScript}
 function residentOrderButton(order) {
-  const account = current, key = account + ':' + order.index;
-  const pending = pendingResidentOrders.has(key);
-  const button = smallButton(pending ? '提交中…' : '提交订单');
-  button.dataset.residentOrder = String(order.index);
-  const ready = Boolean(order.orderKey) && order.manualDecision?.status === 'ready';
-  button.disabled = pending || !ready || !account || snapshot.paused || disconnected.has(account);
-  button.title = pending ? '账号忙时自动排队，结果见运行日志'
-    : ready ? '提交这份居民订单' : order.manualDecision?.reason || '请先刷新订单状态';
-  button.setAttribute('aria-label', '提交' + (order.workerName || '居民') + '的订单 #' + order.index);
-  button.onclick = async () => {
-    if (button.disabled || pendingResidentOrders.has(key) || current !== account || snapshot.paused || disconnected.has(account)) return;
-    pendingResidentOrders.add(key);
-    button.disabled = true;
-    button.textContent = '提交中…';
-    try {
-      await call('/api/world/order/submit', { method: 'POST', body: JSON.stringify({ confirm: true, index: order.index, orderKey: order.orderKey }) });
-    } catch (error) {
-      if (current === account) reportError(error, '提交居民订单');
-    } finally {
-      pendingResidentOrders.delete(key);
-      if (current === account) {
-        const displayed = $('world-orders').querySelector('[data-resident-order="' + order.index + '"]');
-        if (displayed) {
-          displayed.disabled = true;
-          displayed.textContent = '待刷新';
-        }
-        refreshManualWorld(true);
-      }
-    }
+  const account=current,key=account+':'+order.index,button=smallButton(pendingResidentOrders.has(key)?'提交中…':'提交订单');
+  button.dataset.residentOrder=String(order.index);button.dataset.residentOrderKey=String(order.orderKey??'');
+  const ready=Boolean(order.orderKey)&&order.manualDecision?.status==='ready';
+  button.disabled=pendingResidentOrders.has(key)||!ready||!account||snapshot.paused||disconnected.has(account);
+  button.title=ready?'单独提交这份订单，不改变自动交付设置':order.manualDecision?.reason||'请先刷新订单状态';
+  button.setAttribute('aria-label','提交'+(order.workerName||'居民')+'的订单 #'+order.index);
+  const submit=async()=>{
+    if(button.disabled||pendingResidentOrders.has(key)||current!==account||snapshot.paused||disconnected.has(account))return;
+    pendingResidentOrders.add(key);residentOrdersPaintActions();
+    try{const result=await call('/api/world/order/submit',{method:'POST',body:JSON.stringify({confirm:true,index:order.index,orderKey:order.orderKey})});return {received:true,label:result.label};}
+    catch(error){if(current===account)reportError(error,'提交居民订单');return {received:false,rejected:error.status>=400&&error.status<500,message:error.message};}
+    finally{try{if(current===account)await refreshManualWorld(true);}finally{pendingResidentOrders.delete(key);if(current===account)residentOrdersPaintActions();}}
   };
+  button.onclick=()=>{if(!button.disabled&&current===account)openResidentOrder(order,'submit',button,submit);};
   return button;
 }
 
 function residentOrderActions(order){
- const root=el('div','order-manual-actions');root.append(residentOrderButton(order));
- const account=current,key=account+':'+order.index,button=smallButton('换单');button.setAttribute('aria-label','刷新'+(order.workerName||'居民')+'的订单 #'+order.index);
+ const root=el('div','order-manual-actions'),details=smallButton('材料明细');details.dataset.residentDetails=String(order.index);details.dataset.residentOrderKey=String(order.orderKey??'');details.onclick=()=>openResidentOrder(order,'view',details);root.append(details,residentOrderButton(order));
+ const account=current,key=account+':'+order.index,button=smallButton('换单');button.dataset.residentReroll=String(order.index);button.dataset.residentOrderKey=String(order.orderKey??'');button.setAttribute('aria-label','刷新'+(order.workerName||'居民')+'的订单 #'+order.index);
  button.disabled=pendingResidentOrders.has(key)||!order.manualRefresh?.allowed||!account||snapshot.paused||disconnected.has(account);button.title=order.manualRefresh?.reason||'放弃当前需求，等待新订单';
  button.onclick=()=>{if(button.disabled||current!==account||pendingResidentOrders.has(key))return;
-  openConfirm('刷新居民订单',[el('p','','确认放弃'+(order.workerName||'居民')+'的订单 #'+order.index+'并换一单？'),el('p','dim','新需求按游戏刷新时间到达，不使用付费加速。')],async()=>{
+  openResidentOrder(order,'reroll',button,async()=>{
    if(current!==account||snapshot.paused||disconnected.has(account)||pendingResidentOrders.has(key))throw Error('账号或订单状态已变化，请刷新后再试');
-   pendingResidentOrders.add(key);button.disabled=true;button.textContent='换单中…';
-   try{await call('/api/world/order/reroll',{method:'POST',body:JSON.stringify({confirm:true,index:order.index,orderKey:order.orderKey})});}
-   finally{pendingResidentOrders.delete(key);if(current===account)await refreshManualWorld(true);}
+   pendingResidentOrders.add(key);residentOrdersPaintActions();
+   try{const result=await call('/api/world/order/reroll',{method:'POST',body:JSON.stringify({confirm:true,index:order.index,orderKey:order.orderKey})});return {received:true,label:result.label};}catch(error){if(current===account)reportError(error,'刷新居民订单');return {received:false,rejected:error.status>=400&&error.status<500,message:error.message};}
+   finally{try{if(current===account)await refreshManualWorld(true);}finally{pendingResidentOrders.delete(key);if(current===account)residentOrdersPaintActions();}}
   });
  };root.append(button);return root;
 }
@@ -1842,6 +1829,7 @@ function buildingListSection(title, className, content, collapsed) {
 
 function renderWorld(data) {
   stateActions.setGameData(current, 'world', data);
+  residentOrdersUpdated(data);
   orderClockOffset=Number.isFinite(data.serverNow)?data.serverNow*1000-Date.now():0;
   $('world-view').textContent = '';
   const recipes = new Map((data.recipes || []).map(recipe => [recipe.productId, recipe]));
@@ -1919,15 +1907,14 @@ function renderWorld(data) {
   }
   const obox = clear($('world-orders'));
   if (data.orders.length) {
-    const ordersTable = table(['订单', '居民', '需求', '挂机交付', '手动操作'], data.orders.map((o) => [
-      '#' + o.index,
-      { cell: o.workerIcon, text: (o.workerName || '未知居民') + (o.isSpecial ? '（特殊）' : '') },
-      o.requirements.length && o.decision?.status !== 'refreshing' ? planMaterialList(o.requirements, recipes, 'resident-order-products-' + o.index) : '—',
-      orderState(o, data),
-      residentOrderActions(o),
-    ]), 'sea-records');
+    const ordersTable = table(['订单', '居民', '需求', '挂机交付', '手动操作'], data.orders.map(o=>{
+      const state=orderState(o,data),heading=el('div','resident-order-heading','#'+o.index);heading.append(el('strong','',state.dataset.orderStatus));
+      return [heading,{ cell:o.workerIcon,text:(o.workerName||'未知居民')+(o.isSpecial?'（特殊）':'') },
+        o.requirements.length&&o.decision?.status!=='refreshing'?planMaterialList(o.requirements,recipes,'resident-order-products-'+o.index):'—',state,residentOrderActions(o)];
+    }), 'sea-records');
     obox.appendChild(ordersTable);
   } else obox.appendChild(el('p','dim','暂无居民订单'));
+  residentOrdersPaintActions();
   renderInventory(data.stock);
   renderBaseProductionSummary(data,recipes);
   productionPlanWorldUpdated(data);
@@ -1948,6 +1935,7 @@ function refreshManualWorld(force = false) {
     worldRead = null;
     for (const id of ['world-factories', 'world-orders', 'world-stock']) clear($(id));
     resetBaseProductionView();
+    resetResidentOrders();
     if (!available) $('world-view').textContent = !account ? '请先选择账号' : snapshot.paused ? '账号已暂停，可查看已保存配置' : '账号已断开连接，可查看已保存配置';
   }
   if (!available || worldRead?.account === account) return;
@@ -1961,6 +1949,7 @@ function refreshManualWorld(force = false) {
       $('inventory-status').textContent='库存读取失败，请重试';
       $('world-view').textContent = '基地数据读取失败，请重新打开「基地」重试。';
       baseProductionReadFailed();
+      residentOrdersReadFailed();
       inventoryReadFailed();
       reportError(error);
     }
