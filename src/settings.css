@@ -17,17 +17,17 @@
 .config-section { margin:0 24px; padding:16px 0; border:0; scroll-margin-top:calc(var(--header-h) + 64px); min-width:0 }
 .config-subheading { margin:20px 0 8px; scroll-margin-top:calc(var(--header-h) + 64px) }
 .config-section-intro { color:var(--muted-foreground); margin:0 0 12px; max-width:70ch }
-.treasure-summary { display:grid; gap:12px; margin-bottom:18px; padding:16px; border:1px solid var(--border); border-radius:12px; background:var(--card); overflow-wrap:anywhere }
-.treasure-summary-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 12px }
-.treasure-summary-heading h3 { font-size:16px; font-weight:600 }
-.treasure-summary-heading span,.treasure-summary>p { font-size:13px }
+.treasure-summary,.config-feature-summary { display:grid; gap:12px; margin-bottom:18px; padding:16px; border:1px solid var(--border); border-radius:12px; background:var(--card); overflow-wrap:anywhere }
+.treasure-summary-heading,.config-feature-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 12px }
+.treasure-summary-heading h3,.config-feature-heading h3 { font-size:16px; font-weight:600 }
+.treasure-summary-heading span,.treasure-summary>p,.config-feature-heading span,.config-feature-summary>p { font-size:13px }
 .treasure-summary-issues { display:grid; gap:6px; padding:10px 12px; border-radius:8px; background:var(--warning-muted, #fff1d9); color:var(--warning); list-style:none }
 .treasure-summary-issues li { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 12px }
-.treasure-summary-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 16px }
-.treasure-summary-grid div { display:grid; gap:3px; min-width:0 }
-.treasure-summary-grid dt { color:var(--muted-foreground); font-size:12px }
-.treasure-summary-grid dd { font-size:13px; line-height:1.5 }
-@media(max-width:480px) { .treasure-summary-grid { grid-template-columns:minmax(0,1fr) } }
+.treasure-summary-grid,.config-feature-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 16px }
+.treasure-summary-grid div,.config-feature-grid div { display:grid; gap:3px; min-width:0 }
+.treasure-summary-grid dt,.config-feature-grid dt { color:var(--muted-foreground); font-size:12px }
+.treasure-summary-grid dd,.config-feature-grid dd { font-size:13px; line-height:1.5 }
+@media(max-width:480px) { .treasure-summary-grid,.config-feature-grid { grid-template-columns:minmax(0,1fr) } }
 
 .config-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,420px); align-items:center; gap:6px 24px; padding:8px 0; min-height:44px; border-bottom:1px solid var(--border); scroll-margin-top:calc(var(--header-h) + 64px) }
 .config-row:last-child { border-bottom:0 }
@@ -99,6 +99,10 @@
 .config-dispatch-sortable[data-drop=after]::after { bottom:-1px }
 .config-war-role { grid-template-columns:minmax(0,1fr) 84px auto }
 .config-war-fleet { min-width:0 }
+.config-war-role>.config-order-name { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px }
+.config-war-policy { color:var(--muted-foreground); font-size:12px; font-weight:400 }
+.config-war-global-note { margin:8px 0 12px; padding:8px 12px; border-radius:8px; background:var(--muted) }
+.config-war-fleets-summary { flex-basis:100%; margin-top:0 }
 .config-war-strategy { margin-top:0 }
 [data-config-branch="cityWar.fleetIds"]>.config-children { border-left:1px solid var(--border) }
 .config-war-strategy .config-row[data-kind=choice] { grid-template-columns:minmax(0,1fr) minmax(0,320px) }

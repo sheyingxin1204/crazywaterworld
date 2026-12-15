@@ -289,6 +289,13 @@ try {
   await page.unroute(fortRoute);
   console.log('通过：工事进度筛选和零缺口、离线全部物资、两份名单跨进度保存');
 
+  await group('cityWar');
+  const citySettingsBeforeWelfare = structuredClone(loadAutomationSettings('config-a').settings.cityWar);
+  const welfare = page.locator('#config-field-schedule-guildWelfare');
+  await welfare.click(); await saved();
+  assert.deepEqual(loadAutomationSettings('config-a').settings.cityWar, citySettingsBeforeWelfare, '勾选联盟福利不会开启城战或改变参与舰队');
+  await welfare.click(); await saved();
+
   await group('radar');
   assert.equal(await page.locator('[data-config-key="radar.monthCardSweep"]').count(), 0);
   const radar = page.getByRole('switch', { name: '自动处理情报', exact: true });
@@ -296,6 +303,36 @@ try {
   assert.equal(loadAutomationSettings('config-a').settings.radar.enabled, true);
   await page.reload(); await openConfig(); await group('radar');
   assert(await radar.isChecked());
+  const radarSummary = page.locator('#config-radar-summary');
+  assert.match(await radarSummary.innerText(), /总开关关闭/);
+  assert.match(await radarSummary.innerText(), /未选择，开启处理后仅领取可领取的情报/);
+  assert.match(await radarSummary.innerText(), /空闲舰队自动维修关闭.*不交付难民情报材料/);
+  assert.match(await radarSummary.innerText(), /最低舰队耐久 80%/);
+  const radarDisclosure = page.getByRole('button', { name: '自动处理情报，展开下级设置', exact: true });
+  if (await radarDisclosure.isVisible()) await radarDisclosure.click();
+  const radarFleets = page.locator('#config-field-radar-fleetIds');
+  await radarFleets.locator('summary').click();
+  await radarFleets.getByText('远征舰队 1 队', { exact: true }).click();
+  await page.keyboard.press('Escape'); await saved();
+  await page.locator('#config-field-radar-repairIdle').click(); await saved();
+  await page.locator('#config-field-radar-allowMaterials').click(); await saved();
+  assert.match(await radarSummary.innerText(), /远征舰队 1 队/);
+  assert.match(await radarSummary.innerText(), /自动维修开启|已勾选空闲舰队自动维修/);
+  assert.match(await radarSummary.innerText(), /按报价消耗汽油.*允许交付已有材料/);
+  const radarDurability = page.locator('#config-field-radar-minDurabilityPercent');
+  await radarDurability.fill('0'); await saved();
+  assert.match(await radarSummary.innerText(), /不设耐久比例门槛，仍须有耐久/);
+  await radarDurability.fill('80'); await saved();
+  await page.setViewportSize({ width: 360, height: 800 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await radarSummary.screenshot({ path: path.join(output, 'radar-summary-mobile.png'), animations: 'disabled' });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.locator('#config-field-radar-repairIdle').click(); await saved();
+  await page.locator('#config-field-radar-allowMaterials').click(); await saved();
+  await radarFleets.locator('summary').click();
+  await radarFleets.getByRole('button', { name: '清空选择', exact: true }).click();
+  await page.keyboard.press('Escape'); await saved();
+  assert.equal(loadAutomationSettings('config-a').settings.radar.runEnabled, false, '设置情报细项不会打开总开关');
   console.log('通过：自动处理情报统一控制普通派遣和月卡扫荡');
 
   await group('resourceFields');

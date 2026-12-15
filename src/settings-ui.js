@@ -705,6 +705,43 @@ function configUpdateState() {
   node.title = node.textContent;
   $('config-retry').hidden = configEditor.recoveryBlocked || !dirty || !configEditor.saveError || !!configEditor.saveError.fields || configEditor.saveTimer !== null;
   configRenderTreasureSummary();
+  configRenderRadarSummary();
+}
+
+function configRenderRadarSummary() {
+  const root = $('config-radar-summary');
+  const draft = configEditor.draft?.radar, saved = configEditor.baseline?.radar;
+  if (!root?.isConnected || !draft || !saved) return;
+  const changed = JSON.stringify(draft) !== JSON.stringify(saved);
+  const signature = JSON.stringify([draft, saved, configEditor.saving, configEditor.saveError?.fields, configEditor.saveError?.message]);
+  if (root.radarSignature === signature) return;
+  root.radarSignature = signature; clear(root);
+  let state = '已保存的配置';
+  if (changed) {
+    if (configEditor.saving) state = '正在保存草稿';
+    else if (configEditor.saveError?.fields) state = '草稿有错误，尚未保存';
+    else if (configEditor.saveError) state = '草稿保存未确认';
+    else state = '草稿尚未保存';
+  }
+  const heading = el('div', 'config-feature-heading');
+  heading.append(el('h3', '', '情报处理概览'), el('span', changed ? 'warn' : 'dim', state)); root.append(heading);
+  if (changed) root.append(el('p', 'dim', '下方为当前草稿；上次确认的情报总开关' + (saved.runEnabled ? '开启' : '关闭') + '。'));
+  const catalog = configEditor.data?.catalog;
+  const names = (values, options) => values.map(id => options?.find(item => item.value === id)?.label || id).join('、');
+  const fleets = draft.fleetIds.length ? names(draft.fleetIds, catalog?.expeditionFleets) : '未选择，开启处理后仅领取可领取的情报';
+  const types = draft.types.length ? names(draft.types, catalog?.radarTypes) : '未选择，暂停新的情报派遣';
+  const status = !draft.runEnabled ? '总开关关闭 · 自动处理' + (draft.enabled ? '已勾选' : '未勾选')
+    : draft.enabled ? '自动处理开启' : '自动处理关闭';
+  const repair = draft.repairIdle ? '已勾选空闲舰队自动维修，按报价消耗汽油' : '空闲舰队自动维修关闭';
+  const materials = draft.allowMaterials ? '已勾选允许交付已有材料' : '不交付难民情报材料';
+  const durability = draft.minDurabilityPercent === 0 ? '不设耐久比例门槛，仍须有耐久'
+    : Number.isFinite(draft.minDurabilityPercent) ? '最低舰队耐久 ' + draft.minDurabilityPercent + '%' : '最低舰队耐久未设置';
+  const grid = el('dl', 'config-feature-grid');
+  for (const [label, value] of [['处理状态', status], ['参与舰队', fleets], ['情报类型', types],
+    ['出征限制', durability], ['维修和材料', repair + ' · ' + materials]]) {
+    const row = el('div'); row.append(el('dt', '', label), el('dd', '', value)); grid.append(row);
+  }
+  root.append(grid, el('p', 'dim', '角色达到 30 级且普通月卡有效时，游戏会自动完成新情报。其他情况按所选设置处理。'));
 }
 
 function configRenderTreasureSummary() {
@@ -1012,6 +1049,23 @@ function configUpdateVisibility() {
   for (const widget of configEditor.widgets.values()) {
     if (widget.spec.kind === 'cityWarRoles') widget.control?.refresh?.();
   }
+  const cityWarNote = configEditor.cityWarGlobalNote;
+  const cityWarFleetSummary = configEditor.cityWarFleetSummary;
+  if (cityWarNote?.isConnected || cityWarFleetSummary?.isConnected) {
+    const fleets = configGet('cityWar.fleetIds') ?? [];
+    const defence = configGet('cityWar.defenceFleetIds') ?? [];
+    const custom = fleets.filter(id => configGet('cityWar.fleetStrategies.' + id + '.strategyMode') === 'custom');
+    const names = custom.map(id => configEditor.data.catalog?.expeditionFleets?.find(item => item.value === id)?.label || id);
+    if (cityWarNote?.isConnected) cityWarNote.textContent = !fleets.length ? '尚未选择城战舰队。' : custom.length
+      ? names.join('、') + '使用独立策略，修改全局策略不会改变这些舰队的设置。'
+      : '已选舰队都跟随全局策略。';
+    if (cityWarFleetSummary?.isConnected) {
+      const defenders = fleets.filter(id => defence.includes(id)).length;
+      cityWarFleetSummary.textContent = fleets.length
+        ? '已选 ' + fleets.length + ' 支 · 进攻 ' + (fleets.length - defenders) + ' 支 · 防守 ' + defenders + ' 支 · 独立策略 ' + custom.length + ' 支'
+        : '尚未选择城战舰队';
+    }
+  }
 }
 function configSwitchValue(spec) {
   return (spec.controlFields ?? [spec.key]).every(key => configGet(key) === true);
@@ -1090,7 +1144,13 @@ function configRenderFields(fields, host) {
       } else {
         heading.id=container.id+'-heading';container.setAttribute('aria-labelledby',heading.id);
       }
-      container.append(heading);host.append(container);sectionHost=container;
+      container.append(heading);
+      if (field.groupId === 'cityWar' && field.section === '全局策略') {
+        const note = el('p', 'config-help config-war-global-note'); note.id = 'config-citywar-global-note';
+        configEditor.cityWarGlobalNote = note;
+        container.append(note);
+      }
+      host.append(container);sectionHost=container;
     }else if(!field.section){section=null;sectionHost=host;}
     sectionHost.append(render(field).node);
   }
@@ -1242,6 +1302,12 @@ function configRender() {
         const summary = el('section', 'treasure-summary'); summary.id = 'config-treasure-summary';
         summary.setAttribute('aria-label', '巨轮出征概览'); section.append(summary);
       }
+      if (group.id === 'radar') {
+        const summary = el('section', 'config-feature-summary'); summary.id = 'config-radar-summary';
+        summary.setAttribute('aria-label', '情报处理概览'); section.append(summary);
+      }
+      if (group.id === 'cityWar') section.append(el('p', 'config-section-intro',
+        '福利、职级和在线奖励各自控制。城战接续会派遣舰队，维修消耗汽油，加速可能消耗钻石。保存设置不会启动挂机。'));
       if (group.description) section.append(el('p','config-section-intro',group.description));
       if (['cityWar','silicon','treasure','resourceFields'].includes(group.id) && !configEditor.data.catalog?.fleetAvailability?.known) {
         section.append(el('p','config-section-intro','舰队名单尚未同步。连接游戏后重新打开挂机配置即可查看舰队名单。'));
@@ -1276,6 +1342,10 @@ function configRenderField(spec) {
   name.hidden = spec.kind === 'cityWarRoles' || spec.kind === 'fleetLineups';
   label.id = id + '-label';
   if (spec.help) { const help = el('span', '', spec.help); help.id = id + '-help'; help.hidden = true; name.append(makeHelpTip(spec.label, spec.help), help); }
+  if (spec.key === 'cityWar.fleetIds') {
+    const summary = el('span', 'config-help config-war-fleets-summary'); summary.id = 'config-citywar-fleets-summary';
+    configEditor.cityWarFleetSummary = summary; name.append(summary);
+  }
   const box = el('div', 'config-control'); const error = el('div', 'config-field-error'); error.id = id + '-error'; error.hidden = true;
   let control;
   if (spec.kind === 'switch') {
@@ -1745,7 +1815,9 @@ function configCityWarRoles(spec, id) {
     const buildingId = fleet.value, name = fleet.label || buildingId;
     const branch = el('div', 'config-war-fleet'); branch.dataset.fleetId = buildingId;
     const row = el('div', 'config-dispatch-row config-war-role'), select = el('select', 'config-select');
-    const label = el('label', 'config-order-name', name); select.id = id + '-' + buildingId; label.htmlFor = select.id;
+    const label = el('label', 'config-order-name');
+    const policyStatus = el('span', 'config-war-policy'); label.append(el('span', '', name), policyStatus);
+    select.id = id + '-' + buildingId; label.htmlFor = select.id;
     label.id = select.id + '-label'; select.setAttribute('aria-label', name + '城战职责');
     for (const [value, text] of [['attack', '进攻'], ['defence', '防守']]) { const option = el('option', '', text); option.value = value; select.append(option); }
     select.onchange = () => {
@@ -1756,7 +1828,7 @@ function configCityWarRoles(spec, id) {
     const panel = el('div', 'config-children config-war-strategy'); panel.id = select.id + '-strategy';
     panel.setAttribute('role', 'group'); panel.setAttribute('aria-labelledby', label.id);
     disclosure.setAttribute('aria-controls', panel.id);
-    const entry = { branch, select, disclosure, expanded: false, keys: [], speedStates: [] }; entries.set(buildingId, entry);
+    const entry = { branch, select, disclosure, policyStatus, expanded: false, keys: [], speedStates: [] }; entries.set(buildingId, entry);
     const expand = value => {
       if (!value && panel.contains(document.activeElement)) disclosure.focus({ preventScroll: true });
       entry.expanded = value; panel.hidden = !value;
@@ -1814,6 +1886,7 @@ function configCityWarRoles(spec, id) {
     let visible = false;
     for (const [buildingId, entry] of entries) {
       const prefix = 'cityWar.fleetStrategies.' + buildingId + '.', mode = configGet(prefix + 'strategyMode');
+      entry.policyStatus.textContent = mode === 'custom' ? '独立策略' : mode === 'global' ? '跟随全局' : '策略待确认';
       if (entry.mode !== mode) {
         // 首次独立配置按切换当时的全局值初始化，同时同步已渲染的控件。
         for (const key of entry.keys) {

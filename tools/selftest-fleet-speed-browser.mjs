@@ -38,6 +38,7 @@ try{
     page.on('pageerror',error=>errors.push(error.message));await page.goto(base);
     await page.locator('#tabs [data-tab=settings]').click();await page.locator('[data-config-tab=world]').click();await page.locator('[data-config-group=cityWar]').click();
     const city=page.locator('#config-group-cityWar');
+    assert.match(await city.locator('.config-section-intro').first().innerText(), /城战接续会派遣舰队，维修消耗汽油，加速可能消耗钻石/);
     const globals=page.locator('#config-section-cityWar-targetMode');
     const globalSummary=globals.locator(':scope > summary');
     assert.equal(await page.locator('#config-field-fleetSpeed-dailyDiamondLimit').count(),0,'城战加速合计上限已移除');
@@ -87,10 +88,13 @@ try{
     assert.equal(await participantDisclosure.textContent(),'展开设置');
     assert.equal(await participantDisclosure.getAttribute('aria-expanded'),'false');
     assert.equal(await participants.locator('#config-field-cityWar-defenceFleetIds').isVisible(),false);
+    assert.match(await city.locator('#config-citywar-fleets-summary').innerText(), /已选 2 支.*独立策略 0 支/);
     await participantDisclosure.click();
     assert.equal(await participantDisclosure.textContent(),'收起设置');
     assert.equal(await participantDisclosure.getAttribute('aria-expanded'),'true');
     assert.equal(await participants.locator('#config-field-cityWar-defenceFleetIds').isVisible(),true);
+    assert.equal(await fleet(1).locator('.config-war-policy').innerText(), '跟随全局');
+    assert.equal(await fleet(2).locator('.config-war-policy').innerText(), '跟随全局');
     assert.equal(await page.locator('#config-field-cityWar-defenceFleetIds-label').isVisible(),false);
     assert.equal(await city.locator('[id^="config-section-fleetSpeed-fleets-"]').count(),0);
     for(const number of [1,2])for(const mode of ['repair','march']){
@@ -158,6 +162,7 @@ try{
     for(const [number,mode,refs] of [[1,'targetMode','cityRefs'],[2,'defenceTargetMode','defenceCityRefs']]){
       await open(number);assert.equal(await strategy(number,'strategyMode').inputValue(),'global');
       await strategy(number,'strategyMode').selectOption('custom');await saved();
+      assert.equal(await fleet(number).locator('.config-war-policy').innerText(), '独立策略');
       await strategy(number,mode).selectOption('selected');await error(number,refs).waitFor({state:'visible'});
       assert.match(await error(number,refs).textContent(),/请至少选择一座/);
       await strategy(number,mode).selectOption('alliance');
@@ -218,7 +223,17 @@ try{
     const ownSecond=structuredClone(loadAutomationSettings('speed-browser').settings.cityWar.fleetStrategies['2远征船']);
     await strategy(2,'strategyMode').selectOption('global');await saved();
     assert.equal(await strategy(2,'targetMode').isVisible(),false);
+    assert.match(await city.locator('#config-citywar-fleets-summary').innerText(), /已选 2 支.*独立策略 1 支/);
+    assert.equal(await fleet(1).locator('.config-war-policy').innerText(), '独立策略');
+    assert.equal(await fleet(2).locator('.config-war-policy').innerText(), '跟随全局');
+    await fleet(1).locator('.config-war-role').scrollIntoViewIfNeeded();
+    await page.evaluate(() => window.scrollBy(0, -160));
+    await page.screenshot({path:path.resolve('output/fleet-speed/fleet-policy-'+name+'.png'),animations:'disabled'});
     await globalSummary.click();
+    const globalNote = page.locator('#config-citywar-global-note');
+    assert.match(await globalNote.innerText(), /远征舰队 1 队.*使用独立策略/);
+    assert.doesNotMatch(await globalNote.innerText(), /远征舰队 2 队/);
+    await globalNote.screenshot({path:path.resolve('output/fleet-speed/global-strategy-'+name+'.png'),animations:'disabled'});
     await page.locator('#config-field-cityWar-targetMode').selectOption('selected');
     const globalCities=page.locator('#config-field-cityWar-cityRefs');await globalCities.locator('summary').click();
     await globalCities.getByRole('checkbox',{name:/城市乙/}).check();await globalCities.locator('summary').click();await saved();
