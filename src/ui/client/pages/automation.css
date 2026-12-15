@@ -583,3 +583,313 @@
   font-size: 14px;
   font-weight: 700;
 }
+/* Plan choice and review share the same saved snapshot and field writer. */
+.plan-schemes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.plan-scheme {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-height: 96px;
+  padding: 14px 16px;
+  border: 1px solid var(--sea-line);
+  border-radius: 16px;
+  background: var(--card);
+  color: var(--ink);
+  text-align: start;
+  cursor: pointer;
+}
+.plan-scheme strong {
+  font: 750 19px / 1.4 var(--serif);
+}
+.plan-scheme :where(span) {
+  font-size: 13px;
+  line-height: 1.6;
+}
+.plan-scheme[aria-pressed="true"] {
+  border-color: var(--ocean);
+  background: var(--tide);
+}
+.planner .plan-bar label {
+  margin-left: 0;
+  flex: 1;
+  min-width: 160px;
+}
+.plan-bar :where(button),
+.plan-scheme {
+  min-height: 44px;
+}
+.plan-identity {
+  font-size: 13px;
+  line-height: 1.6;
+  margin: 8px 0 14px;
+  overflow-wrap: anywhere;
+}
+.plan-free-scope,
+.plan-gate-list {
+  padding: 12px;
+  border: 1px solid var(--sea-line);
+  background: var(--tide);
+  border-radius: 12px;
+  margin-block: 12px;
+}
+.plan-free-scope > summary,
+.plan-gate-list > summary {
+  cursor: pointer;
+  min-height: 44px;
+  color: var(--ocean);
+  font-weight: 700;
+}
+.plan-free-scope p {
+  font-size: 14px;
+  margin-block: 6px;
+}
+.plan-gate {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding-block: 6px;
+}
+.plan-gate > :where(button:first-child) {
+  min-height: 44px;
+  color: var(--ink);
+  text-align: start;
+  cursor: pointer;
+}
+.plan-summary::before {
+  display: none;
+}
+.plan-summary > details > summary {
+  cursor: pointer;
+  min-height: 44px;
+  font-weight: 700;
+  color: var(--ocean);
+}
+.plan-summary-body {
+  overflow-wrap: anywhere;
+}
+.planner :is(.plan-dialog, .plan-task-dialog) {
+  width: min(880px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 24px);
+  padding: 20px;
+}
+.planner :is(.plan-dialog, .plan-task-dialog)[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  overflow: hidden;
+}
+.plan-dialog-heading {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.plan-dialog-heading :where(h3) {
+  margin: 0;
+  font: 800 23px / 1.4 var(--serif);
+  color: var(--ink);
+}
+.plan-dialog-heading p {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.plan-dialog-body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 2px;
+  overflow-wrap: anywhere;
+}
+.plan-dialog-body h4 {
+  font-size: 17px;
+  font-weight: 750;
+  color: var(--ink);
+  margin-block: 12px 6px;
+}
+.plan-review-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 8px;
+}
+.plan-review-footer :where(button) {
+  min-height: 44px;
+}
+.plan-review-group,
+.plan-review-risk,
+.plan-reconcile {
+  border: 1px solid var(--sea-line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-block: 10px;
+}
+.plan-review-group > :where(summary),
+.plan-review-risk > :where(summary) {
+  cursor: pointer;
+  min-height: 44px;
+  font-weight: 700;
+  color: var(--ocean);
+}
+.plan-review-risk {
+  background: var(--warning-muted);
+  color: var(--warning);
+}
+.plan-review-risk > :where(summary) {
+  color: inherit;
+}
+.plan-review-group .change-row {
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.plan-diagnostic {
+  display: block;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+.plan-reconcile {
+  background: var(--tide);
+}
+.plan-reconcile-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding-block: 10px;
+  border-top: 1px solid var(--rule);
+  font-size: 13px;
+}
+.plan-reconcile-row strong {
+  grid-column: 1 / -1;
+}
+.plan-task-dialog .plan-dialog-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px;
+}
+.plan-detail-gate {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-block: 8px;
+}
+.plan-detail-parameters {
+  display: grid;
+  gap: 8px;
+}
+.plan-detail-parameters > :where(div) {
+  border-top: 1px solid var(--rule);
+  padding-top: 8px;
+}
+.plan-detail-parameters dt {
+  font-size: 13px;
+}
+.plan-detail-parameters dd {
+  margin: 4px 0 0;
+  font-weight: 600;
+}
+.plan-swap-dialog {
+  width: min(520px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  padding: 20px;
+}
+.plan-swap-dialog :where(h3) {
+  font: 800 23px / 1.4 var(--serif);
+  margin: 0;
+}
+.plan-swap-dialog p {
+  margin-block: 12px;
+}
+.plan-swap-dialog :where(button) {
+  min-height: 44px;
+}
+@media (max-width: 768px) {
+  .planner {
+    padding-bottom: 150px;
+  }
+  .plan-schemes {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .plan-scheme {
+    min-height: 74px;
+    padding: 10px 12px;
+  }
+  .planner .plan-bar label {
+    order: 0;
+  }
+  .plan-bar :where(button) {
+    flex: 1;
+  }
+  .planner .plan-layout .plan-summary {
+    order: 0;
+    display: block;
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 35;
+    width: 100%;
+    padding: 10px 14px max(10px, env(safe-area-inset-bottom));
+    border-radius: 16px 16px 0 0;
+    background: var(--card);
+    box-shadow: 0 -8px 30px #082b4120;
+    max-height: min(65dvh, calc(100dvh - var(--header-h, 0px) - 12px));
+    overflow: auto;
+  }
+  .plan-summary-body {
+    max-height: max(
+      0px,
+      min(38dvh, calc(100dvh - var(--header-h, 0px) - 185px))
+    );
+    overflow: auto;
+    padding: 2px;
+  }
+  .plan-summary .plan-save {
+    margin-top: 6px;
+    padding-top: 8px;
+  }
+  .plan-summary .plan-save p {
+    font-size: 13px;
+  }
+  .planner :is(.plan-dialog, .plan-task-dialog) {
+    padding: 14px;
+  }
+  .plan-task-dialog .plan-dialog-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .plan-review-footer {
+    gap: 8px;
+  }
+  .plan-review-footer :where(button) {
+    flex: 1;
+    padding-inline: 10px;
+  }
+  .plan-icon {
+    min-width: 44px;
+  }
+}
+
+.plan-task-dialog .plan-dialog-body > .plan-notice {
+  grid-column: 1 / -1;
+}
+@media (max-width: 768px) {
+  .plan-dialog .plan-review-footer {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .plan-dialog .plan-review-footer .plan-primary {
+    grid-column: 1 / -1;
+    white-space: nowrap;
+  }
+}

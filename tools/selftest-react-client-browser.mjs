@@ -644,11 +644,16 @@ try {
     const center = page.locator("#automation-root");
     const free = center.getByRole("button", { name: "只领免费奖励" });
     await free.click();
-    await center.getByRole("status").filter({ hasText: "仅勾选" }).waitFor();
     const preview = center.getByRole("button", { name: /预览变更/ });
-    await preview.click();
-    const dialog = center.getByRole("dialog");
-    await dialog.getByText("自动升级建筑").waitFor();
+    const dialog = center.getByRole("dialog", {
+      name: "计划变更预览",
+      exact: true,
+    });
+    await dialog.waitFor({ state: "visible" });
+    await dialog
+      .locator(".plan-review-group[open]")
+      .getByText("自动升级建筑", { exact: true })
+      .waitFor();
     assert.equal(writes(), initial);
     await dialog.getByText("返回修改").click();
     await page.screenshot({

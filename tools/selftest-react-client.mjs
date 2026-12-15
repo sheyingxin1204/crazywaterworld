@@ -70,6 +70,9 @@ try {
     status,
     rewardPlan,
     applyChoices,
+    describePlanChanges,
+    choicesMatch,
+    planSelected,
     snapshot,
   } = await import(pathToFileURL(outfile).href);
   await test("日常达标、已领与待确认分别统计，不把零钻石招募当成免费", () => {
@@ -210,6 +213,70 @@ try {
       "最近成功",
     ]);
     assert.deepEqual(selectedActions([]), []);
+  });
+  await test("计划预览区分动作与总控，保留全部变更和原参数", () => {
+    const source = {
+      settings: {
+        dailies: { enabled: false, claimGift: false },
+        schedule: {},
+        activityAutomation: { festivalGifts: true },
+        tasks: { main: false },
+        heroes: { enabled: false },
+        loop: { heroes: true },
+        resources: { diamondDailyLimit: 125 },
+        orders: ["甲", "乙"],
+      },
+      revision: 1,
+      baseRevision: "base",
+      mappedTasks: [],
+      names: {},
+    };
+    const tasks = [
+      {
+        key: "dailies.enabled",
+        label: "每日总控",
+        enabled: false,
+        group: "总控制",
+      },
+      {
+        key: "dailies.claimGift",
+        label: "赠礼",
+        enabled: false,
+        gates: ["dailies.enabled"],
+      },
+      {
+        key: "heroes.enabled",
+        label: "英雄总控",
+        enabled: false,
+        group: "总控制",
+        fields: ["heroes.enabled", "loop.heroes"],
+      },
+    ];
+    const patch = {
+      "dailies.enabled": true,
+      "dailies.claimGift": true,
+      "activityAutomation.festivalGifts": false,
+      "tasks.main": true,
+      "loop.heroes": false,
+    };
+    const original = structuredClone(source),
+      review = describePlanChanges(source, patch, tasks);
+    assert.equal(review.opened.length, 1);
+    assert.equal(review.opened[0].key, "dailies.claimGift");
+    assert.equal(review.enabled, 1);
+    assert.equal(review.fields.length, 5);
+    assert.equal(review.adjusted.length, 1);
+    assert(
+      review.rows.some((row) => row.label.includes("每日免费礼包") && row.gate),
+    );
+    const applied = applyChoices(source, patch);
+    assert.equal(applied.settings.resources.diamondDailyLimit, 125);
+    assert.deepEqual(applied.settings.orders, ["甲", "乙"]);
+    assert.deepEqual(source, original);
+    const saved = { ...source, settings: applied.settings };
+    assert(choicesMatch(saved, patch));
+    assert(!choicesMatch(source, patch));
+    assert(planSelected(source, patch, tasks[1]));
   });
   await test("免费方案拒绝异常配置，保留用户参数与登录策略，舰队加速需先处理", async () => {
     const { defaultSettings, settingsUiRules, validateSettings } = await import(

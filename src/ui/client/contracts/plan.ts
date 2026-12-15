@@ -1,4 +1,5 @@
-import type { HomeControl } from "./home";
+import { activityAutomationSettingFields } from "../../../activity-automation.mjs";
+import { concreteActions, type HomeControl } from "./home";
 import { isRecord } from "./login-settings";
 
 export type Task = HomeControl & {
@@ -88,6 +89,7 @@ export interface Snapshot {
   usage?: unknown;
   pendingUsage?: unknown;
   readAt?: number;
+  issue?: string;
 }
 export function snapshot(value: unknown): Snapshot {
   if (
@@ -125,6 +127,11 @@ export function snapshot(value: unknown): Snapshot {
     usage: value.usage,
     pendingUsage: value.pendingUsage,
     readAt: Date.now(),
+    issue:
+      isRecord(value.compatibility) &&
+      typeof value.compatibility.error === "string"
+        ? value.compatibility.error
+        : undefined,
   };
 }
 export type Choice = Record<string, boolean>;
@@ -206,4 +213,117 @@ export function rewardPlan(source: Snapshot, controls: Task[]) {
   for (const key of ["dailies.enabled", ...Object.keys(freeTasks)])
     patch[key] = true;
   return patch;
+}
+
+export function planSelected(
+  source: Snapshot | undefined,
+  choices: Choice,
+  task: Task,
+) {
+  const keys = task.fields ?? [task.key];
+  return keys.every((key) => typeof field(source?.settings, key) === "boolean")
+    ? keys.every(
+        (key) => (choices[key] ?? field(source?.settings, key)) === true,
+      )
+    : task.enabled;
+}
+const extraNames: Record<string, string> = {
+  ...Object.fromEntries(
+    activityAutomationSettingFields.map((item) => [
+      item.key,
+      item.label + "分组",
+    ]),
+  ),
+  "tasks.main": "主线任务奖励",
+  "tasks.branch": "支线任务奖励",
+  "tasks.achievements": "成就奖励",
+  "farm.speedUp": "农田自动加速",
+  "merchant.autoSpeedUp": "使用商会指针",
+  "merchant.autoUpgrade": "自动升级商船",
+  "weeklyActivity.autoClaim": "军备竞赛自动领奖",
+};
+export function planFieldName(source: Snapshot, tasks: Task[], key: string) {
+  return (
+    tasks.find((task) => task.key === key)?.label ||
+    tasks.find((task) => task.fields?.includes(key))?.label ||
+    source.names[key] ||
+    extraNames[key] ||
+    "当前目录未命名的设置"
+  );
+}
+export interface PlanChange {
+  key: string;
+  label: string;
+  before: boolean;
+  after: boolean;
+  fields: string[];
+  gate: boolean;
+  cost: string;
+  kind: "开启" | "关闭" | "调整";
+}
+export function describePlanChanges(
+  source: Snapshot,
+  choices: Choice,
+  tasks: Task[],
+) {
+  const fields = Object.entries(choices).filter(
+    ([key, value]) => field(source.settings, key) !== value,
+  );
+  const touched = new Set(fields.map(([key]) => key)),
+    claimed = new Set<string>(),
+    actions = concreteActions(tasks),
+    actionKeys = new Set(actions.map((task) => task.key));
+  const rows: PlanChange[] = [];
+  for (const task of [
+    ...new Map(tasks.map((task) => [task.key, task])).values(),
+  ]) {
+    const changed = (task.fields ?? [task.key]).filter((key) =>
+      touched.has(key),
+    );
+    if (!changed.length) continue;
+    const before = planSelected(source, {}, task),
+      after = planSelected(source, choices, task);
+    for (const key of changed) claimed.add(key);
+    rows.push({
+      key: task.key,
+      label: taskName(task),
+      before,
+      after,
+      fields: changed,
+      gate: !actionKeys.has(task.key),
+      cost: cost(task),
+      kind: before === after ? "调整" : after ? "开启" : "关闭",
+    });
+  }
+  for (const [key, value] of fields)
+    if (!claimed.has(key))
+      rows.push({
+        key,
+        label: planFieldName(source, tasks, key),
+        before: field(source.settings, key) === true,
+        after: value,
+        fields: [key],
+        gate: true,
+        cost: "分组或权限，执行前仍须核对",
+        kind: value ? "开启" : "关闭",
+      });
+  const retained = actions.filter(
+    (task) => !(task.fields ?? [task.key]).some((key) => touched.has(key)),
+  );
+  return {
+    fields,
+    rows,
+    retained,
+    enabled: actions.filter((task) => planSelected(source, choices, task))
+      .length,
+    opened: rows.filter((row) => !row.gate && row.kind === "开启"),
+    closed: rows.filter((row) => !row.gate && row.kind === "关闭"),
+    gates: rows.filter((row) => row.gate),
+    adjusted: rows.filter((row) => row.kind === "调整"),
+  };
+}
+export function choicesMatch(source: Snapshot, choices: Choice) {
+  return Object.entries(choices).every(
+    ([key, value]) => field(source.settings, key) === value,
+  );
 }

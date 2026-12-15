@@ -43,6 +43,7 @@ export const PAGE = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#fcf8f0">
 <meta name="format-detection" content="telephone=no">
+<meta name="cw-settings-format" content='${JSON.stringify({format:SETTINGS_FORMAT,version:SETTINGS_SCHEMA_VERSION})}'>
 <style>@layer properties, theme, base, components, page, utilities; @layer page { ${consoleCss} ${settingsCss} ${lineupCss} ${siliconOverviewCss} ${resourceFieldsCss} } ${componentCss}</style>
 </head>
 <body>
@@ -145,7 +146,8 @@ function showStalePageDialog() {
   const download = $('console-version-download'), accountActions = $('console-version-account');
   const result = $('console-version-result');
   function open() {
-    download.hidden = !configHasDraft();
+    const planDraft=$('automation-root')?.querySelector?.('[data-plan-draft-ready="true"]');
+    download.hidden = !configHasDraft() && !planDraft;
     accountActions.hidden = !current;
     accountActions.open = false;
     result.textContent = '';
@@ -154,7 +156,10 @@ function showStalePageDialog() {
   opener.hidden = false;
   opener.onclick = open;
   $('console-version-dismiss').onclick = () => dialog.close();
-  download.onclick = () => configDownloadDraft();
+  download.onclick = () => {
+    const detail={handled:false},host=$('automation-root');if(host?.dispatchEvent)host.dispatchEvent(new CustomEvent('export-plan-draft',{detail}));
+    if(!detail.handled)configDownloadDraft();
+  };
   $('console-version-reload').onclick = () => {
     stalePageReloadRequested = true;
     location.reload();
