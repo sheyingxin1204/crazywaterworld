@@ -1,6 +1,7 @@
 let resourceFieldsOwner = null, resourceFieldsData = null, resourceFieldsLoading = false, resourceFieldsSerial = 0;
 let resourceFieldsReceivedAt = 0, resourceFieldsLastAttempt = 0, resourceFieldsAction = null;
 const resourceFieldsNumber = value => Number.isFinite(value) && value >= 0 ? fmt(value) : '未同步';
+const resourceFieldQuoteExpired = quote => !Number.isFinite(quote?.expiresAt) || Date.now() >= quote.expiresAt;
 const resourceFieldsConnected = () => !!current && snapshot.connected && !snapshot.paused && !disconnected.has(current);
 const resourceFieldsVisible = () => !document.hidden && !$('tab-overview').classList.contains('hidden');
 const resourceFieldsStale = () => !resourceFieldsReceivedAt || Date.now() - resourceFieldsReceivedAt > 120000;
@@ -59,7 +60,7 @@ function resourceFieldRow(field) {
 function paintResourceFieldsOverview(data) {
   const summary = clear($('resource-fields-summary'));
   $('resource-fields-capacity').textContent = '已占 ' + resourceFieldsNumber(data.count) + ' / ' + resourceFieldsNumber(data.maxNum)
-    + ' · 可新增 ' + resourceFieldsNumber(data.remaining) + ' · 在途 ' + (data.pending?.length || 0)
+    + ' · 可新增 ' + resourceFieldsNumber(data.remaining) + ' · 在途 ' + resourceFieldsNumber(data.pending?.length)
     + ((data.owned || []).some(row => !resourceFieldBuildings.has(row.resourceId)) ? ' · 类型待同步 ' + data.owned.filter(row => !resourceFieldBuildings.has(row.resourceId)).length : '');
   for (const [id, building] of resourceFieldBuildings) {
     const owned = (data.owned || []).filter(row => row.resourceId === id), item = (data.totals || []).find(row => row.id === id);
@@ -270,7 +271,7 @@ async function openResourceFieldAction(gridIdx, replaceGridIdx = null) {
       input.disabled = !fleet.available; label.classList.toggle('is-unavailable', !fleet.available);
       const body = el('span'); body.append(el('strong', '', fleet.name || fleet.id), el('span', 'dim', '战力 ' + resourceFieldsNumber(fleet.power) + ' · 耐久 ' + resourceFieldsNumber(fleet.durability)));
       if (fleet.reason) body.append(el('small', 'warn', fleet.reason));
-      input.onchange = () => { action.fleetId = fleet.id; $('resource-fields-action-confirm').disabled = !quote.token || Date.now() >= quote.expiresAt; };
+      input.onchange = () => { action.fleetId = fleet.id; $('resource-fields-action-confirm').disabled = !quote.token || resourceFieldQuoteExpired(quote); };
       if (fleet.available && !action.fleetId) { input.checked = true; action.fleetId = fleet.id; }
       label.append(input, body); choices.append(label);
     }
@@ -279,7 +280,7 @@ async function openResourceFieldAction(gridIdx, replaceGridIdx = null) {
       : '派遣后需要行军与战斗，占领结果以服务器为准。'));
     const expiry = el('p', 'warn'); expiry.id = 'resource-fields-action-expiry'; expiry.hidden = true; root.append(expiry);
     $('resource-fields-action-confirm').textContent = quote.replacement ? '放弃旧田并派遣' : '确认派遣';
-    $('resource-fields-action-confirm').disabled = !quote.token || !action.fleetId || Date.now() >= quote.expiresAt;
+    $('resource-fields-action-confirm').disabled = !quote.token || !action.fleetId || resourceFieldQuoteExpired(quote);
     $('resource-fields-action-back').hidden = false;
   } catch (error) {
     if (resourceFieldsAction !== action || current !== action.account) return;
@@ -309,7 +310,7 @@ async function openResourceFieldGiveUp(gridIdx) {
     if (quote.reason) root.append(el('p', 'warn', quote.reason));
     const expiry = el('p', 'warn'); expiry.id = 'resource-fields-action-expiry'; expiry.hidden = true; root.append(expiry);
     $('resource-fields-action-confirm').textContent = '确认放弃';
-    $('resource-fields-action-confirm').disabled = !quote.available || !quote.token || Date.now() >= quote.expiresAt;
+    $('resource-fields-action-confirm').disabled = !quote.available || !quote.token || resourceFieldQuoteExpired(quote);
     $('resource-fields-action-back').hidden = false;
   } catch (error) {
     if (resourceFieldsAction !== action || current !== action.account) return;
@@ -321,7 +322,7 @@ async function submitResourceFieldAction() {
   if (!action || action.phase !== 'ready' || !action.quote?.token || action.account !== current || !resourceFieldsConnected()) return;
   const giveUp = action.kind === 'giveUp';
   if (giveUp ? !action.quote.available : !action.fleetId) return;
-  if (Date.now() >= action.quote.expiresAt) { $('resource-fields-action-confirm').disabled = true; return; }
+  if (resourceFieldQuoteExpired(action.quote)) { $('resource-fields-action-confirm').disabled = true; return; }
   action.phase = 'sending'; $('resource-fields-action-confirm').disabled = true; $('resource-fields-action-dialog').close(); updateResourceFieldsControls();
   resourceFieldsFeedback(giveUp ? '正在放弃所选资源田，等待服务器确认…' : action.quote.replacement ? '正在放弃旧田并派遣舰队，等待服务器确认…' : '正在派遣舰队，等待服务器确认…');
   try {
@@ -364,9 +365,10 @@ function maybeRefreshResourceFields() {
 }
 setInterval(() => {
   maybeRefreshResourceFields();
-  if (resourceFieldsAction?.phase === 'ready' && Date.now() >= resourceFieldsAction.quote.expiresAt) {
+  if (resourceFieldsAction?.phase === 'ready' && resourceFieldQuoteExpired(resourceFieldsAction.quote)) {
     $('resource-fields-action-confirm').disabled = true;
-    const expiry = $('resource-fields-action-expiry'); expiry.hidden = false; expiry.textContent = '本次确认已过期，请返回选田后重新确认。';
+    const expiry = $('resource-fields-action-expiry'); expiry.hidden = false;
+    expiry.textContent = Number.isFinite(resourceFieldsAction.quote.expiresAt) ? '本次确认已过期，请返回选田后重新确认。' : '确认有效期未同步，请返回选田后重新确认。';
   }
 }, 1000);
 $('resource-fields-refresh').onclick = refreshResourceFieldsOverview;

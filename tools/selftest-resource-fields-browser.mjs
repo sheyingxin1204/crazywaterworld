@@ -388,8 +388,9 @@ try {
       while (requests.length === beforePreview) await new Promise(resolve => setTimeout(resolve, 10));
       await page.evaluate(() => { current = 'third'; resourceFieldsAccountChanged(); resourceFieldsLastAttempt = Date.now(); });
       release(); previewGate = null; await page.waitForTimeout(80); assert.equal(await dialog.isVisible(), false);
-      payload = { ...fixture, candidates: [], count: null, maxNum: null, remaining: null, owned: [], totals: [], reason: '世界玩法尚未开放' };
+      payload = { ...fixture, candidates: [], count: null, maxNum: null, remaining: null, pending: null, owned: [], totals: [], reason: '世界玩法尚未开放' };
       await page.locator('#resource-fields-refresh').click(); await waitIdle(page); assert.match(await page.locator('#resource-fields-capacity').textContent(), /未同步 \/ 未同步/);
+      assert.match(await page.locator('#resource-fields-capacity').textContent(), /在途 未同步/);
       payload = { ...fixture, owned: [...fixture.owned, { grid: 999, resourceId: null, active: null }], count: 3 };
       await page.locator('#resource-fields-refresh').click(); await waitIdle(page); assert.match(await page.locator('#resource-fields-capacity').textContent(), /类型待同步 1/); payload = fixture;
       payload = { ...fixture, owned: fixture.owned.map(row => row.grid === 101 ? { ...row, replacementReason: '已有替换任务待确认' } : row) };
@@ -406,7 +407,10 @@ try {
       await page.locator('[data-resource-give-up="102"]').click(); await waitReady(page);
       assert.deepEqual(requests.filter(row => row.url.includes('/preview')).at(-1).body, { kind: 'giveUp', gridIdx: 102 });
       assert.match(await dialog.textContent(), /放弃后减少 种子 0\/小时/); assert.match(await dialog.textContent(), /自动占领仍开启/);
-      await page.evaluate(() => { resourceFieldsAction.quote.expiresAt = Date.now() - 1; });
+      const beforeInvalidQuote = requests.filter(row => row.url.includes('/action')).length;
+      await page.evaluate(async () => { delete resourceFieldsAction.quote.expiresAt; await submitResourceFieldAction(); });
+      await page.locator('#resource-fields-action-expiry').getByText(/有效期未同步/).waitFor();
+      assert.equal(requests.filter(row => row.url.includes('/action')).length, beforeInvalidQuote);
       await page.waitForFunction(() => document.querySelector('#resource-fields-action-confirm').disabled);
       await page.locator('#resource-fields-action-back').click(); await page.locator('[data-resource-give-up="102"]').click(); await waitReady(page);
       actionResult = { kind: 'giveUp', ok: false, status: 'unknown', reason: '放弃结果待确认，不会重复发送' };
