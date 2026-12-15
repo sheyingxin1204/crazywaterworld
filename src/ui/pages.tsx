@@ -446,7 +446,8 @@ export function guildPage() {
   return renderToStaticMarkup(<div className="grid gap-3">
     <Card>
       <CardHeader>
-        <CardTitle>联盟求助</CardTitle>
+        <CardTitle>联盟求助与单次互助</CardTitle>
+        <p className="dim guild-page-intro">领取已有援助会增加库存；赠送会扣除物料。下方单次任务与「联盟配置」中的常驻策略独立，保存预设不会启动。</p>
         <CardAction className="row-span-1 self-center"><Button id="guild-refresh" variant="outline" size="sm">刷新求助</Button></CardAction>
       </CardHeader>
       <CardContent><div id="guild-aid-view" className="progression-view" /></CardContent>

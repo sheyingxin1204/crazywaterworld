@@ -127,6 +127,7 @@ export function dialogs() {
     <dialog id="guild-tech-upgrade-dialog" aria-labelledby="guild-tech-upgrade-title" aria-describedby="guild-tech-levels">
       <DialogHeader>
         <DialogTitle id="guild-tech-upgrade-title" />
+        <p id="guild-tech-owner" className="dim" />
         <p id="guild-tech-levels" className="dim" />
       </DialogHeader>
       <form id="guild-tech-upgrade-form">
@@ -138,7 +139,9 @@ export function dialogs() {
         <dl className="guild-tech-quote">
           <div><dt>预计消耗</dt><dd id="guild-tech-estimate" /></div>
           <div><dt id="guild-tech-balance-label">当前余额</dt><dd id="guild-tech-balance" /></div>
+          <div><dt>预计剩余</dt><dd id="guild-tech-remaining" /></div>
         </dl>
+        <p className="dim">报价按当前等级计算。每级升级前重新核对身份、等级和余额；数值变化时可能中止，已经完成的升级不能撤销。</p>
         <p id="guild-tech-feedback" className="dim" role="status" />
         <div className="guild-tech-dialog-actions">
           <Button id="guild-tech-dismiss" type="button" variant="outline">取消</Button>

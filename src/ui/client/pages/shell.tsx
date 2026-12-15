@@ -82,7 +82,7 @@ const groups: Page[][] = [
   ["manual", "inventory"],
   ["heroes", "lineups"],
   world,
-  ["stages", "activities", "guild", "giftcodes"],
+  ["stages", "activities", "giftcodes"],
 ];
 const more: Page[] = [
   "stages",
@@ -370,7 +370,6 @@ const shortcuts: Partial<Record<Page, [string, string]>> = {
   dailies: ["rewards", "任务与领奖"],
   lineups: ["progression", "阵容绑定"],
   stages: ["progression", "挑战配置"],
-  guild: ["alliance", "联盟配置"],
   inventory: ["resources", "资源设置"],
 };
 const quickGroups: Partial<Record<Page, [string, string][]>> = {
@@ -405,6 +404,7 @@ const quickGroups: Partial<Record<Page, [string, string][]>> = {
     ["fleet-dispatch", "舰队调度"],
   ],
   guild: [
+    ["alliance", "联盟配置"],
     ["guildFort", "工事捐赠"],
     ["cityWar", "联盟城战"],
     ["radar", "联盟情报"],

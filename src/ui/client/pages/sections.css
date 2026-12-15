@@ -885,3 +885,115 @@ body[data-island] .log-account-filter[aria-pressed="true"] {
     align-self: center;
   }
 }
+
+/* Guild confirmations keep scope, quantities and the original action visible. */
+.guild-page-intro {
+  grid-column: 1 / -1;
+  line-height: 1.6;
+}
+.guild-mutual-confirmation {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.guild-confirmation-summary {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+.guild-confirmation-summary > :where(div) {
+  display: grid;
+  grid-template-columns: 6em minmax(0, 1fr);
+  gap: 10px;
+}
+.guild-confirmation-summary dt {
+  color: var(--muted-foreground);
+}
+.guild-confirmation-summary :where(dd) {
+  margin: 0;
+  font-weight: 600;
+}
+.guild-confirmation-members {
+  display: grid;
+  gap: 8px;
+  padding-inline-start: 20px;
+}
+#modal:has(.guild-mutual-confirmation) {
+  width: min(640px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+}
+#modal:has(.guild-mutual-confirmation)[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow: hidden;
+}
+#modal:has(.guild-mutual-confirmation) #m-body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#modal:has(.guild-mutual-confirmation) :is(#m-ok, #m-cancel) {
+  min-height: 44px;
+}
+#guild-tech-upgrade-dialog [data-slot="dialog-header"] {
+  overflow-wrap: anywhere;
+}
+#guild-tech-upgrade-dialog .guild-tech-dialog-actions {
+  position: sticky;
+  bottom: 0;
+  padding-block: 10px 0;
+  background: var(--popover);
+}
+#guild-tech-upgrade-dialog .guild-tech-dialog-actions button {
+  min-height: 44px;
+}
+#guild-tech-upgrade-dialog .guild-tech-quote dd {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 768px) {
+  .guild-confirmation-summary > :where(div) {
+    grid-template-columns: 5em minmax(0, 1fr);
+    gap: 8px;
+  }
+  .guild-mutual-panel .bar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .guild-mutual-panel .bar button {
+    min-height: 44px;
+    white-space: normal;
+  }
+}
+
+#modal:has(.guild-mutual-confirmation) [data-slot="dialog-footer"] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.guild-confirmation-footer {
+  grid-column: 1 / -1;
+  border-radius: 10px;
+  padding: 8px 10px;
+  background: var(--tide);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.guild-confirmation-footer :where(p) {
+  margin: 0;
+}
+
+.guild-aid-lists,
+.guild-mutual-panel {
+  scroll-margin-top: calc(var(--header-h, 0px) + 16px);
+}
+.guild-aid-lists {
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--rule);
+  margin-bottom: 18px;
+}
+.guild-aid-toolbar > :where(button) {
+  min-height: 44px;
+}

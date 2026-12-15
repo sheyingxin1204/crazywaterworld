@@ -23,7 +23,7 @@ async function refreshProgression(only) {
     const same=box.dataset.owner===account;
     const unavailable = !view.local && (snapshot.paused || disconnected.has(account));
     if(!same||!account||unavailable){
-      clear(box);delete box.progressSnapshot;
+      clear(box);delete box.progressSnapshot;delete box.dataset.readFailed;
       if(view.id==='pirate-manual')setManualPirateChoices(null);
     }
     box.dataset.owner=account||'';
@@ -36,6 +36,10 @@ async function refreshProgression(only) {
     try {
       const data=await call(view.path);
       if(!valid())return;
+      if(view.id==='guild'||view.id==='guild-tech'){
+        delete box.dataset.readFailed;box.querySelector('.guild-read-failure')?.remove();
+        for(const button of box.querySelectorAll('[data-guild-read-disabled]')){delete button.dataset.guildReadDisabled;button.disabled=false;}
+      }
       const signature=view.id==='hero-plan'? JSON.stringify([data.settings.heroes,data.settings.loop.heroes,data.catalog?.heroes]) : JSON.stringify(data);
       if(box.progressSnapshot===signature)return;
       const keep=view.id==='guild'||view.id==='guild-tech'||(view.id==='trial'&&[...box.children].some(item=>item.trialControls?.account===account));
@@ -51,6 +55,13 @@ async function refreshProgression(only) {
       reportError(error);
       if(view.id==='pirate-manual'){delete box.progressSnapshot;setManualPirateChoices(null);box.textContent='读取失败，请刷新重试';}
       else if(!box.progressSnapshot)box.textContent='读取失败，详情见运行日志';
+      else if(view.id==='guild'||view.id==='guild-tech'){
+        box.dataset.readFailed='true';
+        let warning=box.querySelector('.guild-read-failure');
+        if(!warning){warning=el('p','guild-read-failure bad');warning.setAttribute('role','alert');box.prepend(warning);}
+        warning.textContent='本次读取失败，以下保留上次结果。请刷新核对后再领取或升级。';
+        for(const button of box.querySelectorAll('[data-guild-read-action]'))if(!button.disabled){button.dataset.guildReadDisabled='true';button.disabled=true;}
+      }
     }}
     finally{if(valid()){box.removeAttribute('aria-busy');if(view.id==='pirate-manual')paintManualPirateButtons();}}
   }));
@@ -60,10 +71,13 @@ for(const id of ['trial','guild','guild-tech','crafting','pirate-manual'])$(id+'
 function progressionAction(label, path, payload, account, reason, group) {
   const key = JSON.stringify(group ? [account, group] : [account, path, payload]);
   const button = smallButton(pendingProgression.has(key) ? '执行中…' : label);
-  button.disabled = Boolean(reason) || pendingProgression.has(key);
-  if (reason) button.title = reason;
+  const staleGuild=path==='/api/guild/aid/claim'&&$('guild-aid-view').dataset.readFailed;
+  button.disabled = Boolean(reason) || Boolean(staleGuild) || pendingProgression.has(key);
+  if (reason || staleGuild) button.title = reason || '请刷新联盟求助后再领取';
+  if(path==='/api/guild/aid/claim')button.dataset.guildReadAction='claim';
+  if(staleGuild&&!reason&&!pendingProgression.has(key))button.dataset.guildReadDisabled='true';
   button.onclick = async () => {
-    if (current !== account || snapshot.paused || disconnected.has(account) || button.disabled || pendingProgression.has(key)) return;
+    if (current !== account || snapshot.paused || disconnected.has(account) || button.disabled || pendingProgression.has(key) || (path==='/api/guild/aid/claim'&&$('guild-aid-view').dataset.readFailed)) return;
     pendingProgression.add(key);
     button.disabled = true;
     button.textContent = '执行中…';
@@ -101,6 +115,7 @@ function openGuildTechUpgrade(row, account, data) {
   }
   let running = false, stopRequested = false;
   $('guild-tech-upgrade-title').textContent = '升级' + row.name;
+  $('guild-tech-owner').textContent = ($('account-picker-title')?.textContent || '当前账号') + ($('home-profile')?.textContent ? ' · '+$('home-profile').textContent : '');
   $('guild-tech-levels').textContent = '当前 ' + fmt(row.level) + ' 级 · 阶段上限 ' + fmt(row.maxLevel) + ' 级';
   $('guild-tech-balance-label').textContent = '当前余额';
   $('guild-tech-balance').textContent = fmt(balance) + ' ' + row.itemName;
@@ -121,6 +136,7 @@ function openGuildTechUpgrade(row, account, data) {
     const total = prices[steps];
     const valid = target.checkValidity() && total !== undefined && Number.isSafeInteger(balance);
     $('guild-tech-estimate').textContent = valid ? fmt(total) + ' ' + row.itemName : '—';
+    $('guild-tech-remaining').textContent = valid && total <= balance ? fmt(balance-total) + ' ' + row.itemName : '暂不能预计';
     submit.disabled = !valid || total > balance;
     feedback.textContent = !valid ? '请输入 ' + target.min + ' 至 ' + target.max + ' 之间的整数等级。'
       : total > balance ? '还差 ' + fmt(total - balance) + ' ' + row.itemName + '。'
@@ -332,8 +348,8 @@ async function refreshTrialTasks() {
 setInterval(refreshTrialTasks, 3000);
 
 const guildRequestViews = new Map();
-const mutualDrafts = new Map(), mutualWidgets = new Map();
-let mutualPollSerial = 0;
+const mutualDrafts = new Map(), mutualWidgets = new Map(), mutualStarting = new Set();
+let mutualPollSerial = 0, mutualConfirmSerial = 0;
 function mutualPresetValues(draft) {
   return {target:draft.target,mode:draft.mode,memberIds:[...draft.memberIds],askEnabled:draft.askEnabled,askTarget:draft.askTarget,askItemId:draft.askItemId,checkEverySeconds:draft.checkEverySeconds};
 }
@@ -358,6 +374,7 @@ function renderGuildMutual(box, state = {}, account) {
   const root=el('section','guild-mutual-panel');root.setAttribute('aria-label','单次联盟互助');
   const heading=el('div','title-with-help');heading.append(el('h4','','单次联盟互助'),makeHelpTip('单次联盟互助','手动开启后逐条处理，不加入常驻挂机。预设按账号自动保存，保存不会开始互助；刷新页面或重启后保留。游戏的20次是发起求助上限；赠送目标统计本工具今日记录，不含游戏内手动赠送，未知结果会预占次数。无合适请求、缺料或等待回赠时，按所设间隔再查，不自动备料。达到赠送目标后不再送，必要时等最后一份回赠。跨日、断开或重启后不自动继续。'));
   heading.append(el('span','dim','每次送 1 份，先收回赠。'));
+  const backToRequests=smallButton('查看求助');backToRequests.onclick=()=>{const lists=box.querySelector('.guild-aid-lists');lists?.scrollIntoView({block:'start'});lists?.querySelector('[role=tab][aria-selected=true]')?.focus({preventScroll:true});};heading.append(backToRequests);
   root.append(heading);
   const fields=el('div','guild-mutual-fields');
   function field(title,control){const label=el('label','guild-mutual-field');label.append(el('span','',title),control);fields.append(label);return label;}
@@ -379,7 +396,7 @@ function renderGuildMutual(box, state = {}, account) {
   const actions=el('div','bar');actions.append(start,stop,refresh,save);
   const feedback=el('div','guild-mutual-notes');feedback.append(message,saved,status);
   root.append(fields,memberPanel,askToggle,askFields,giftSummary,actions,feedback);box.append(root);
-  let currentState=state;
+  let currentState=state, confirming=false;
   function paintSaved(){saved.textContent=draft.saving?'正在保存预设…':draft.saveError?'预设未保存：'+draft.saveError:draft.savedVersion<draft.version?'预设尚未保存，请补全有效数值':'预设已按账号保存；保存不会开始互助。';}
   function changed(){draft.version++;draft.valid=target.checkValidity()&&askTarget.checkValidity()&&interval.checkValidity();paintSaved();if(draft.valid)void saveGuildMutualDraft(account);}
   function paintMembers(){
@@ -400,7 +417,7 @@ function renderGuildMutual(box, state = {}, account) {
     memberPanel.hidden=draft.mode!=='selected';askFields.hidden=!draft.askEnabled;summary.textContent='指定盟友 · 已选 '+draft.memberIds.length+' 位';
     for(const control of [mode,target,ask,material,askTarget,interval,save])control.disabled=!!currentState.running;
     for(const control of list.querySelectorAll('input'))control.disabled=!!currentState.running;
-    start.disabled=!!currentState.running||draft.loading||snapshot.paused||disconnected.has(account)||(draft.mode==='selected'&&Number(target.value)>0&&!draft.memberIds.length)||(draft.askEnabled&&!draft.askItemId);
+    start.disabled=confirming||mutualStarting.has(account)||currentState.pendingGifts>0||!draft.valid||!!currentState.running||draft.loading||snapshot.paused||disconnected.has(account)||(draft.mode==='selected'&&Number(target.value)>0&&!draft.memberIds.length)||(draft.askEnabled&&!draft.askItemId);
     stop.disabled=!currentState.running||currentState.stopping;refresh.disabled=draft.loading||!!currentState.running;
     const used=currentState.dailyUsed??0,pending=currentState.pendingGifts??0;
     status.textContent=(currentState.running?(currentState.stopping?'正在停止':'运行中'):'未运行')+' · '+(currentState.reason||'尚未开启')+'；本工具今日已计入'+used+'次'+(pending?'（含待确认'+pending+'次）':'')+'；本轮发起'+(currentState.published??0)+'条，确认赠送'+(currentState.sent??0)+'次，领取'+(currentState.received??0)+'份。';
@@ -411,9 +428,9 @@ function renderGuildMutual(box, state = {}, account) {
     return wasRunning&&!currentState.running;
   }
   async function load(){
-    if(draft.loading)return;draft.loading=true;message.textContent='';paint(currentState);
-    try{const data=await call('/api/guild/mutual/options');if(account!==current||!root.isConnected)return;draft.data=data;clear(material);material.add(new Option('请选择材料，例如橡胶圈',''));for(const item of data.materials??[])material.add(new Option(item.name,item.id));material.value=draft.askItemId;paintMembers();}
-    catch(error){if(account===current&&root.isConnected)message.textContent=error.message;}
+    if(draft.loading)return false;draft.loading=true;message.textContent='';paint(currentState);
+    try{const data=await call('/api/guild/mutual/options?account='+encodeURIComponent(account));if(account!==current||!root.isConnected)return false;draft.data=data;clear(material);material.add(new Option('请选择材料，例如橡胶圈',''));for(const item of data.materials??[])material.add(new Option(item.name,item.id));material.value=draft.askItemId;paintMembers();return true;}
+    catch(error){if(account===current&&root.isConnected)message.textContent=error.message;return false;}
     finally{draft.loading=false;if(account===current&&root.isConnected)paint(currentState);}
   }
   mode.onchange=()=>{draft.mode=mode.value;changed();paint(currentState);if(draft.mode==='selected'&&!draft.data)void load();};
@@ -424,12 +441,55 @@ function renderGuildMutual(box, state = {}, account) {
   search.oninput=paintMembers;memberPanel.ontoggle=()=>{if(memberPanel.open&&!draft.data)void load();};refresh.onclick=load;
   save.onclick=()=>{if(target.reportValidity()&&askTarget.reportValidity()&&interval.reportValidity())changed();};
   start.onclick=async()=>{
-    if(current!==account||snapshot.paused||disconnected.has(account)||!target.reportValidity()||!interval.reportValidity()||!askTarget.reportValidity())return;
-    const options=mutualPresetValues(draft);
-    message.textContent='';paint({...currentState,running:true,options,reason:'正在开启'});
-    try{await saveGuildMutualDraft(account);if(current!==account)return;await call('/api/guild/mutual/start',{method:'POST',body:JSON.stringify({...options,confirm:true})});}
-    catch(error){if(account===current)message.textContent=error.message;}
-    finally{if(account===current)await refreshGuildMutualState();}
+    if(confirming||mutualStarting.has(account)||currentState.running||current!==account||snapshot.paused||disconnected.has(account)||!target.reportValidity()||!interval.reportValidity()||!askTarget.reportValidity()||$('modal').open)return;
+    const options=mutualPresetValues(draft),version=draft.version,serial=++mutualConfirmSerial;
+    const active=()=>serial===mutualConfirmSerial&&current===account&&root.isConnected&&!$('tab-guild').classList.contains('hidden')&&!snapshot.paused&&!disconnected.has(account)&&draft.version===version;
+    confirming=true;message.textContent='';paint(currentState);
+    try{
+      if((options.target>0||options.askEnabled)&&!await load())return;
+      if(!active())return;
+      const latest=await call('/api/guild/mutual?account='+encodeURIComponent(account));
+      if(!active())return;
+      paint(latest);
+      if(latest.running){message.textContent='本次互助已在运行，请先停止或等待完成。';return;}
+      if(latest.pendingGifts>0){message.textContent='上次赠送仍有待确认记录，请核对日志，暂不重新开启。';return;}
+      const members=draft.data?.members||[],recipients=options.mode==='selected'?members.filter(member=>options.memberIds.includes(member.id)):members;
+      if(options.target>0&&options.mode==='selected'&&(!options.memberIds.length||recipients.length!==options.memberIds.length)){message.textContent='部分指定盟友未在最新名单中，请重新选择。';return;}
+      const selectedMaterial=draft.data?.materials?.find(item=>item.id===options.askItemId);
+      if(options.askEnabled&&!selectedMaterial){message.textContent='求助材料未在最新可选范围内，请重新选择。';return;}
+      const body=el('section','guild-mutual-confirmation'),summary=el('dl','guild-confirmation-summary');
+      function fact(label,value){const pair=el('div');pair.append(el('dt','',label),el('dd','',value));summary.append(pair);}
+      const owner=accounts.find(item=>item.id===account);
+      fact('作用账号',(owner?.label||owner?.title||account)+' · '+(owner?.lastSeen?.worldName||owner?.loginWorldName||'区服待同步'));
+      fact('赠送对象',options.target===0?'不赠送':options.mode==='selected'?'指定盟友 '+recipients.length+' 位':'全部盟友（按有效求助选择）');
+      const used=Number.isSafeInteger(latest.dailyUsed)&&latest.dailyUsed>=0?latest.dailyUsed:null;
+      fact('赠送数量',options.target===0?'0 份':used===null?'今日目标 '+options.target+' 次；已用次数待核对':'本工具今日目标 '+options.target+' 次，已计入 '+used+' 次，本次最多再送 '+Math.max(0,options.target-used)+' 份');
+      fact('赠送物料',options.target===0?'不扣除赠送物料':options.askEnabled?selectedMaterial.name+'；每次 1 份':'当前赛季允许的物料，每次 1 份；按盟友求助逐条决定');
+      fact('预计剩余',options.target===0?'无赠送扣减；领取后库存可能增加':'暂不能预估。执行中会先领取、再核对库存，材料与回赠会变化。');
+      fact('主动求助',options.askEnabled?selectedMaterial.name+' · 游戏今日发起目标 '+options.askTarget+' 次（含手动）；全盟可见':'不开启；仍会领取已有待领物资');
+      body.append(summary);
+      if(options.target>0){const details=el('details'),list=el('ul','guild-confirmation-members');details.append(el('summary','','查看最新盟友范围（'+recipients.length+' 位）'));for(const member of recipients)list.append(el('li','',member.name+' · ID '+member.id));details.append(list);body.append(details);}
+      body.append(el('p','dim','只启动本次互助，不开启常驻挂机。赠送上限使用本工具今日记录，包含待确认次数，不含游戏内手动赠送。单次互助不使用常驻策略中的库存保留值；缺料不会自动生产，是否收到回赠取决于盟友。'));
+      body.append(el('p','dim','结果未确认时停止新增赠送，请核对运行状态和日志，不要反复开启。'));
+      openConfirm('核对本次联盟互助',[body],async()=>{
+        if(!active()||currentState.running||mutualStarting.has(account))return;
+        mutualStarting.add(account);
+        paint({...currentState,running:true,options,reason:'正在开启'});
+        try{
+          await saveGuildMutualDraft(account);
+          if(!active())return;
+          if(draft.saveError||draft.savedVersion<version)throw Error('预设未保存，请重试保存后再开启互助。');
+          await call('/api/guild/mutual/start?account='+encodeURIComponent(account),{method:'POST',body:JSON.stringify({...options,confirm:true})});
+        }catch(error){if(account===current&&root.isConnected)message.textContent=error.message;}
+        finally{mutualStarting.delete(account);if(account===current)await refreshGuildMutualState();}
+      },options.target>0?'确认开始互助':'确认开始检查');
+      const footer=el('div','guild-confirmation-footer');
+      const recipient=options.target===0?'不赠送':options.mode==='selected'&&recipients.length===1?recipients[0].name+' · ID '+recipients[0].id:options.mode==='selected'?'指定盟友 '+recipients.length+' 位':'全部盟友（按有效求助选择）';
+      footer.append(el('p','','对象：'+recipient),el('p','','物料：'+(options.target===0?'不扣减':options.askEnabled?selectedMaterial.name:'按求助选材')+' · '+(options.target===0?'0 份':used===null?'今日目标 '+options.target+' 次':'本次最多 '+Math.max(0,options.target-used)+' 份')),el('p','','预计剩余：'+(options.target===0?'无赠送扣减':'暂无法预估')));
+      $('m-ok').parentElement.prepend(footer);
+      $('modal').addEventListener('close',()=>{footer.remove();if(active()&&!$('modal').open&&!start.disabled)start.focus({preventScroll:true});},{once:true});
+    }catch(error){if(account===current&&root.isConnected)message.textContent='无法核对本次互助：'+error.message;}
+    finally{confirming=false;if(account===current&&root.isConnected)paint(currentState);}
   };
   stop.onclick=async()=>{if(account!==current)return;stop.disabled=true;try{await call('/api/guild/mutual/stop',{method:'POST',body:JSON.stringify({confirm:true})});}catch(error){message.textContent=error.message;}finally{if(account===current)await refreshGuildMutualState();}};
   mutualWidgets.set(account,{root,paint,paintSaved});
@@ -443,6 +503,11 @@ async function refreshGuildMutualState(){
   try{const state=await call('/api/guild/mutual');if(account!==current||serial!==mutualPollSerial)return;const widget=mutualWidgets.get(account);if(widget?.root.isConnected&&widget.paint(state))await refreshProgression('guild');}catch{/*统一请求处理已记录错误。*/}
 }
 setInterval(refreshGuildMutualState,3000);
+consoleStore.subscribe((state,previous)=>{
+  if(state.currentAccountId===previous.currentAccountId&&state.view.page===previous.view.page&&state.view.area===previous.view.area)return;
+  mutualConfirmSerial++;
+  if($('modal').open&&$('m-body').querySelector('.guild-mutual-confirmation'))closeModal();
+});
 
 function appendGuildAidTable(panel, entries, personal, view) {
   const headers = personal ? ['所需材料', '数量', '状态', '协助者'] : ['求助成员', '所需材料', '需要数量'];
@@ -562,9 +627,10 @@ function renderGuild(box, data, account) {
     };
     buttons.push(button); tabs.appendChild(button);
   });
-  toolbar.append(tabs, total);
+  const configure=smallButton('设置本次互助');configure.onclick=()=>{const widget=box.querySelector('.guild-mutual-panel');widget?.scrollIntoView({block:'start'});widget?.querySelector('select')?.focus({preventScroll:true});};
+  toolbar.append(tabs, total, configure);
   lists.append(toolbar, panel);
-  box.append(lists);
+  box.prepend(lists);
   draw(view.selected);
   if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
 }
@@ -606,6 +672,7 @@ function renderGuildTechRow(tr, row, account, data) {
   if (row.canUpgrade) {
     const button = smallButton('升级');
     button.setAttribute('aria-label', '升级' + row.name);
+    button.dataset.guildReadAction='tech';
     button.setAttribute('aria-haspopup', 'dialog');
     button.onclick = () => {
       if (current === account && !snapshot.paused && !disconnected.has(account)) openGuildTechUpgrade(row, account, data);
