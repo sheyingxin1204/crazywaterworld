@@ -33,6 +33,7 @@ settings.login.autoReconnect = false;
 settings.progression.mainline = true;
 settings.progression.trials = true;
 settings.lineups = { presets: [{ id: 'qa-lineup', name: '主线突击', formation }], mainlinePresetId: '', trialPresets: [] };
+settings.worldBoss.fleetPresets = [{ buildingId: '1远征船', presetId: 'qa-lineup' }];
 saveAutomationSettings(accountId, settings, { revision: 0 });
 const requests = [], gameWrites = [], challengePayloads = [], pageErrors = [], recommendationRequests = [];
 let failNextBindingSave = false;
@@ -203,6 +204,7 @@ try {
   await modal.waitFor({ state: 'detached' });
   assert.equal(await page.getByRole('button', { name: '查看阵容 主线突击', exact: true }).evaluate(element => element === document.activeElement), true);
   assert.equal(await page.locator('#saved-lineup-view .lineup-editor, .saved-lineup-bindings').count(), 0);
+  await page.locator('#saved-lineup-view .lineup-usage').filter({ hasText: '世界 Boss · 1远征船' }).waitFor();
   console.log('通过：保存阵容可离线只读查看，Esc关闭并返回焦点');
 
   const editorResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/lineup-editor');

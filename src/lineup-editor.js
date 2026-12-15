@@ -158,6 +158,18 @@ async function refreshSavedLineups(account = current) {
   try {
     const data = await lineupRequest('/api/lineup-presets', account);
     if (serial !== state.readSerial) return;
+    let fleetsChanged = false;
+    if (data.presets?.length && state.fleetRevision !== data.revision) {
+      let fleets = null;
+      try {
+        const snapshot = await lineupRequest('/api/settings', account);
+        if (snapshot.revision === data.revision) fleets = snapshot.settings.worldBoss.fleetPresets;
+      } catch { /* Keep preset browsing available while settings cannot be read. */ }
+      if (serial !== state.readSerial) return;
+      fleetsChanged = JSON.stringify(state.fleetBindings) !== JSON.stringify(fleets) || state.fleetRevision !== data.revision;
+      state.fleetBindings = fleets;
+      state.fleetRevision = Array.isArray(fleets) ? data.revision : null;
+    }
     const clearedReadError = state.readError && state.message === state.readError;
     if (clearedReadError) { state.message = ''; state.error = false; }
     state.readError = '';
@@ -167,8 +179,8 @@ async function refreshSavedLineups(account = current) {
     adoptSavedLineups(state, data);
     if (account !== current) return;
     if (!contentUnchanged) updateManualLineupSelects(account);
-    if (!unchanged || clearedReadError) {
-      if (contentUnchanged && !clearedReadError && state.recoveryHost && host.contains(state.recoveryHost)) {
+    if (!unchanged || clearedReadError || fleetsChanged) {
+      if (contentUnchanged && !fleetsChanged && !clearedReadError && state.recoveryHost && host.contains(state.recoveryHost)) {
         clear(state.recoveryHost);
         renderLineupRecovery(state.recoveryHost, state, account);
       } else renderSavedLineups(account);
@@ -282,7 +294,12 @@ function renderSavedLineups(account) {
     for (const trial of state.saved.trialPresets || []) {
       if (trial.presetId === preset.id) uses.push('试炼 ' + trial.raidId);
     }
-    const usage = uses.length ? '挑战绑定：' + uses.join('、') : '尚未绑定主线或试炼';
+    const fleetsKnown = Array.isArray(state.fleetBindings) && state.fleetRevision === state.saved.revision;
+    if (fleetsKnown) for (const fleet of state.fleetBindings) {
+      if (fleet.presetId === preset.id) uses.push('世界 Boss · ' + fleet.buildingId);
+    }
+    const usage = (uses.length ? '挑战绑定：' + uses.join('、') : fleetsKnown ? '尚未绑定挑战' : '尚未绑定主线或试炼')
+      + (fleetsKnown ? '' : ' · 舰队绑定待同步');
     info.append(el('p', 'lineup-usage', usage));
     const actions = el('div', 'bar'), view = smallButton('查看'), edit = smallButton('编辑'), remove = smallButton('删除', true);
     view.setAttribute('aria-label', '查看阵容 ' + preset.name);
