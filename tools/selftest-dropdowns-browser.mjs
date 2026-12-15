@@ -200,6 +200,29 @@ try {
       data: { members, materials: [] }, loading: false, version: 0, savedVersion: 0, valid: true, saving: null, saveError: '' });
     renderGuildMutual(host, {}, current);
   });
+  const mutual = page.locator('#dropdown-fixture .guild-mutual-panel');
+  const giftSummary = mutual.locator('.guild-mutual-gift-summary');
+  const taskWrites = [];
+  page.on('request', request => {
+    if (request.method() === 'POST' && /\/api\/guild\/mutual\/(start|stop)/.test(request.url())) taskWrites.push(request.url());
+  });
+  for (const width of [1440, 360]) {
+    await page.setViewportSize({ width, height: 850 });
+    await page.locator('#dropdown-fixture').evaluate(node => { node.style.width = '100%'; });
+    assert.equal(await mutual.locator('.guild-mutual-ask').isVisible(), false);
+    assert.equal(await giftSummary.isVisible(), true, '关闭发起求助时仍显示赠送范围');
+    await mutual.getByRole('spinbutton', { name: '本工具今日赠送目标', exact: true }).fill('0');
+    await giftSummary.getByText('今日赠送目标为 0，仅检查求助和领取。').waitFor();
+    await mutual.getByRole('spinbutton', { name: '本工具今日赠送目标', exact: true }).fill('7');
+    await mutual.getByRole('combobox', { name: '互助赠送对象', exact: true }).selectOption('all');
+    assert.match(await giftSummary.innerText(), /今日赠送目标 7 次，对象为全部盟友/);
+    await mutual.getByRole('combobox', { name: '互助赠送对象', exact: true }).selectOption('selected');
+    assert.match(await giftSummary.innerText(), /指定盟友（已选 0 位）/);
+    assert.equal(await giftSummary.evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);
+    await mutual.screenshot({ path: path.join(output, 'mutual-summary-' + width + '.png'), animations: 'disabled' });
+  }
+  assert.deepEqual(taskWrites, [], '调整预设和查看提示均不启动或停止互助');
+  await page.setViewportSize({ width: 1440, height: 1000 });
   const fixtureSummaries = page.locator('#dropdown-fixture details.config-multi > summary');
   assert.equal(await fixtureSummaries.count(), 3);
   for (let i = 0; i < 3; i++) {
