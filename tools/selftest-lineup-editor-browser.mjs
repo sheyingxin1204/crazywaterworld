@@ -84,7 +84,7 @@ try {
         layers: {}, regions: [], routes: [], points: [], fleets: [], notes: [],
       });
       if (url.pathname === '/api/equipment') return respond({ locked: true, requiredLevel: 1 });
-      if (url.pathname === '/api/equipment/crafting') return respond({ state: 'locked', buildCosts: [], recipes: [] });
+      if (url.pathname === '/api/equipment/crafting') return respond({ state: 'idle', recipes: [{ makeId: 1, name: '训练护甲', type: '护甲', seconds: 60, costs: [{ name: '铁块', need: 5, have: 2, sources: ['工厂'] }] }] });
       if (url.pathname === '/api/fleets/formation') return respond({ locked: true, docks: [] });
       if (url.pathname === '/api/lineups') {
         recommendationRequests.push(url.pathname);
@@ -576,6 +576,24 @@ try {
   await assertViewer(mobile.page, '手机验证阵容');
   await mobile.page.screenshot({ path: path.join(output, 'lineup-viewer-mobile.png'), animations: 'disabled' });
   console.log('通过：390px手机弹窗编辑、触摸换位、保存和只读查看，无横向溢出');
+  await mobile.page.keyboard.press('Escape');
+  for (const screen of [desktop, mobile]) {
+    if (screen === mobile) {
+      await screen.page.locator('.harbor-more').click();
+      await screen.page.locator('#home-menu .menu-heroes').click();
+    } else await screen.page.locator('.harbor-heroes').click();
+    const view = screen.page.locator('#crafting-view');
+    if (screen === desktop) {
+      await view.locator('.crafting-materials-inline').getByText('缺 3').waitFor();
+    } else {
+      await view.getByRole('button', { name: '查看缺少的 1 种材料' }).click();
+      const recipe = view.getByRole('dialog', { name: '训练护甲配方材料' });
+      await recipe.getByText('缺 3').waitFor();
+      await screen.page.screenshot({ path: path.join(output, 'crafting-materials-mobile.png') });
+      await recipe.getByRole('button', { name: '返回配方' }).click();
+      assert.equal(await recipe.isVisible(), false);
+    }
+  }
   assert.deepEqual(gameWrites, []); assert.deepEqual(pageErrors, []);
   assert.deepEqual(recommendationRequests, [], '阵容页不再请求推荐阵容');
   console.log('阵容浏览器验收通过，截图目录 ' + output);

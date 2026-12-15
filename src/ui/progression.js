@@ -10,6 +10,7 @@ const progressionViews = [
 ];
 const pendingProgression = new Set();
 const trialFailureOptions = new Map();
+const selectedCraftingRecipe = new Map();
 const viewVersions = new Map();
 let trialTaskVersion = 0;
 async function refreshProgression(only) {
@@ -667,7 +668,11 @@ function renderCrafting(box, data, account) {
     if (data.buildFinishTime) box.appendChild(el('p', null, '建造完成时间 · ' + when(data.buildFinishTime * 1000)));
     if (state !== 'building' && data.buildCosts.length) {
       box.appendChild(craftingCosts(data.buildCosts));
-      if (state === 'unbuilt') box.appendChild(el('p', 'dim', '材料备齐后，可在「挂机 → 海面」开启空位建造。'));
+      if (state === 'unbuilt') {
+        const link = el('a', '', '查看建筑与空位建造设置');
+        link.href = '#config-group-building';
+        box.appendChild(link);
+      }
     }
     return;
   }
@@ -693,18 +698,32 @@ function renderCrafting(box, data, account) {
     value: String(r.makeId), text: r.name + (r.canStart ? ' · 可制造' : ''),
   })));
   const available = recipes.find(r => r.canStart);
-  if (available) select.value = String(available.makeId);
+  const previous = selectedCraftingRecipe.get(account);
+  if (recipes.some(recipe => String(recipe.makeId) === previous)) select.value = previous;
+  else if (available) select.value = String(available.makeId);
   const preview = el('div', 'progression-view');
   const draw = () => {
     const recipe = recipes.find(r => String(r.makeId) === select.value);
     clear(preview).appendChild(el('p', null, recipe.type + ' · 基础工时 ' + fmt(recipe.seconds / 60) + ' 分钟'));
-    preview.appendChild(craftingCosts(recipe.costs));
+    const materials = el('div', 'crafting-materials-inline');
+    materials.appendChild(craftingCosts(recipe.costs));
+    const shortages = recipe.costs.filter(cost => cost.need > cost.have);
+    const inspect = smallButton(shortages.length ? '查看缺少的 ' + shortages.length + ' 种材料' : '查看配方材料');
+    inspect.classList.add('crafting-materials-trigger');
+    inspect.setAttribute('aria-haspopup', 'dialog');
+    const dialog = el('dialog', 'crafting-materials-dialog');
+    dialog.setAttribute('aria-label', recipe.name + '配方材料');
+    const close = smallButton('返回配方');
+    close.onclick = () => dialog.close();
+    dialog.append(el('h3', '', recipe.name + '配方材料'), craftingCosts(recipe.costs), close);
+    inspect.onclick = () => dialog.showModal();
+    preview.append(materials, inspect, dialog);
     if (recipe.reason && recipe.reason !== data.reason) preview.appendChild(el('p', 'dim', recipe.reason));
     if (state === 'idle') preview.appendChild(progressionAction('制作一件' + recipe.name, base + '/start',
       { buildingId, makeId: recipe.makeId, previewKey: recipe.previewKey }, account,
       recipe.canStart && recipe.previewKey ? '' : recipe.reason || '当前无法制造', 'crafting'));
   };
-  select.onchange = draw;
+  select.onchange = () => { selectedCraftingRecipe.set(account, select.value); draw(); };
   draw();
   box.append(bar, preview);
 }

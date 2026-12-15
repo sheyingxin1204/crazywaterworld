@@ -819,3 +819,10 @@ summary.plan-material-label::after { width:12px; height:12px }
 #world-factories [data-slot="card-header"]:has(.factory-status-summary) { flex-wrap:wrap }
 #world-factories .factory-status-summary { flex-basis:100%; margin:0; align-items:center }
 #world-factories .factory-status-summary span { white-space:nowrap }
+#crafting-view .crafting-materials-trigger { display:none }
+@media (max-width:640px) {
+  #crafting-view .crafting-materials-inline { display:none }
+  #crafting-view .crafting-materials-trigger { display:inline-flex }
+  .crafting-materials-dialog[open] { position:fixed; inset:auto 0 0; width:100%; max-width:100%; max-height:80dvh; overflow:auto; margin:0; padding:18px; border-radius:16px 16px 0 0 }
+  .crafting-materials-dialog h3 { margin-bottom:12px }
+}
