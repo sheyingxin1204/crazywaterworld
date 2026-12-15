@@ -589,7 +589,7 @@ try {
       await view.getByRole('button', { name: '查看缺少的 1 种材料' }).click();
       const recipe = view.getByRole('dialog', { name: '训练护甲配方材料' });
       await recipe.getByText('缺 3').waitFor();
-      await screen.page.screenshot({ path: path.join(output, 'crafting-materials-mobile.png') });
+      await recipe.screenshot({ path: path.join(output, 'crafting-materials-mobile.png'), animations: 'disabled' });
       await recipe.getByRole('button', { name: '返回配方' }).click();
       assert.equal(await recipe.isVisible(), false);
     }
