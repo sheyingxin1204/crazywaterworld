@@ -1437,7 +1437,8 @@ function orderState(order, data) {
   const labels = { ready: data.idleRunning ? '等待自动交付' : '等待开启挂机', disabled: '自动交付已关闭', refreshing: '订单刷新中',
     unknown: '等待核对', filtered: '已过滤', missing: '材料不足', reserved: '材料已预留', reroll: '等待换单', productionSkipped: '已跳过排产' };
   const state = decision?.status ?? 'unknown';
-  const label = !data.autoDeliverOrders && !['reroll','refreshing'].includes(state) ? labels.disabled : labels[state] || labels.unknown;
+  const showDisabled = !data.autoDeliverOrders && !['disabled','refreshing','reroll'].includes(state);
+  const label = showDisabled && state === 'ready' ? labels.disabled : labels[state] || labels.unknown;
   const shortages = decision?.shortages || [];
   const tags = el('div', 'order-state-tags');
   const materialLabel = state === 'reserved' ? labels.reserved : labels.missing;
@@ -1445,6 +1446,7 @@ function orderState(order, data) {
   const status = chip(state === 'ready' && data.idleRunning && data.autoDeliverOrders ? 'ready' : 'waiting', label);
   if (decision?.reason) status.title = decision.reason;
   tags.appendChild(status);
+  if (showDisabled && label !== labels.disabled) tags.appendChild(chip('unknown', labels.disabled));
   box.appendChild(tags);
   if(order.refreshTime>0){const time=el('span','order-refresh-time',orderRefreshLabel(order.refreshTime));time.dataset.orderRefreshAt=String(order.refreshTime);box.append(time);}
   if (shortages.length) {

@@ -201,6 +201,7 @@ test('居民订单以材料标签和逐项需缺留数量展示缺口，关闭�
   assert.match(env.orderState(order, { autoDeliverOrders: true }).textContent, /材料已预留/);
   const unknown = { decision: { status: 'unknown', reason: '库存读取失败' } };
   assert.match(env.orderState(unknown, { autoDeliverOrders: true }).textContent, /等待核对.*库存读取失败/);
+  assert.match(env.orderState(unknown, { autoDeliverOrders: false }).textContent, /等待核对.*自动交付已关闭.*库存读取失败/);
 });
 
 function detailRow(button) {
