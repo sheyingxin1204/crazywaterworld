@@ -706,6 +706,72 @@ function configUpdateState() {
   $('config-retry').hidden = configEditor.recoveryBlocked || !dirty || !configEditor.saveError || !!configEditor.saveError.fields || configEditor.saveTimer !== null;
   configRenderTreasureSummary();
   configRenderRadarSummary();
+  configRenderWeeklySummary();
+}
+
+function configWeeklyRankingIsCurrent() {
+  const { data, owner, pending, error, at } = configWeeklyRanking;
+  if (owner !== current || !data || pending || error || data.status !== 'active') return false;
+  const end = data.settleTime ?? data.endTime;
+  return Number.isFinite(data.checkedAt) && Number.isFinite(end)
+    && data.checkedAt + Math.max(0, Date.now() - at) / 1000 < end;
+}
+
+function configRenderWeeklySummary() {
+  const root = $('config-weekly-summary'), draft = configEditor.draft;
+  if (!root?.isConnected || !draft?.weeklyActivity) return;
+  const plan = draft.weeklyActivity, saved = configEditor.baseline;
+  const data = configWeeklyRanking.owner === current ? configWeeklyRanking.data : null;
+  const fresh = configWeeklyRankingIsCurrent();
+  const changed = JSON.stringify(plan) !== JSON.stringify(saved?.weeklyActivity)
+    || draft.schedule.armsRaceRewards !== saved?.schedule.armsRaceRewards;
+  const signature = JSON.stringify([plan, draft.schedule.armsRaceRewards, changed, data, fresh, configEditor.saving, configEditor.saveError?.fields]);
+  if (root.weeklySignature === signature) return;
+  root.weeklySignature = signature; clear(root);
+  const heading = el('div', 'config-feature-heading');
+  heading.append(el('h3', '', '本期参与计划'), el('span', changed ? 'warn' : 'dim', changed ? '下方为当前草稿' : '已保存的配置'));
+  root.append(heading);
+  const kind = ({ 6:'farm', 3:'pet', 4:'antique', 1:'order', 2:'forge', 5:'hero' })[data?.subjectId];
+  const cityWar = data?.subjectId === 7;
+  const enabled = kind && plan[kind + 'Enabled'];
+  const target = kind ? plan[kind + 'Score'] : null;
+  const byScore = kind && plan[kind + 'Stop'] === 'score';
+  const knownTarget = Number.isSafeInteger(target) && target > 0;
+  const score = Number.isSafeInteger(data?.mine?.score) && data.mine.score >= 0 ? data.mine.score : null;
+  let difference = '等待核对本期主题和积分';
+  if (fresh && kind) {
+    if (!byScore) difference = '按服务器主题全天参与';
+    else if (!knownTarget) difference = '请填写大于 0 的目标积分';
+    else if (score === null) difference = '本人积分待核对，无法确认停止状态';
+    else difference = score >= target ? '上次积分已达目标，活动停止新增消耗' : '按上次积分还差 ' + fmt(target - score) + ' 分';
+  }
+  if (fresh && cityWar) difference = '按联盟城战策略参与';
+  const status = cityWar ? '城战杀敌由联盟城战设置控制' : !plan.enabled ? '活动总开关关闭' : !kind ? '等待服务器主题' : enabled ? '已勾选本期主题' : '本期主题未勾选';
+  const costs = {
+    farm: '种植和募兵消耗对应物料，种田加速按本页授权。',
+    pet: '培育消耗海兽物资，沿用已选物种和品质范围。',
+    antique: '升星与套装养成消耗碎片、经验和金币，沿用万能碎片权限。',
+    order: '交付消耗订单物料，货船和工厂加速沿用各自设置。',
+    forge: '打造消耗配方原料和金币，沿用万能材料权限。',
+    hero: '升星消耗所选英雄的碎片，沿用万能碎片权限。',
+  };
+  const rows = el('dl', 'config-feature-grid');
+  const scoreText = data?.mine?.scoreText ?? configWeeklyRankingNumber(data?.mine?.score);
+  for (const [label,value] of [
+    ['服务器主题', data?.subjectName || '尚未同步'], ['参与状态', status],
+    ['最近读取积分', scoreText], ['停止目标', cityWar ? '查看联盟城战配置' : !kind ? '等待主题' : !byScore ? '全天参与' : knownTarget ? fmt(target) + ' 分' : '尚未填写有效积分'],
+    ['目标进度', difference], ['自动领奖', draft.schedule.armsRaceRewards ? '开启，仅领取已达标奖励' : '关闭'],
+  ]) {
+    const row = el('div'); row.append(el('dt','',label),el('dd','',value)); rows.append(row);
+  }
+  root.append(rows);
+  if (kind) root.append(el('p','weekly-resource-note',costs[kind]));
+  if (cityWar) {
+    const link = el('button','inline-link','查看联盟城战配置'); link.type = 'button';
+    link.onclick = () => configFocusField('cityWar.enabled'); root.append(link);
+  }
+  if (!fresh) root.append(el('p','dim','本期主题或积分尚待实时确认，可在下方刷新榜单。'));
+
 }
 
 function configRenderRadarSummary() {
@@ -890,6 +956,8 @@ function configActivateGroup(id, focus = false, writeHash = true, forcePreview =
 }
 function configWeeklyRankingReset() {
   configWeeklyRanking.serial++;
+  clearTimeout(configWeeklyRanking.expiryTimer);
+  configWeeklyRanking.expiryTimer = null;
   Object.assign(configWeeklyRanking, { owner: current, data: null, error: '', pending: null, at: 0 });
   const root = $('config-weekly-ranking');
   if (!root) return;
@@ -922,11 +990,23 @@ function configWeeklyRankingRender() {
   const root = $('config-weekly-ranking');
   if (!root || configWeeklyRanking.owner !== current) return;
   const { data, pending, error } = configWeeklyRanking;
+  clearTimeout(configWeeklyRanking.expiryTimer); configWeeklyRanking.expiryTimer = null;
+  const end = data?.settleTime ?? data?.endTime;
+  const untilSettlement = Number.isFinite(end) && Number.isFinite(data?.checkedAt)
+    ? (end - data.checkedAt) * 1000 - Math.max(0, Date.now() - configWeeklyRanking.at) : null;
+  const expired = data?.status === 'active' && untilSettlement !== null && untilSettlement <= 0;
+  if (!pending && !error && data?.status === 'active' && untilSettlement > 0) {
+    configWeeklyRanking.expiryTimer = setTimeout(() => {
+      configWeeklyRanking.expiryTimer = null;
+      if (configWeeklyRankingVisible()) configWeeklyRankingRender();
+    }, Math.min(2147483647, untilSettlement + 1));
+  }
+  configRenderWeeklySummary();
   root.setAttribute('aria-busy', String(!!pending));
   $('config-weekly-ranking-refresh').disabled = !!pending;
   $('config-weekly-ranking-refresh').textContent = pending ? '读取中…' : '刷新榜单';
   const status = $('config-weekly-ranking-status');
-  status.textContent = error ? '榜单读取失败：' + error + (data ? '。以下为上次成功读取的榜单。' : '')
+  status.textContent = expired ? '本场已到结算时间，以下为上次榜单，请刷新确认。' : error ? '榜单读取失败：' + error + (data ? '。以下为上次成功读取的榜单。' : '')
     : pending ? '' : data?.reason || (data ? '仅展示服务器返回的名次，不在返回范围内的排名不会推算。' : '尚未读取榜单。');
   status.hidden = !status.textContent;
   const summary = clear($('config-weekly-ranking-summary')), updated = $('config-weekly-ranking-updated');
@@ -1317,7 +1397,13 @@ function configRender() {
         const dependencies = gates.map(key => ({ key, label: runtimeControls.get(key)?.label ?? key }));
         return { ...spec, category, groupId: group.id, dependencies };
       });
-      configRenderFields(fields, section);
+      if (group.id === 'weekly-activities') {
+        const controls = new Set(['weeklyActivity.enabled', 'schedule.armsRaceRewards']);
+        configRenderFields(fields.filter(field => controls.has(field.key)), section);
+        const summary = el('section', 'config-feature-summary'); summary.id = 'config-weekly-summary';
+        summary.setAttribute('aria-label', '本期军备竞赛参与计划'); section.append(summary);
+        configRenderFields(fields.filter(field => !controls.has(field.key)), section);
+      } else configRenderFields(fields, section);
       groupHost.append(section);
     }
     root.append(panel);
@@ -1568,7 +1654,7 @@ function configRenderUsage() {
   if(actualProgress)progress=actualProgress;else if(active.length===1&&active[0].observation?.checkedAt)progress=active[0].observation.text;
   if (!usePreview && group?.id === 'weekly-activities' && configEditor.draft?.weeklyActivity?.enabled) {
     const selected = ['farm','pet','antique','order','forge','hero'].filter(kind => configEditor.draft.weeklyActivity[kind + 'Enabled']).length;
-    if (selected) progress = '已配置 ' + selected + ' 项全天活动；执行情况见日志';
+    if (selected) progress = '已配置 ' + selected + ' 个主题；按各主题停止条件执行';
   }
   // 条件包含等待、阻碍及正常状态，直接保留预览说明，避免关键词筛选漏掉预算等原因。
   const notes=usePreview?[

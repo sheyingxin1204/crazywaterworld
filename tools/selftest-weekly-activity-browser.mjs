@@ -66,7 +66,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   page.setDefaultTimeout(10000); page.on('pageerror', error => errors.push(error.message));
   let rankMode = 'active', rankCalls = 0, delayedRank = null, screenshotNames = false;
-  const score = '9007199254740993', scoreText = '9,007,199,254,740,993';
+  let score = '9007199254740993', scoreText = '9,007,199,254,740,993';
   const rankData = account => ({ key: 'week-cross', label: '军备竞赛', scoreLabel: '积分', page: 1, totalPages: 1,
     checkedAt: Math.floor(Date.now()/1000), settleTime: Math.floor(Date.now()/1000)+3600, status: 'active', grouping: false,
     subjectId: account === 'weekly-b' ? 2 : 3, subjectName: account === 'weekly-b' ? '装备打造' : '海兽培养', roomLevel: 4, reason: '',
@@ -83,6 +83,7 @@ try {
     if (rankMode === 'delayed' && account === 'weekly-a') {
       await new Promise(resolve => { delayedRank = () => { data.subjectName = '旧账号迟到主题'; void route.fulfill({ json: data }).then(resolve); }; }); return;
     }
+    if (rankMode === 'cityWar') return route.fulfill({ json: { ...data, subjectId: 7, subjectName: '城战杀敌' } });
     if (rankMode === 'offline') return route.fulfill({ status: 400, json: { error: '游戏未连接，请先连接账号后刷新榜单' } });
     if (rankMode === 'grouping') return route.fulfill({ json: { ...data, status: 'grouping', grouping: true, rows: [], mine: null, reason: '活动正在分组，榜单尚未就绪' } });
     if (rankMode === 'empty') return route.fulfill({ json: { ...data, rows: [], mine: null, reason: '当前榜单暂无玩家记录' } });
@@ -134,6 +135,9 @@ try {
   const dailyTabs = await page.locator('#config-panel-daily [data-config-group]').evaluateAll(tabs => tabs.map(tab => tab.dataset.configGroup));
   assert.equal(dailyTabs.indexOf('ad-rewards'), dailyTabs.indexOf('daily-actions') + 1);
   const military = page.locator('#config-group-weekly-activities');
+  const planSummary = page.locator('#config-weekly-summary');
+  assert.match(await planSummary.innerText(), /海兽培养/);
+  assert.match(await planSummary.innerText(), /活动总开关关闭/);
   assert.equal(await military.locator('details, .config-field-section').count(), 0, '每日主题直接平铺');
   assert.equal(await military.locator('.config-disclosure').count(), 6, '每个主题只有一个参数展开入口');
   assert.equal(await military.locator(':scope > .config-branch').evaluateAll(nodes => nodes.length === 6 && nodes.every(node => {
@@ -184,8 +188,41 @@ try {
   await expand(page, ['pet']);
   assert.equal(await field(page, 'petScore').inputValue(), '20000');
   assert.deepEqual(loadAutomationSettings('weekly-a'), beforeCollapse, '收起和展开不改配置或保存版本');
-  assert.match(await page.locator('#config-usage').textContent(), /已配置 6 项全天活动；执行情况见日志/);
+  assert.match(await page.locator('#config-usage').textContent(), /已配置 6 个主题；按各主题停止条件执行/);
   assert.doesNotMatch(await page.locator('#config-usage').textContent(), /当前未开启具体执行项目/);
+  const beforeProgressChecks = loadAutomationSettings('weekly-a');
+  rankMode = 'cityWar'; await refreshRanks.click(); await ranksReady();
+  assert.match(await planSummary.innerText(), /城战杀敌由联盟城战设置控制/);
+  assert.equal(await planSummary.getByRole('button', { name: '查看联盟城战配置', exact: true }).count(), 1);
+  rankMode = 'active';
+  score = 5000; scoreText = '5,000';
+  await refreshRanks.click(); await ranksReady();
+  await planSummary.getByText('按上次积分还差 15,000 分').waitFor();
+  await planSummary.screenshot({ path: path.join(output, 'weekly-plan-progress-desktop.png'), animations: 'disabled' });
+  assert.match(await planSummary.innerText(), /培育消耗海兽物资/);
+  score = 20000; scoreText = '20,000';
+  await refreshRanks.click(); await ranksReady();
+  await planSummary.getByText('上次积分已达目标，活动停止新增消耗').waitFor();
+  score = null; scoreText = null;
+  await refreshRanks.click(); await ranksReady();
+  await planSummary.getByText('本人积分待核对，无法确认停止状态').waitFor();
+  rankMode = 'offline'; await refreshRanks.click(); await ranksReady();
+  assert.match(await planSummary.innerText(), /本期主题或积分尚待实时确认/);
+  rankMode = 'active'; score = '9007199254740993'; scoreText = '9,007,199,254,740,993';
+  await refreshRanks.click(); await ranksReady();
+  assert.match(await planSummary.innerText(), /本人积分待核对，无法确认停止状态/);
+  assert.deepEqual(loadAutomationSettings('weekly-a'), beforeProgressChecks, '查看积分和刷新榜单不修改活动配置');
+  const expiryData = await page.evaluate(() => {
+    const previous = structuredClone(configWeeklyRanking.data);
+    configWeeklyRanking.data.checkedAt = Date.now() / 1000;
+    configWeeklyRanking.data.settleTime = configWeeklyRanking.data.checkedAt + 0.1;
+    configWeeklyRanking.at = Date.now(); configWeeklyRankingRender();
+    return previous;
+  });
+  await ranking.locator('#config-weekly-ranking-status').getByText(/已到结算时间/).waitFor();
+  assert.match(await planSummary.innerText(), /本期主题或积分尚待实时确认/);
+  await page.evaluate(data => { configWeeklyRanking.data = data; configWeeklyRanking.at = Date.now(); configWeeklyRankingRender(); }, expiryData);
+  console.log('通过：服务器主题和积分目标摘要、正常差额、达标、未知积分及结算过期状态明确');
   console.log('通过：军备竞赛页签唯一且合并领奖，广告位于日常行动之后，无时间输入并自动保存积分');
 
   await page.reload(); await open(page);
@@ -250,6 +287,7 @@ try {
   await page.screenshot({ path: path.join(output, 'weekly-activity-desktop.png'), fullPage: true, animations: 'disabled' });
   console.log('通过：总开关暂停与刷新保留参数，基础配置和另一账号不受影响');
 
+  score = 5000; scoreText = '5,000';
   const context = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true });
   const mobile = await context.newPage(); mobile.on('pageerror', error => errors.push(error.message));
   await mobile.route(url => url.pathname === '/api/activity-ranks/view', mockRank);
@@ -258,6 +296,8 @@ try {
   assert.equal(await mobile.locator('#config-group-weekly-activities details').count(), 0);
   assert.equal(await mobile.locator('#config-group-weekly-activities .config-disclosure').count(), 6);
   assert.equal(await field(mobile, 'farmRecruitTimes').isVisible(), false);
+  assert.equal(await field(mobile, 'enabled').evaluate(node => node.getBoundingClientRect().bottom <= innerHeight), true, '手机首屏可访问活动总开关');
+  assert.equal(await mobile.locator('#config-field-schedule-armsRaceRewards').evaluate(node => node.getBoundingClientRect().bottom <= innerHeight), true, '手机首屏可访问自动领奖');
   await expand(mobile);
   assert(await field(mobile, 'farmRecruitTimes').isVisible()); assert(await field(mobile, 'petScore').isVisible());
   for (const width of [320, 360, 390, 768]) {

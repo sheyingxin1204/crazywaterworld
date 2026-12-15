@@ -216,3 +216,7 @@
 @media (max-width:768px) { .history-action { min-height:44px } }
 .history-full { padding:8px 10px; border:1px solid var(--border); border-radius:8px }
 .history-full pre { max-height:36dvh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; margin-top:8px; font-size:12px }
+
+.weekly-resource-note { padding:10px 12px; border-radius:8px; background:var(--warning-muted); color:var(--warning); font-size:13px; line-height:1.6 }
+
+@media(max-width:480px) { #config-weekly-summary .config-feature-grid { grid-template-columns:repeat(2,minmax(0,1fr)) } }
