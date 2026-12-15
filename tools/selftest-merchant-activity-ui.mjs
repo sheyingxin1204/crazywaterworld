@@ -777,6 +777,57 @@ await test('旧目录缺少本期实时确认时展示待同步并禁用单次�
   assert.equal(f.node('activities-list').querySelector('[data-activity-run=edict]').disabled, true);
 });
 
+await test('活动五种状态分别显示，开放中筛选可恢复选择且不写入配置', async () => {
+  const f = fixture(), now = f.activities.serverNow;
+  f.activities.activities.push(
+    { id: 'future-filter', name: '预告活动', kind: 'limited', startTime: now + 30, endTime: now + 60, taskKeys: [] },
+    { id: 'ended-filter', name: '结束活动', kind: 'limited', startTime: now - 60, endTime: now - 30, taskKeys: [] },
+    { id: 'unknown-filter', name: '待确认活动', kind: 'limited', observed: false, taskKeys: [] },
+  );
+  await f.api.refresh();
+  const tabs = f.node('activity-tabs');
+  for (const state of ['upcoming','ended','unknown','settings']) assert(tabs.querySelector('#activity-group-' + state));
+  f.api.select('future-filter');
+  assert.equal(f.node('activity-state').textContent, '即将开放');
+  const before = clone(f.saved.get('merchant-a'));
+  const posts = f.state.calls.filter(call => call.method === 'POST').length;
+  f.node('activities-filter-active').onclick();
+  assert.equal(f.node('activities-filter-active').getAttribute('aria-pressed'), 'true');
+  assert(!tabs.querySelector('[data-activity=future-filter]'));
+  assert(!tabs.querySelector('[data-activity=hero-raid]'));
+  for (const tab of tabs.querySelectorAll('[data-activity]')) {
+    assert.equal(f.api.lifecycle(f.api.rows().find(row => row.id === tab.dataset.activity)), 'active');
+  }
+  f.node('activities-filter-all').onclick();
+  assert.equal(tabs.querySelector('[aria-selected=true]').dataset.activity, 'future-filter');
+  f.api.selectHero();
+  assert.equal(f.node('activity-state').textContent, '仅可配置');
+  f.node('activities-filter-active').onclick();
+  f.api.selectHero();
+  assert.equal(f.node('activities-filter-all').getAttribute('aria-pressed'), 'true', '直接进入配置会恢复全部视图');
+  assert.deepEqual(f.saved.get('merchant-a'), before);
+  assert.equal(f.state.calls.filter(call => call.method === 'POST').length, posts);
+});
+
+await test('活动筛选按账号保存，结束活动退出开放列表且设置不丢失', async () => {
+  const f = fixture();
+  await f.api.refresh();
+  f.node('activities-filter-active').onclick();
+  f.context.current = 'merchant-b'; await f.api.refresh();
+  assert.equal(f.node('activities-filter-all').getAttribute('aria-pressed'), 'true');
+  f.context.current = 'merchant-a'; await f.api.refresh();
+  assert.equal(f.node('activities-filter-active').getAttribute('aria-pressed'), 'true');
+  const original = clone(f.saved.get('merchant-a'));
+  f.activities.activities[0].endTime = f.activities.serverNow + 1;
+  await f.api.refresh();
+  f.state.now += 2000;
+  f.api.render();
+  assert(!f.node('activity-tabs').querySelector('[data-activity="weekly:5:1001:1"]'));
+  f.node('activities-filter-all').onclick();
+  assert(f.node('activity-tabs').querySelector('#activity-group-ended').querySelector('[data-activity="weekly:5:1001:1"]'));
+  assert.deepEqual(f.saved.get('merchant-a'), original);
+});
+
 await test('键盘导航跳过收起条目，账号间独立保存展开状态', async () => {
   const f = fixture(), now = f.activities.serverNow;
   f.activities.activities.push({ id: 'future', name: '未来活动', kind: 'limited', startTime: now + 30, endTime: now + 60, taskKeys: [] });
@@ -851,12 +902,12 @@ await test('未开放配置入口默认收起，展开后可编辑且按账号�
     };
     await f.api.refresh();
     const tabs = f.node('activity-tabs');
-    const group = tabs.querySelector('#activity-group-upcoming');
+    const group = tabs.querySelector('#activity-group-settings');
     assert(group, '未开放配置入口应归入收起的活动分组');
     assert.equal(group.hidden, true);
-    const toggle = tabs.querySelector('[data-activity-group=upcoming]');
+    const toggle = tabs.querySelector('[data-activity-group=settings]');
     assert.equal(toggle.getAttribute('aria-expanded'), 'false');
-    assert.match(toggle.textContent, /未开放活动/);
+    assert.match(toggle.textContent, /仅可配置/);
     for (const id of ['hero-raid', 'rich-merchant']) {
       assert(group.querySelector('[data-activity=' + id + ']'));
       assert(!tabs.querySelector('.activity-current-tabs').querySelector('[data-activity=' + id + ']'));
@@ -868,8 +919,8 @@ await test('未开放配置入口默认收起，展开后可编辑且按账号�
     assert.equal(f.heroControls().length, 6);
     await f.clickHero('enabled');
     assert.equal(f.heroSaved.get('merchant-a').settings.enabled, true);
-    tabs.querySelector('[data-activity-group=upcoming]').onclick();
-    assert.equal(tabs.querySelector('#activity-group-upcoming').hidden, true);
+    tabs.querySelector('[data-activity-group=settings]').onclick();
+    assert.equal(tabs.querySelector('#activity-group-settings').hidden, true);
     assert.notEqual(tabs.querySelector('[aria-selected=true]').dataset.activity, 'hero-raid');
     assert(!f.state.calls.some(call => call.route === '/api/activities/run'));
   }
@@ -880,7 +931,7 @@ await test('超凡英雄读取到开放期次后自动移上，结束后收起�
   f.heroSaved.set('merchant-a', f.heroSettings({ enabled: true, orders: true }));
   await f.api.refresh();
   const tabs = f.node('activity-tabs');
-  assert(tabs.querySelector('#activity-group-upcoming')?.querySelector('[data-activity=hero-raid]'));
+  assert(tabs.querySelector('#activity-group-settings')?.querySelector('[data-activity=hero-raid]'));
   const raid = { id: 'hero-raid:1001', name: '超凡英雄活动', kind: 'weekly', observed: true,
     startTime: now - 100, endTime: now + 100, taskKeys: [] };
   f.activities.activities.push(raid);
@@ -1004,12 +1055,12 @@ await test('海商王未开放默认收起，未连接与暂停仍能编辑已�
       if (request.route === '/api/activities') throw Error('活动读取失败');
     };
     await f.api.refresh();
-    const tabs = f.node('activity-tabs'), group = tabs.querySelector('#activity-group-upcoming');
+    const tabs = f.node('activity-tabs'), group = tabs.querySelector('#activity-group-settings');
     assert.equal(group.hidden, true);
     assert(group.querySelector('[data-activity=merchant]'));
     assert(!tabs.querySelector('.activity-current-tabs').querySelector('[data-activity=merchant]'));
     assert.equal(f.api.rows().find(row => row.id === 'merchant').kind, 'weekly');
-    tabs.querySelector('[data-activity-group=upcoming]').onclick();
+    tabs.querySelector('[data-activity-group=settings]').onclick();
     tabs.querySelector('[data-activity=merchant]').onclick();
     assert.equal(f.node('activity-title').textContent, '海商王');
     assert.equal(f.seaInput('schedule.merchantTrade').getAttribute('aria-checked'), 'false');
@@ -1403,7 +1454,7 @@ await test('联盟商船在活动页独立配置，离线及暂停可编辑且�
     await f.api.refresh(); f.api.selectShip();
     const row = f.api.rows().find(row => row.id === 'guildShip');
     assert.equal(row.kind, 'limited');
-    assert.equal(f.api.lifecycle(row), 'upcoming');
+    assert.equal(f.api.lifecycle(row), 'settings');
     assert.equal(f.node('activity-kind').textContent, '限时');
     assert.doesNotMatch(f.node('activities-list').textContent, /联盟自动化总开关|前往开启联盟自动化/);
     assert.doesNotMatch(f.node('activities-list').textContent, /当前活动暂未接入/);

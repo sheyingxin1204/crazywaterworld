@@ -160,12 +160,12 @@ export function overviewPage() {
 
 export function activitiesPage() {
   return renderToStaticMarkup(<div className="grid gap-3">
-    <div className="activity-toolbar"><Button id="activities-refresh" className="ml-auto" variant="outline" size="sm">刷新活动</Button></div>
+    <div className="activity-toolbar"><div className="activity-filters" role="group" aria-label="筛选活动"><Button id="activities-filter-all" type="button" variant="outline" size="sm" aria-pressed="true">全部活动</Button><Button id="activities-filter-active" type="button" variant="outline" size="sm" aria-pressed="false">开放中</Button></div><Button id="activities-refresh" className="ml-auto" variant="outline" size="sm">刷新活动</Button></div>
     <div id="activities-status" className="dim" role="status" />
     <div className="activity-shell">
       <div id="activity-tabs" className="activity-tabs" role="tablist" aria-label="选择活动" />
       <section id="activity-panel" role="tabpanel" tabIndex={0} hidden>
-        <Card><CardHeader><div className="activity-heading"><CardTitle id="activity-title" /><span id="activity-kind" /></div><p id="activity-end" className="dim" /></CardHeader>
+        <Card><CardHeader><div className="activity-heading"><CardTitle id="activity-title" /><span id="activity-state" className="activity-lifecycle" /><span id="activity-kind" /></div><p id="activity-end" className="dim" /></CardHeader>
           <CardContent className="activity-content">
             <div id="activity-pirates" hidden><div id="pirate-board-view" className="pirate-board" aria-live="polite" /></div>
             <div id="activity-detail"><div id="activities-list" className="activity-body" /><div id="activities-order" /></div>

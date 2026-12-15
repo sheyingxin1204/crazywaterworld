@@ -828,3 +828,8 @@ summary.plan-material-label::after { width:12px; height:12px }
 }
 
 .guild-mutual-gift-summary { padding:10px 12px; border-radius:10px; background:var(--muted); color:var(--foreground); line-height:1.6; overflow-wrap:anywhere }
+
+.activity-filters { display:flex; flex-wrap:wrap; gap:6px }
+.activity-filters button[aria-pressed=true] { background:var(--primary); color:var(--primary-foreground); border-color:var(--primary) }
+.activity-lifecycle { font-size:12px; color:var(--muted-foreground); font-weight:400 }
+.activity-empty { padding:12px; color:var(--muted-foreground) }

@@ -8,6 +8,7 @@ let selectedActivity = null;
 let activityGroupSignature = '';
 let discoveryVersion = 0;
 const activitySelections = new Map();
+const activityFilters = new Map();
 const pendingActivities = new Set();
 const activityTaskEdits = new Map();
 const expandedActivityGroups = new Map();
@@ -72,10 +73,10 @@ const activityKinds = {
   permanent: { tag: '常驻', group: '常驻活动' },
 };
 
-const activityStates = { upcoming: '未开放活动', ended: '已结束', unknown: '时间待确认' };
+const activityStates = { upcoming: '即将开放', ended: '已结束', unknown: '时间待确认', settings: '仅可配置' };
 
 function activityLifecycle(row) {
-  if (row.settingsOnly) return 'upcoming';
+  if (row.settingsOnly) return 'settings';
   if (row.kind === 'permanent') return 'active';
   const now = activityNow();
   if (row.startTime > 0 && row.endTime > 0 && row.endTime <= row.startTime) return 'unknown';
@@ -122,7 +123,7 @@ function activityRows() {
   if (activitiesData?.vipLevel > 0) rows.push({ id: 'vip', name: 'VIP 每日奖励', kind: 'permanent', taskKeys: ['vipDaily'] });
   rows.push({ id: 'pirates', name: '海盗首杀', kind: 'permanent', taskKeys: !activitiesData ? [] : activitiesData.status?.pirates?.rankOpen ? ['campaignReports', 'openRankRewards'] : ['campaignReports'] });
   const order = Object.keys(activityKinds);
-  const states = ['active', 'upcoming', 'ended', 'unknown'];
+  const states = ['active', 'upcoming', 'ended', 'unknown', 'settings'];
   return rows.sort((a, b) => states.indexOf(activityLifecycle(a)) - states.indexOf(activityLifecycle(b))
     || order.indexOf(a.kind) - order.indexOf(b.kind) || (a.group || '').localeCompare(b.group || '')
     || (activityLifecycle(a) === 'ended' ? (b.endTime ?? 0) - (a.endTime ?? 0) : (a.startTime ?? 0) - (b.startTime ?? 0)));
@@ -157,9 +158,30 @@ function editingActivitySettings(section) {
   return section?.dataset.account === current && section.contains(document.activeElement);
 }
 
+function filterActivities(value) {
+  const filter = activityFilters.get(current) || { value: 'all', selections: {} };
+  filter.selections[filter.value] = selectedActivity;
+  filter.value = value;
+  activityFilters.set(current, filter);
+  setConsoleValue('activities', 'selectedActivity', filter.selections[value] || null);
+  ++discoveryVersion;
+  renderActivityTabs();
+  $('activities-filter-' + value).focus();
+}
+
 function renderActivityTabs(provisional = false) {
-  const rows = activityRows(), tabs = clear($('activity-tabs'));
-  activityGroupSignature = rows.map(row => row.id + ':' + activityLifecycle(row)).join('|');
+  const allRows = activityRows(), filter = activityFilters.get(current)?.value || 'all';
+  const openRows = allRows.filter(row => activityLifecycle(row) === 'active');
+  const rows = filter === 'active' ? openRows : allRows;
+  for (const [key, label, count] of [['all', '全部活动', allRows.length], ['active', '开放中', openRows.length]]) {
+    const button = $('activities-filter-' + key);
+    if (button) {
+      button.setAttribute('aria-pressed', String(filter === key));
+      button.textContent = label + ' ' + count; button.disabled = !current;
+    }
+  }
+  const tabs = clear($('activity-tabs'));
+  activityGroupSignature = allRows.map(row => row.id + ':' + activityLifecycle(row)).join('|');
   const visible = rows.filter(row => activityLifecycle(row) === 'active' || activityGroupOpen(activityLifecycle(row)));
   // A live instance can replace the settings-only placeholder while its form is
   // being edited. Keep the same configuration selected across that transition.
@@ -169,9 +191,14 @@ function renderActivityTabs(provisional = false) {
     if (replacement) setConsoleValue('activities', 'selectedActivity', replacement.id);
   }
   if (!visible.some(row => row.id === selectedActivity)) setConsoleValue('activities', 'selectedActivity', visible[0]?.id);
-  if (!provisional) activitySelections.set(current, selectedActivity);
+  if (!provisional) {
+    activitySelections.set(current, selectedActivity);
+    const view = activityFilters.get(current);
+    if (view) view.selections[view.value] = selectedActivity;
+  }
   const active = el('div', 'activity-current-tabs');
   tabs.appendChild(active);
+  if (!rows.length) tabs.append(el('p', 'activity-empty', '当前没有开放中的活动'));
   const containers = new Map([['active', active]]);
   for (const [state, label] of Object.entries(activityStates)) {
     const count = rows.filter(row => activityLifecycle(row) === state).length;
@@ -237,7 +264,7 @@ function renderActivityTabs(provisional = false) {
 }
 
 setInterval(() => {
-  if (!activitiesData) return;
+  if (!activitiesData || document.hidden || $('tab-activities').classList.contains('hidden')) return;
   const signature = activityRows().map(row => row.id + ':' + activityLifecycle(row)).join('|');
   if (signature !== activityGroupSignature) { renderActivityTabs(); return; }
   for (const node of document.querySelectorAll('#activity-tabs [data-end]')) paintActivityTime(node, Number(node.dataset.end));
@@ -246,6 +273,10 @@ setInterval(() => {
 function selectActivity(id, focus = false) {
   const row = activityRows().find(item => item.id === id);
   const state = row && activityLifecycle(row);
+  if (state && state !== 'active' && activityFilters.get(current)?.value === 'active') {
+    const filter = activityFilters.get(current);
+    filter.selections.active = selectedActivity; filter.value = 'all';
+  }
   if (state && state !== 'active') {
     const expanded = expandedActivityGroups.get(current) || new Set();
     expanded.add(state);
@@ -277,10 +308,15 @@ function renderActivityDetail() {
     for (const child of [...box.children]) if (child !== previousSettings) child.remove();
   } else clear(box);
   clear($('activities-order'));
+  $('activity-pirates').hidden = row?.id !== 'pirates';
   if (!row) return;
   panel.setAttribute('aria-labelledby', $('activity-tabs').querySelector('[aria-selected=true]').id);
   $('activity-title').textContent = row.group ? row.group + ' · ' + row.name : row.name;
   clear($('activity-kind')).appendChild(activityBadge(row.kind));
+  const lifecycle = activityLifecycle(row);
+  $('activity-state').textContent = lifecycle === 'active'
+    ? activitiesData?.catalogOnly ? '执行条件待同步' : '开放中'
+    : activityStates[lifecycle];
   $('activity-end').textContent = row.settingsOnly ? (activitiesData && !activitiesData.catalogOnly ? '当前未开放，可预先配置' : '连接后读取活动状态，可预先配置')
     : row.kind === 'permanent' ? '长期开放' : '开始 ' + activityDate(row.startTime) + ' · 结束 ' + activityDate(row.endTime) + '（北京时间）';
   if (row.rewardEndTime > row.endTime && row.endTime > 0) $('activity-end').textContent += ' · 奖励展示截至 ' + activityDate(row.rewardEndTime);
@@ -1040,6 +1076,10 @@ async function refreshActivities() {
     setConsoleValue('activities', 'activitiesData', { ...activitiesData, catalogOnly: true, status: {} });
   }
   if (account) render(true);
+  else for (const [key, label] of [['all', '全部活动'], ['active', '开放中']]) {
+    const button = $('activities-filter-' + key);
+    button.textContent = label; button.disabled = true; button.setAttribute('aria-pressed', String(key === 'all'));
+  }
 
   const refreshSettings = (refresh, matches) => refresh(account).then(() => {
     if (!isCurrent() || $('tab-activities').classList.contains('hidden')) return;
@@ -1116,3 +1156,5 @@ async function refreshActivities() {
   }
 }
 $('activities-refresh').onclick = refreshActivities;
+$('activities-filter-all').onclick = () => filterActivities('all');
+$('activities-filter-active').onclick = () => filterActivities('active');
