@@ -1768,7 +1768,24 @@ function factoryProductionSection(factories, expanded, recipes, accelerators) {
     updateToggleAll();
   };
   updateToggleAll();
-  return buildingSection('工厂', 'world-factory-section', result, toggleAll);
+  const section = buildingSection('工厂', 'world-factory-section', result, toggleAll);
+  const counts = new Map();
+  const now = (Date.now() + orderClockOffset) / 1000;
+  for (const factory of factories) {
+    const states = new Set();
+    if (factory.queueKnown === false || !Array.isArray(factory.jobs)) states.add('未同步');
+    else if (!factory.jobs.length) states.add('队列空闲');
+    else for (const job of factory.jobs) {
+      states.add(job.finishTime > now ? '生产中' : job.finishTime > 0 ? '已到收取时间' : '排队中');
+    }
+    for (const state of states) counts.set(state, (counts.get(state) || 0) + 1);
+  }
+  const summary = el('div', 'factory-status-summary');
+  for (const state of ['已到收取时间', '生产中', '排队中', '队列空闲', '未同步']) {
+    if (counts.has(state)) summary.appendChild(el('span', null, state + ' · ' + counts.get(state) + ' 座'));
+  }
+  if (counts.size) section.querySelector('[data-slot="card-header"]').appendChild(summary);
+  return section;
 }
 
 function buildingSection(title, className, content, button) {

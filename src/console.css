@@ -814,3 +814,5 @@ summary.plan-material-label::after { width:12px; height:12px }
 .wechat-flow { display:grid; gap:12px; min-width:0 }
 
 #home-root .report-detail button { height:auto; min-height:44px; line-height:1.5 }
+.factory-status-summary { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px }
+.factory-status-summary span { padding:4px 10px; border-radius:12px; background:#e3f3ee; color:#164e4b }
