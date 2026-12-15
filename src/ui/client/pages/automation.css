@@ -553,3 +553,33 @@
     flex-wrap: wrap;
   }
 }
+
+.resource-dialog-body > .resource-identity {
+  margin-block: 4px 8px;
+  font-size: 14px;
+}
+.resource-dialog-body > :is(.resource-context, .resource-scope-note) {
+  font-size: 13px;
+  line-height: 1.5;
+  margin-block: 6px;
+}
+.resource-key-limits {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  background: var(--tide);
+  border-radius: 10px;
+}
+.resource-key-limits > :where(div) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 8px;
+}
+.resource-key-limits :where(dt) {
+  font-size: 13px;
+}
+.resource-key-limits :where(dd) {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}

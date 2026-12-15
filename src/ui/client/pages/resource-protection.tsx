@@ -32,15 +32,14 @@ export function ResourceProtection({
   });
   return (
     <>
-      <p className="resource-identity">
-        {identity} · 配置版本 {source.revision}
-      </p>
-      <p className="dim">
+      <p className="resource-identity">{identity}</p>
+      <p className="dim resource-context">
+        版本 {source.revision} ·{" "}
         {Object.entries(choices).some(
           ([key, value]) => value !== field(source.settings, key),
         )
-          ? "包含尚未保存的草稿选择"
-          : "按已保存配置展示"}
+          ? "含未保存草稿"
+          : "已保存配置"}
         {source.readAt && (
           <> · 读取于 {formatGameTime(source.readAt)}（北京时间）</>
         )}
@@ -50,8 +49,8 @@ export function ResourceProtection({
           配置版本或保存状态已变化，以下为草稿基准的参考。请先核对并重新读取。
         </p>
       )}
-      <p>
-        这里只梳理当前自动化配置；已选入口仍需满足分项、目标和游戏条件。查看与定位都不会执行任务。
+      <p className="resource-scope-note">
+        查看与定位不会执行任务；具体消耗以原任务条件和游戏回读为准。
       </p>
       <label className="resource-filter">
         <input
@@ -76,6 +75,23 @@ export function ResourceProtection({
               </span>
             </summary>
             <p className="resource-policy">{group.status}</p>
+            {group.id === "diamonds" && (
+              <dl className="resource-key-limits">
+                {group.parameters
+                  .filter((parameter) =>
+                    [
+                      "resources.diamondDailyLimit",
+                      "resources.diamondThreshold",
+                    ].includes(parameter.key),
+                  )
+                  .map((parameter) => (
+                    <div key={parameter.key}>
+                      <dt>{parameter.label}</dt>
+                      <dd>{parameter.value}</dd>
+                    </div>
+                  ))}
+              </dl>
+            )}
             <p>{group.note}</p>
             <p className="resource-usage">{group.usage}</p>
             {group.parameters.length > 0 && (
