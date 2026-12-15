@@ -1174,6 +1174,11 @@ function paintManualPirateButtons() {
     lineup.options[0].textContent='使用舰队当前阵容';
   }
   const preset=lineup.lineups?.presets?.find(p=>p.id===lineup.value);
+  const hint=$('pirate-selection-hint');
+  if (hint && ready) hint.textContent = status?.running ? '手动挑战进行中' : !target ? '请选择海盗目标' :
+    !fleet ? '请选择出征舰队' : lineup.value && !preset ? '已选阵容不可用，请重新选择' :
+    fleet.needsPreset && !preset ? '该舰队尚未编队，请选择已保存的阵容' :
+    target.name + ' · ' + fleet.name + ' · ' + (preset?.name || '舰队当前阵容');
   lineup.disabled=locked;
   $('pirate-manual-lineup-view').disabled=!ready || !(lineup.value?preset:fleet);
   $('pirate-manual-once').disabled=$('pirate-advance-start').disabled=locked || !status || !!data.reason || !target || !fleet || ((lineup.value || fleet.needsPreset) && !preset);

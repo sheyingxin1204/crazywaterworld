@@ -206,6 +206,21 @@ function renderManualPirateChoices(box, data) {
   setManualPirateChoices(data);
   box.textContent=data.reason || (!data.targets.some(t=>!t.reason) && (data.targets[0]?.reason || '暂无可挑战的海盗')) ||
     (!data.fleets.some(f=>!f.reason) && '暂无可出征的舰队') || '';
+  const unavailable = data.fleets.filter(fleet => fleet.reason);
+  if (unavailable.length) {
+    const details = el('details', 'pirate-fleet-reasons');
+    details.open = unavailable.length === data.fleets.length;
+    details.append(el('summary', '', '不可出征的舰队 · ' + unavailable.length));
+    const list = el('ul');
+    for (const fleet of unavailable) list.append(el('li', '', fleet.name + ' · ' + fleet.reason));
+    details.append(list);
+    box.append(details);
+  }
+  if (!data.reason && data.fleets.some(fleet => !fleet.reason) && data.targets.some(target => !target.reason)) {
+    const hint = el('p', 'pirate-selection-hint');
+    hint.id = 'pirate-selection-hint';
+    box.append(hint);
+  }
 }
 
 function renderTrialProgress(box, rows, account) {

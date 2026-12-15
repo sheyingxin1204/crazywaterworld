@@ -98,6 +98,11 @@ try {
         raidId: raid.raidId, name: raid.title, next: { id: raid.raidId * 1000 + 1, level: 1, power: 1000 }, task: { running: false },
       })));
       if (url.pathname === '/api/trials/tasks') return respond({});
+      if (url.pathname === '/api/pirates/hunt') return respond({
+        targets: [{ name: '近海海盗', level: 1, location: '近海', targetKey: 'qa-target' }],
+        fleets: [{ key: 'qa-ready', name: '第一舰队', durability: 90, needsPreset: true },
+          { key: 'qa-busy', name: '第二舰队', reason: '舰队正在维修', durability: 0 }],
+      });
       if (['/api/trials/challenge', '/api/trials/start', '/api/stages/start'].includes(url.pathname)) {
         challengePayloads.push({ path: url.pathname, ...route.request().postDataJSON() });
         return respond({ running: false, reason: '受控挑战入口验收', wins: 0, failures: 0 });
@@ -442,6 +447,14 @@ try {
   await page.locator('#stage-start').click();
   await stageStart;
   const trialRow = page.locator('[data-trial-task="1"]').locator('xpath=ancestor::*[contains(@class,"progression-row")]');
+  await page.locator('.pirate-fleet-reasons summary').click();
+  await page.getByText('第二舰队 · 舰队正在维修', { exact: true }).waitFor();
+  await page.locator('#pirate-manual-target').selectOption('qa-target');
+  await page.locator('#pirate-manual-fleet').selectOption('qa-ready');
+  await page.locator('#pirate-selection-hint').getByText('该舰队尚未编队，请选择已保存的阵容').waitFor();
+  await page.locator('#pirate-manual-lineup').selectOption('qa-lineup');
+  const selectedPiratePreset = await page.locator('#pirate-manual-lineup option:checked').innerText();
+  assert.equal(await page.locator('#pirate-selection-hint').innerText(), '近海海盗 · 第一舰队 · ' + selectedPiratePreset);
   const buttonStates = await page.evaluate(() => {
     const box = document.createElement('div');
     renderTrialProgress(box, [{ raidId: 99, name: '状态验收', next: { id: 1, level: 1, power: 1 },
