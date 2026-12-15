@@ -102,8 +102,10 @@ await test('运行轮询显示配置恢复或不可用提示，并触发配置�
 });
 
 await test('页头间隔输入与挂机、托管两个独立按钮依次排列', () => {
-  const header = PAGE.match(/<header>[\s\S]*?<\/header>/)?.[0];
+  const header = PAGE.match(/<header\b[^>]*>[\s\S]*?<\/header>/)?.[0];
   assert.ok(header);
+  assert.ok(header.includes('id="console-role-slot"'));
+  assert.equal((PAGE.match(/id="home-role-slot"/g)||[]).length,1);
   for (const id of ['loop-every', 'loop-toggle', 'account-pause', 'loop-hint', 'loop-interval-status']) {
     assert.equal([...PAGE.matchAll(new RegExp('id="' + id + '"', 'g'))].length, 1, id);
     assert.ok(header.includes('id="' + id + '"'), id);

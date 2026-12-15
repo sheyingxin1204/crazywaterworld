@@ -858,3 +858,127 @@ body:has(#console-offline:not([hidden])) #console-offline {
   z-index: 80;
   box-shadow: var(--coast-shadow);
 }
+
+/* Keep one set of account controls while the home harbor scrolls separately. */
+.header-native-slot,
+.console-role-slot {
+  display: contents;
+}
+#home-role-slot:empty {
+  display: none;
+}
+body[data-island] #home-role-slot {
+  color: var(--ink);
+  font: 600 clamp(16px, 1.4vw, 25px) / 1.45 var(--serif);
+}
+body[data-island] #console-header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  box-shadow: 0 1px 0 var(--rule);
+  --nav-tools-right: max(8px, 1.6vw);
+}
+body[data-island] #console-header #tabs {
+  padding-inline-end: calc(var(--nav-tools-right) + 192px);
+}
+body[data-island] #console-header :is(#console-quick-open, #logs-open) {
+  width: 44px;
+  height: 44px;
+}
+body[data-island] #console-header #logs-open {
+  right: calc(var(--nav-tools-right) + 132px);
+}
+body[data-island] #console-header #console-quick-open {
+  right: calc(var(--nav-tools-right) + 88px);
+}
+body[data-island] #console-header #tabs [data-tab="account"] {
+  right: calc(var(--nav-tools-right) + 44px);
+  width: 44px;
+  justify-content: center;
+}
+body[data-island] #console-header #tabs [data-tab="account"]::before {
+  width: clamp(32px, 3vw, 44px);
+}
+body[data-island] #console-header #tabs .profile-menu-trigger {
+  right: var(--nav-tools-right);
+  width: 44px;
+  min-width: 44px;
+}
+.profile-current {
+  max-width: min(260px, 80vw);
+  margin: 0 0 6px;
+  padding: 8px 12px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ocean);
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--rule);
+}
+.profile-stop-actions {
+  border-top: 1px solid var(--rule);
+  margin-top: 6px;
+  padding-top: 6px;
+}
+.profile-stop-actions button:disabled {
+  opacity: 0.5;
+}
+@media (max-width: 940px) {
+  body[data-island] #console-header #tabs {
+    padding-inline: 2vw;
+  }
+}
+
+body[data-island]
+  #console-header
+  #tabs
+  :is(
+    .nav-tab:not([data-tab="account"]),
+    .harbor-daily,
+    .harbor-heroes,
+    .harbor-map,
+    .harbor-more
+  ) {
+  min-width: 44px;
+  min-height: 44px;
+}
+@media (max-width: 940px) {
+  body[data-island]
+    #console-header
+    #tabs
+    :is(
+      .nav-tab:not([data-tab="account"]),
+      .harbor-daily,
+      .harbor-heroes,
+      .harbor-map,
+      .harbor-more
+    ) {
+    height: 44px;
+  }
+  body[data-island]
+    #console-header
+    #tabs
+    :is(
+      .nav-tab:not([data-tab="account"])[aria-current="page"],
+      .harbor-daily[aria-current="page"],
+      .harbor-heroes[aria-current="page"],
+      .harbor-map[aria-current="page"],
+      .harbor-more[data-selected]
+    ) {
+    box-shadow: inset 0 -3px #16b3a9;
+  }
+}
+
+body[data-island] #console-header .home-choice {
+  min-height: 44px;
+}
+body[data-island] #console-header #console-version-open {
+  min-height: 44px;
+}
+body[data-home] #console-header:has(#console-version-open:not([hidden])) {
+  padding-bottom: 60px;
+}
+body[data-island]
+  #console-header:has(#console-version-open:not([hidden]))
+  .connection {
+  padding-top: 62px;
+}

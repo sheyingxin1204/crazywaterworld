@@ -528,3 +528,57 @@ body[data-home="empty"] #tab-overview > .grid {
     gap: 6px;
   }
 }
+
+@media (min-width: 769px) {
+  body[data-home]:has(#home-role-slot) .connection {
+    min-height: 210px;
+    padding: 18px 0 18px 4.86vw;
+  }
+  body[data-home]:has(#home-role-slot) #account-picker-trigger {
+    font-size: clamp(34px, 2.8vw, 46px);
+  }
+  body[data-home]:has(#home-role-slot) #home-profile {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    margin-top: 6px;
+  }
+  body[data-home]:has(#home-role-slot) .role-meta {
+    margin: 0;
+    font-size: 14px;
+  }
+  body[data-home]:has(#home-role-slot) .role-tags {
+    margin: 0;
+    gap: 8px;
+  }
+  body[data-home]:has(#home-role-slot) .harbor-chip {
+    font-size: 13px;
+    padding: 0.2em 0.65em;
+  }
+  body[data-home]:has(#home-role-slot) .hosting-controls {
+    margin-top: 12px;
+    max-width: 54vw;
+    gap: 12px;
+    row-gap: 8px;
+  }
+  body[data-home]:has(#home-role-slot)
+    :is(#loop-toggle, #account-pause, #connect) {
+    min-height: 44px;
+    font-size: 18px;
+  }
+  body[data-home]:has(#home-role-slot) .hosting-interval {
+    flex-basis: auto;
+    font-size: 14px;
+    gap: 5px;
+  }
+  body[data-home]:has(#home-role-slot) #loop-every {
+    min-height: 36px;
+  }
+  body[data-home="offline"]:has(#home-role-slot) .connection {
+    display: flex;
+  }
+  body[data-home="offline"]:has(#home-role-slot) .loop-action {
+    margin-block: 0;
+  }
+}

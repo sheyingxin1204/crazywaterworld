@@ -19,7 +19,7 @@ import {
   Swords,
   UsersRound,
 } from "lucide-react";
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { useStore } from "zustand";
@@ -121,13 +121,129 @@ function MenuLink({ id, current }: { id: Page; current?: Page }) {
     </button>
   );
 }
+// 菜单读取原按钮的动作和禁用状态，迟到点击也不能把停止变成启动。
+function AccountStopShortcuts({ account }: { account: string }) {
+  const [commands, setCommands] = useState({
+    supported: false,
+    loop: false,
+    disconnect: false,
+  });
+  useLayoutEffect(() => {
+    const loop = byId("loop-toggle"),
+      disconnect = byId("account-pause");
+    if (
+      !(loop instanceof HTMLButtonElement) ||
+      !(disconnect instanceof HTMLButtonElement)
+    )
+      return;
+    const update = () => {
+      const next = {
+        supported:
+          loop.dataset.controlAction !== undefined &&
+          disconnect.dataset.controlAction !== undefined,
+        loop:
+          loop.dataset.controlOwner === account &&
+          loop.dataset.controlAction === "stop" &&
+          !loop.disabled,
+        disconnect:
+          disconnect.dataset.controlOwner === account &&
+          disconnect.dataset.controlAction === "disconnect" &&
+          !disconnect.disabled,
+      };
+      setCommands((previous) =>
+        previous.supported === next.supported &&
+        previous.loop === next.loop &&
+        previous.disconnect === next.disconnect
+          ? previous
+          : next,
+      );
+    };
+    const observer = new MutationObserver(update);
+    for (const button of [loop, disconnect])
+      observer.observe(button, {
+        attributes: true,
+        attributeFilter: [
+          "disabled",
+          "data-control-owner",
+          "data-control-action",
+        ],
+      });
+    update();
+    return () => observer.disconnect();
+  }, [account]);
+  const run = (id: string, action: "stop" | "disconnect") => {
+    const button = byId(id);
+    if (
+      getConsoleStore().getState().currentAccountId !== account ||
+      !(button instanceof HTMLButtonElement) ||
+      button.disabled ||
+      button.dataset.controlOwner !== account ||
+      button.dataset.controlAction !== action
+    )
+      return;
+    byId("profile-menu")?.hidePopover();
+    if (action === "disconnect" && window.cwConsoleVersion?.isStale()) {
+      byId("console-version-open")?.click();
+      const actions = byId("console-version-account");
+      if (actions instanceof HTMLDetailsElement) actions.open = true;
+      byId("console-version-disconnect")?.click();
+    } else button.click();
+  };
+  if (!commands.supported) return null;
+  return (
+    <div className="profile-stop-actions">
+      <button
+        id="profile-pause-loop"
+        type="button"
+        className="home-choice"
+        disabled={!commands.loop}
+        onClick={() => run("loop-toggle", "stop")}
+      >
+        暂停挂机（保持连接）
+      </button>
+      <button
+        id="profile-disconnect"
+        type="button"
+        className="home-choice"
+        disabled={!commands.disconnect}
+        onClick={() => run("account-pause", "disconnect")}
+      >
+        停止并断开当前账号
+      </button>
+    </div>
+  );
+}
 function HarborLinks({
   current,
   account,
+  identity,
 }: {
   current?: Page;
   account: string;
+  identity: string;
 }) {
+  useLayoutEffect(() => {
+    // 原生按钮继续使用原监听器，只调整到与导航文字一致的位置。
+    const moved: { node: HTMLElement; parent: Node; next: ChildNode | null }[] =
+      [];
+    for (const [slotId, selector] of [
+      ["nav-manual-slot", '#tabs [data-tab="manual"]'],
+      ["nav-utility-slot", "#logs-open"],
+      ["nav-utility-slot", "#console-quick-open"],
+      ["nav-account-slot", '#tabs [data-tab="account"]'],
+    ]) {
+      const slot = byId(slotId),
+        node = document.querySelector<HTMLElement>(selector);
+      if (slot && node?.parentNode) {
+        moved.push({ node, parent: node.parentNode, next: node.nextSibling });
+        slot.appendChild(node);
+      }
+    }
+    return () => {
+      for (const { node, parent, next } of moved.reverse())
+        parent.insertBefore(node, next?.parentNode === parent ? next : null);
+    };
+  }, []);
   const inWorld = current && world.includes(current);
   const inHeroes = current === "heroes" || current === "lineups";
   const inMore =
@@ -147,6 +263,7 @@ function HarborLinks({
       >
         日常任务
       </button>
+      <span id="nav-manual-slot" className="header-native-slot" />
       <button
         type="button"
         className="harbor-heroes"
@@ -180,6 +297,8 @@ function HarborLinks({
           <MenuLink key={id} id={id} current={current} />
         ))}
       </div>
+      <span id="nav-utility-slot" className="header-native-slot" />
+      <span id="nav-account-slot" className="header-native-slot" />
       <button
         type="button"
         className="profile-menu-trigger"
@@ -189,6 +308,7 @@ function HarborLinks({
         <ChevronDown aria-hidden="true" />
       </button>
       <div id="profile-menu" popover="auto">
+        {account && <p className="profile-current">{identity}</p>}
         <button
           type="button"
           className="home-choice"
@@ -225,6 +345,7 @@ function HarborLinks({
             登录设置
           </button>
         )}
+        {account && <AccountStopShortcuts account={account} />}
       </div>
     </>
   );
@@ -476,6 +597,10 @@ function Shell() {
           : "offline";
   useLayoutEffect(() => {
     document.body.dataset.island = mode;
+    const connection = byId("console-connection"),
+      target = byId(current ? "console-role-slot" : "home-role-slot");
+    if (connection && target && connection.parentElement !== target)
+      target.appendChild(connection);
     if (!current) document.body.dataset.home = mode;
     else delete document.body.dataset.home;
     return () => {
@@ -487,7 +612,11 @@ function Shell() {
   return (
     <>
       {createPortal(
-        <HarborLinks current={current} account={account} />,
+        <HarborLinks
+          current={current}
+          account={account}
+          identity={`${player?.label || role?.nickname || player?.title || "当前角色"} · ${role?.worldName || player?.loginWorldName || "区服待同步"}`}
+        />,
         linksSlot,
       )}
       {createPortal(

@@ -21,13 +21,25 @@ const tabs = [
 
 
 export function chrome() {
-  return renderToStaticMarkup(<header>
+  return renderToStaticMarkup(<><header id="console-header">
     <div className="headline">
       <div className="mast">
         <span className="mast-icon"><Ship aria-hidden="true" /></span><Sailboat className="home-only" aria-hidden="true" /><h1>疯狂水世界</h1><span className="brand-label">航行控制台</span>
-        <Button id="console-version-open" type="button" variant="outline" size="sm" hidden aria-haspopup="dialog" aria-controls="console-version-warning"><RefreshCw aria-hidden="true" />页面已过期</Button>
       </div>
-      <div className="connection">
+
+    </div>
+    <nav id="tabs" aria-label="功能导航">{tabs.map(([key, title, short, Icon]) =>
+      <button type="button" key={key} className="nav-tab" data-tab={key} aria-label={title} aria-current={key === "overview" ? "page" : undefined}>
+        <Icon aria-hidden="true" /><span className="nav-full">{title}</span><span className="nav-short" aria-hidden="true">{short}</span>
+        {key === "overview" && <span className="home-only">首页</span>}
+        {key === "manual" && <span className="home-only">基地</span>}
+        {key === "account" && <ChevronDown className="home-only" aria-hidden="true" />}
+      </button>
+    )}<div id="home-links" className="home-only" /></nav>
+    <Button id="logs-open" size="sm" variant="outline" aria-haspopup="dialog" aria-controls="journal-dialog"><ScrollText aria-hidden="true" />日志 <span id="log-top-count">0</span></Button>
+    <Button id="console-quick-open" type="button" size="icon-sm" variant="outline" className="pointer-coarse:size-10" aria-label="站内搜索" title="站内搜索（Ctrl / ⌘ + K）" aria-keyshortcuts="Control+k Meta+k" aria-haspopup="dialog" aria-controls="console-quick-dialog"><Search aria-hidden="true" /></Button>
+    <Button id="console-version-open" type="button" variant="outline" size="sm" hidden aria-haspopup="dialog" aria-controls="console-version-warning"><RefreshCw aria-hidden="true" />页面已过期</Button>
+      <div id="console-role-slot" className="console-role-slot"><div id="console-connection" className="connection">
         <span id="busy" className="sr-only" role="status" aria-live="polite" aria-atomic="true">未连接</span>
         <label className="account-label" htmlFor="account-picker-trigger">当前账号</label>
         <div id="account-picker" className="account-picker">
@@ -46,25 +58,14 @@ export function chrome() {
           <label className="hosting-interval" htmlFor="loop-every"><span className="hosting-interval-label">间隔</span><Input id="loop-every" className="h-8 w-20" type="number" min="1" max="86400" step="1" required defaultValue="60" disabled aria-label="挂机间隔（秒）" aria-describedby="loop-interval-status" title="挂机间隔（秒），按账号自动保存，下一轮使用新间隔" /><span>秒</span></label>
           <span className="loop-action"><Play className="home-only" aria-hidden="true" /><Pause className="home-only" aria-hidden="true" /><Button id="loop-toggle" size="sm" variant="outline" disabled title="按已保存的任务持续挂机，直到手动暂停">开始挂机</Button></span>
           <Button id="account-pause" size="sm" variant="outline" disabled title="按已保存的任务开始持续托管">开始托管</Button>
-          <Button id="logs-open" size="sm" variant="outline" aria-haspopup="dialog" aria-controls="journal-dialog"><ScrollText aria-hidden="true" />日志 <span id="log-top-count">0</span></Button>
           <span id="loop-interval-status" className="sr-only" role="status" />
           <span id="loop-hint" className="sr-only" role="status" />
         </div>
         <span id="hint" className="warn" />
         <span id="home-error" className="home-only" role="alert" />
-        <Button id="console-quick-open" type="button" size="icon-sm" variant="outline" className="pointer-coarse:size-10" aria-label="站内搜索" title="站内搜索（Ctrl / ⌘ + K）" aria-keyshortcuts="Control+k Meta+k" aria-haspopup="dialog" aria-controls="console-quick-dialog"><Search aria-hidden="true" /></Button>
-      </div>
-    </div>
-    <nav id="tabs" aria-label="功能导航">{tabs.map(([key, title, short, Icon]) =>
-      <button type="button" key={key} className="nav-tab" data-tab={key} aria-label={title} aria-current={key === "overview" ? "page" : undefined}>
-        <Icon aria-hidden="true" /><span className="nav-full">{title}</span><span className="nav-short" aria-hidden="true">{short}</span>
-        {key === "overview" && <span className="home-only">首页</span>}
-        {key === "manual" && <span className="home-only">基地</span>}
-        {key === "account" && <ChevronDown className="home-only" aria-hidden="true" />}
-      </button>
-    )}<div id="home-links" className="home-only" /></nav>
+      </div></div>
     <div id="page-progress" aria-hidden="true" />
-  </header>)
+  </header><div id="home-role-slot" /></>)
 }
 
 export function journal() {

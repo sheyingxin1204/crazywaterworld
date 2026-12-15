@@ -153,7 +153,8 @@ function chooseQuickEntry(index) {
     const location = target.closest('.config-row') || (target.matches(':disabled') ? target.parentElement : target);
     const destination = location.getClientRects().length ? location : document.querySelector('main > section:not(.hidden)');
     if (!destination) return;
-    const header = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-h')) || 0;
+    const headerNode=document.querySelector('header');
+    const header=headerNode&&getComputedStyle(headerNode).position==='sticky'?headerNode.getBoundingClientRect().height:0;
     const toolbar = destination.closest('#config-form') && document.querySelector('.config-toolbar');
     const offset = header + (toolbar && getComputedStyle(toolbar).position === 'sticky' ? toolbar.offsetHeight : 0);
     window.scrollTo({ top: window.scrollY + destination.getBoundingClientRect().top - offset - 16,

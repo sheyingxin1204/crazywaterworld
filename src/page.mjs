@@ -811,8 +811,10 @@ function renderHostingControl() {
   const pending = !current || hostingActions.has(current);
   $('loop-toggle').disabled = pending || !!snapshot.paused || !!snapshot.loopStopping || (!running && loopAccount !== current);
   $('loop-toggle').textContent = snapshot.loopStopping ? '暂停中…' : running ? '暂停挂机' : '开始挂机';
+  $('loop-toggle').dataset.controlOwner=current||'';$('loop-toggle').dataset.controlAction=running?'stop':'start';
   $('loop-toggle').title = snapshot.paused ? '请先恢复托管' : running ? '停止自动循环，保留游戏连接和手动操作' : '按已保存的任务持续挂机，直到手动暂停';
   $('account-pause').disabled = pending || ((resume || !hosting) && (!!snapshot.loopStopping || loopAccount !== current));
+  $('account-pause').dataset.controlOwner=current||'';$('account-pause').dataset.controlAction=hosting&&!resume?'disconnect':resume?'resume':'start';
   const switchRole = snapshot.paused && accounts.find(account => account.id === current)?.hasSiblingRoles;
   $('account-pause').textContent = switchRole ? '切换并托管' : resume ? '恢复托管' : hosting ? '暂停托管' : '开始托管';
   if (hosting && !resume) {
@@ -2714,7 +2716,7 @@ for(const link of document.querySelectorAll('a[href^="#config-group-"]'))link.on
 document.querySelectorAll('[data-resource-tab]').forEach(button => { button.onclick = () => activateConsolePage(document.querySelector('#tabs [data-tab="resources"]'), button.dataset.resourceTab); });
 ${consoleQuickScript}
 
-// 配置页工具栏吸在页头下方；页头高度随触屏尺寸和提示文字变化，手机上页头不吸顶。
+// 配置工具栏与定位复用公共页头的实际高度；首页海报位于固定导航之外。
 new ResizeObserver(() => {
   const header = document.querySelector('header');
   document.documentElement.style.setProperty('--header-h', (getComputedStyle(header).position === 'sticky' ? header.offsetHeight : 0) + 'px');
