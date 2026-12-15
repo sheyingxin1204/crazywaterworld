@@ -99,7 +99,9 @@ export function giftCodesPage() {
 export function overviewPage() {
   return renderToStaticMarkup(<div className="grid gap-3">
     <Panel title="运行概览" help="按功能分别查看当前进度与当前条件。这里只读展示；开关与参数在对应挂机配置中设置。">
-      <div className="bar overview-task-filter"><Input id="overview-task-search" type="search" aria-label="查找运行状态" placeholder="功能名称或状态" /><label htmlFor="overview-task-filter">显示</label><select id="overview-task-filter" defaultValue="enabled"><option value="enabled">已开启</option><option value="issues">异常 / 受总控限制</option><option value="all">全部项目</option></select></div>
+      <p id="overview-task-context" className="dim">等待读取当前角色</p>
+      <div className="bar overview-task-filter"><Input id="overview-task-search" type="search" aria-label="查找运行状态" placeholder="功能名称、旧名或状态" /><label htmlFor="overview-task-filter">显示</label><select id="overview-task-filter" defaultValue="enabled"><option value="enabled">已选动作与异常</option><option value="issues">只看受限 / 需核对</option><option value="all">含未开启</option></select><Button id="overview-task-clear" variant="outline" hidden>清空筛选</Button><Button id="overview-task-refresh" variant="outline">重新读取</Button></div>
+      <div className="bar overview-group-tools"><Button id="overview-task-expand" size="sm" variant="outline">展开全部</Button><Button id="overview-task-collapse" size="sm" variant="outline">收起全部</Button><small className="dim">这里只读展示，查看设置和日志不会触发任务。</small></div>
       <p id="overview-task-summary" className="dim" role="status">等待读取运行状态</p>
       <div id="overview-task-groups" />
     </Panel>

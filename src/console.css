@@ -955,3 +955,48 @@ summary.plan-material-label::after { width:12px; height:12px }
 }
 
 @media(max-width:420px) { .inventory-detail-facts { grid-template-columns:minmax(0,1fr) } }
+/* 完整运行概览：与当前计划共用动作口径，总控单列说明。 */
+#overview-task-context { line-height:1.65; overflow-wrap:anywhere; }
+.overview-group-tools { gap:8px; }
+.overview-gates { padding:12px 16px; background:var(--tide, var(--muted)); }
+.overview-gates > p { margin:0 0 10px; }
+.overview-gate { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; padding:8px 0; }
+.overview-gate > strong { flex:1 1 180px; }
+.overview-gate button, .overview-row-actions button, .overview-group-tools button, .overview-gate-actions button, .overview-empty button { min-height:44px; min-width:44px; }
+.overview-blocked { color:var(--ocean, var(--foreground)); }
+.overview-gate-actions { display:flex; flex-wrap:wrap; gap:8px; padding:12px 16px; }
+.overview-task-name, .overview-task-condition, .overview-task-progress { display:grid; gap:6px; }
+.overview-task-name > small { display:block; }
+.overview-row-actions { display:grid; gap:8px; }
+.overview-status-table th:nth-child(1) { width:20%; }
+.overview-status-table th:nth-child(2) { width:9%; }
+.overview-status-table th:nth-child(3) { width:28%; }
+.overview-status-table th:nth-child(4) { width:29%; }
+.overview-status-table th:last-child { width:14%; }
+.overview-progress-full > summary { min-height:44px; display:list-item; cursor:pointer; line-height:1.7; }
+.overview-progress-full > p { margin-top:8px; white-space:pre-wrap; }
+.overview-task-group > p { margin:12px 16px; }
+.overview-empty { padding:16px; }
+@media (max-width:768px) {
+ .overview-task-filter input { flex-basis:100%; max-width:none; }
+ .overview-task-filter select { flex:1 1 170px; min-height:44px; }
+ .overview-task-filter button { min-height:44px; }
+ .overview-status-table .overview-row-actions { grid-template-columns:repeat(2,minmax(0,1fr)); }
+ .overview-progress-full:not([open]) > summary { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+ .overview-progress-full[open] > summary { white-space:normal; }
+ .overview-status-table td > div { min-width:0; max-width:100%; }
+ .overview-gate > strong { flex-basis:100%; }
+ .overview-gate > button { margin-left:auto; }
+}
+@media (max-width:768px) {
+ .overview-status-table td:last-child { display:block; }
+ .overview-status-table td:last-child::before { display:none; }
+ .overview-status-table .overview-row-actions { width:100%; justify-self:stretch; }
+}
+.overview-task-filter :is(input, select, button) { min-height:44px; }
+.overview-task-group { scroll-margin-top:calc(var(--header-h, 120px) + 12px); }
+@media (max-width:768px) {
+ .overview-gate { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 8px; }
+ .overview-gate > strong, .overview-gate > span { grid-column:1; }
+ .overview-gate > button { grid-column:2; grid-row:1 / span 2; }
+}

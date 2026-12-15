@@ -70,6 +70,7 @@ function fixture() {
     const call = (route, options) => env.call(current, route, options);
     const reportError = error => env.errors.push(error);
     const renderAutomationOverview = data => { overviewLoopOwner = current; overviewLoopData = data; };
+    const overviewReadFailed = () => {};
     const renderPirateAdvance = () => {}, filterIdleControls = () => {}, clear = () => {};
     const configIntervalSaved = () => {};
     const configSyncRecovery = data => env.recoveryChecks.push(data.settingsRecovery);

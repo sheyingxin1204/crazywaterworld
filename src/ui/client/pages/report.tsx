@@ -20,6 +20,7 @@ interface ReportView {
   key: string;
   expanded: boolean;
   scroll: number;
+  restoreFocus: boolean;
 }
 const reportViews = new Map<string, ReportView>();
 function taskArt(key: string) {
@@ -73,7 +74,7 @@ export function Report({
             root.current?.querySelector<HTMLButtonElement>(
               '.report-filters [aria-pressed="true"]',
             );
-          button?.focus({ preventScroll: true });
+          if (saved.restoreFocus) button?.focus({ preventScroll: true });
         })
       : undefined;
     const unsubscribe = getConsoleStore().subscribe((state, previous) => {
@@ -85,7 +86,11 @@ export function Report({
           state.view.page !== "overview" ||
           state.view.area)
       )
-        reportViews.set(account, { ...view.current, scroll: window.scrollY });
+        reportViews.set(account, {
+          ...view.current,
+          scroll: window.scrollY,
+          restoreFocus: !!root.current?.contains(document.activeElement),
+        });
     });
     return () => {
       media.removeEventListener("change", changed);
