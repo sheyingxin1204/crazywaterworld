@@ -4871,10 +4871,11 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     const at = rewardClock(client);
     const cached = treasureRewards.get(client);
     if (cached?.day === beijingDay(at) && at >= cached.at && at - cached.at < 60000) return;
-    const level = loadConfigSafe()?.tables?.ModuleOpenCfg?.data?.find(row => row.moduleId === '世界宝藏')?.playerLevel;
-    if (!Number.isSafeInteger(level) || !(session.player.level >= level)) return;
-    treasureRewards.set(client, { at, day: beijingDay(at), text: '今日奖励未同步' });
     try {
+      // 资源尚未就绪时，后台奖励查询也应保持未同步，不能中断控制台轮询。
+      const level = loadConfigSafe()?.tables?.ModuleOpenCfg?.data?.find(row => row.moduleId === '世界宝藏')?.playerLevel;
+      if (!Number.isSafeInteger(level) || !(session.player.level >= level)) return;
+      treasureRewards.set(client, { at, day: beijingDay(at), text: '今日奖励未同步' });
       await readJob(session, async () => {
         if (session.client !== client || !client.connected) return;
         const stats = await client.request('TreasureLootStatsRequest', {}, 'TreasureLootStatsResponse', 8000);

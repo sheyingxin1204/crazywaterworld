@@ -5,7 +5,7 @@ import { extractTables } from './config.mjs';
 import { validateGameplayConfig } from './config-contracts.mjs';
 import { decodeUuid } from '../tools/sync-art.mjs';
 import { activeResources, resourceDirectory, resourceUpdatePolicy, selectResourceTarget, RESOURCE_SERVER,
-  readResourceCheck, writeResourceCheck, resourceReadiness } from './resource-store.mjs';
+  readResourceCheck, writeResourceCheck, resourceReadiness, validScenarioIds } from './resource-store.mjs';
 import { compareResourceVersions, resolveResourceVersion } from './resource-version.mjs';
 
 const digest = data => createHash('sha256').update(data).digest('hex');
@@ -32,8 +32,7 @@ function validateConfig(tables) {
     if (!rows(tables, key).length) throw new Error('远程配置缺少 ' + key);
   }
   const scenarios = rows(tables, 'WorldScenarioCfg').map(row => row.id);
-  if (scenarios.length > 16 || new Set(scenarios).size !== scenarios.length
-    || scenarios.some(id => !Number.isSafeInteger(id) || id < 1 || id > 100)) throw new Error('远程场景列表无效');
+  if (!validScenarioIds(scenarios)) throw new Error('远程场景列表无效');
   for (const id of scenarios) {
     const cities = rows(tables, id + '_CityCfg'), costs = rows(tables, id + '_AttackCityConsumeCfg');
     if (!cities.length || !cities.some(city => city.guildIndex > 0)
@@ -161,10 +160,15 @@ export function createResourceUpdater({ root = resourceDirectory(), policy, fetc
     const raw = packs.length === 1 ? packs[0] : packs, tables = extractTables(raw), scenarios = validateConfig(tables);
     const mapIndex = await getJson(RESOURCE_SERVER + 'remote/world_map/config.' + mapVersion + '.json');
     const files = { 'config.json': JSON.stringify(raw) };
-    for (const id of scenarios) {
-      const entry = Object.entries(mapIndex.paths ?? {}).find(([, row]) => row[0] === 'world_map' + id && mapIndex.types?.[row[1]] === 'cc.JsonAsset');
-      if (!entry) throw new Error('远程地图索引缺少场景 ' + id);
-      const map = await getJson(importUrl('world_map', mapIndex, Number(entry[0])), 64 * 1024 * 1024);
+    const maps = new Map();
+    for (const { id, map: name = 'world_map' + id } of rows(tables, 'WorldScenarioCfg')) {
+      if (typeof name !== 'string' || !/^world_map[1-9]\d*$/.test(name)) throw new Error('远程场景地图名无效');
+      if (!maps.has(name)) {
+        const entry = Object.entries(mapIndex.paths ?? {}).find(([, row]) => row[0] === name && mapIndex.types?.[row[1]] === 'cc.JsonAsset');
+        if (!entry) throw new Error('远程地图索引缺少场景 ' + id);
+        maps.set(name, await getJson(importUrl('world_map', mapIndex, Number(entry[0])), 64 * 1024 * 1024));
+      }
+      const map = maps.get(name);
       validateMap(map, tables, id);
       files['world_map' + id + '.json'] = JSON.stringify(map);
     }

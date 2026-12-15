@@ -8,13 +8,18 @@ export const DEFAULT_RESOURCE_APP_VERSION = '1.14.5';
 export const DEFAULT_RESOURCE_MAX_AGE_MINUTES = 1440;
 export const resourceDirectory = (env = process.env) => path.resolve(env.CW_RESOURCE_DIR || path.join(import.meta.dirname, '../work/cdn/resources'));
 
+// 场景编号不是地图序号。多个场景可以使用同一张地图。
+export function validScenarioIds(ids) {
+  return Array.isArray(ids) && ids.length > 0 && ids.length <= 16
+    && new Set(ids).size === ids.length && ids.every(id => Number.isSafeInteger(id) && id > 0);
+}
+
 // active.json 只指向已完整验证的不可变目录。持有旧快照的任务可以继续读旧地图。
 export function activeResources({ root = resourceDirectory(), honorOverride = true } = {}) {
   if (honorOverride && process.env.CW_CONFIG_PACK) return null;
   try {
     const data = JSON.parse(fs.readFileSync(path.join(root, 'active.json'), 'utf8'));
-    if (!/^[a-f0-9]{16}-[a-f0-9-]{36}$/.test(data.generation) || !Array.isArray(data.scenarios) || !data.scenarios.length
-      || data.scenarios.some(id => !Number.isSafeInteger(id) || id < 1 || id > 100)) return null;
+    if (!/^[a-f0-9]{16}-[a-f0-9-]{36}$/.test(data.generation) || !validScenarioIds(data.scenarios)) return null;
     const directory = path.join(root, data.generation);
     const configFile = path.join(directory, 'config.json');
     const mapFiles = Object.fromEntries(data.scenarios.map(id => [id, path.join(directory, 'world_map' + id + '.json')]));

@@ -201,6 +201,28 @@ try {
     assert.equal(f.events.filter(event => event.level === 'info').length, 1);
     await f.updater.stop();
   });
+  await check('场景 202 可复用场景 2 的地图，独立校验并在重启后读取', async () => {
+    const f = fixture();
+    f.hook = (p, v) => {
+      if (!p.includes('config_cn/import/')) return;
+      v.find(row => row[1] === 'WorldScenarioCfg')[2].data.push({ id: 202, map: 'world_map2' });
+      for (const suffix of ['CityCfg', 'AttackCityConsumeCfg']) {
+        const table = structuredClone(v.find(row => row[1] === '2_' + suffix)[2]);
+        if (f.revision === 2 && suffix === 'CityCfg') table.data[0].id = 999;
+        v.push([v.length, '202_' + suffix, table]);
+      }
+    };
+    assert.equal((await f.updater.check()).status, 'updated');
+    const active = activeResources({ root: f.root });
+    assert.deepEqual(active.scenarios, [1, 2, 202]);
+    assert.equal(f.calls.filter(url => url.includes('world_map/import/')).length, 2);
+    assert.equal(fs.readFileSync(active.mapFiles[202], 'utf8'), fs.readFileSync(active.mapFiles[2], 'utf8'));
+    assert.equal((await f.updater.check()).status, 'current');
+    f.revision = 2; f.release = 2;
+    assert.equal((await f.updater.check()).status, 'error');
+    assert.equal(activeResources({ root: f.root }).generation, active.generation);
+    await f.updater.stop();
+  });
   await check('获取配置时只读取一次当前资源指针和检查记录', async () => {
     const f = fixture(); process.env.CW_RESOURCE_DIR = f.root;
     await f.updater.check();
@@ -336,6 +358,8 @@ try {
   });
   await check('畸形清单、路径、配置、费用及地图不被启用', async () => {
     const corruptions = [
+      (p, v) => { if (p.includes('config_cn/import/')) v.find(row => row[1] === 'WorldScenarioCfg')[2].data[1].map = '../world_map1'; },
+      (p, v) => { if (p.includes('config_cn/import/')) v.find(row => row[1] === 'WorldScenarioCfg')[2].data[1].id = 1; },
       (p, v) => { if (p.endsWith('manifest')) v.version = '2.0.0.1'; },
       (p, v) => { if (p.endsWith('manifest')) v.bundleVers.config_cn = '../../other'; },
       (p, v) => { if (p.includes('config_cn/config.')) v.versions.import = []; },

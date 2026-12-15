@@ -276,6 +276,27 @@ await test('页面读取在队列空闲时照常走账号队列', async () => {
   delete session.client.interleaveRead;
 });
 
+await test('资源更新未完成时，已连接账号轮询不会因后台奖励读取导致进程退出', async () => {
+  const { writeResourceCheck, resourceReadiness } = await import('../src/resource-store.mjs');
+  const old = { ...process.env };
+  try {
+    delete process.env.CW_CONFIG_PACK;
+    process.env.CW_RESOURCE_AUTO_UPDATE = '1';
+    process.env.CW_RESOURCE_DIR = path.join(dir, 'stale-resources');
+    process.env.CW_RESOURCE_APP_VERSION = '1.15.3';
+    writeResourceCheck(process.env.CW_RESOURCE_DIR, { appVersion: '1.15.3', blockedReason: '等待地图更新' });
+    assert.equal(resourceReadiness().ready, false);
+    assert.ok(app.sessions.get('a').client.connected);
+    const response = await fetch(url('/api/loop?account=a'));
+    await response.text();
+    assert.equal((await fetch(url('/'))).status, 200);
+    assert.equal(resourceReadiness().ready, false);
+  } finally {
+    for (const key of ['CW_CONFIG_PACK', 'CW_RESOURCE_AUTO_UPDATE', 'CW_RESOURCE_DIR', 'CW_RESOURCE_APP_VERSION']) {
+      if (old[key] === undefined) delete process.env[key]; else process.env[key] = old[key];
+    }
+  }
+});
 await app.close();
 Object.defineProperty(GameClient.prototype, 'connected', realConnected);
 
