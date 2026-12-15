@@ -23,6 +23,7 @@ import { useLayoutEffect } from "react";
 import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { useStore } from "zustand";
+import type { HomeControl } from "../contracts/home";
 import { getConsoleStore } from "../lib/console-store";
 import { navigate, openOverview } from "../lib/navigation";
 import "./shell.css";
@@ -397,6 +398,57 @@ const linksSlot = headerSlot("home-links");
 const nameSlot = headerSlot("home-name");
 const profileSlot = headerSlot("home-profile");
 
+function GrowthOverview({
+  account,
+  controls,
+}: {
+  account: string;
+  controls: HomeControl[];
+}) {
+  const groups = [
+    ["pet", "海兽培育室", "pet.enabled", "领取、培育与材料权限"],
+    ["museum", "博物馆探宝", "museum.runEnabled", "人气奖励、展区与探险"],
+    ["antique", "藏品养成", "antique.enabled", "品质、目标与万能碎片"],
+  ];
+  return (
+    <section className="growth-overview" aria-label="养成与收藏">
+      {groups.map(([id, title, key, description]) => {
+        const control = controls.find((item) => item.key === key);
+        const state = control
+          ? control.enabled
+            ? "总开关已开启"
+            : "总开关已关闭"
+          : "正在读取配置";
+        return (
+          <article className="growth-card" key={id}>
+            <div className="growth-heading">
+              <h3>{title}</h3>
+              <span>{state}</span>
+            </div>
+            <p>
+              {control?.enabled && control.blockedBy?.length
+                ? "需开启" + control.blockedBy.join("、")
+                : description}
+            </p>
+            <button
+              type="button"
+              disabled={!control}
+              aria-label={"查看" + title + "设置"}
+              onClick={() => {
+                byId("home-root")?.dispatchEvent(
+                  new CustomEvent("home-setting", { detail: { account, key } }),
+                );
+              }}
+            >
+              查看设置
+            </button>
+          </article>
+        );
+      })}
+    </section>
+  );
+}
+
 function Shell() {
   const store = getConsoleStore();
   const account = useStore(store, (s) => s.currentAccountId) ?? "";
@@ -507,6 +559,16 @@ function Shell() {
       )}
 
       {current && <PageTitle current={current} account={account} />}
+      {current === "manual" &&
+        account &&
+        byId("growth-overview") &&
+        createPortal(
+          <GrowthOverview
+            account={account}
+            controls={game?.loop?.controls ?? []}
+          />,
+          byId("growth-overview") as HTMLElement,
+        )}
     </>
   );
 }

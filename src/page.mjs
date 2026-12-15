@@ -1941,7 +1941,7 @@ function refreshManualWorld(force = false) {
     worldRead = null;
     for (const id of ['world-factories', 'world-orders', 'world-stock']) clear($(id));
     if ($('base-summary')) clear($('base-summary'));
-    if (!available) $('world-view').textContent = account ? '账号已断开连接' : '请先选择账号';
+    if (!available) $('world-view').textContent = !account ? '请先选择账号' : snapshot.paused ? '账号已暂停，可查看已保存配置' : '账号已断开连接，可查看已保存配置';
   }
   if (!available || worldRead?.account === account) return;
   const version = ++worldVersion;

@@ -364,10 +364,10 @@ const configGroups = [
   ] },
   { id: 'museum', title: '博物馆探宝', category: 'base', fields: [
     configField('museum.runEnabled', '博物馆探宝总开关', 'switch', { help: '统一暂停博物馆升级、领奖、藏品上架和探宝，保留细项选择。未选择任何执行动作时不会操作。' }),
-    configField('museum.upgrade', '自动升级技能与展区'),
     configField('museum.revenue', '自动领取人气币', 'switch', { help: '领取博物馆已积累的营收。' }),
     configField('museum.achievements', '自动领取人气奖励', 'switch', { help: '领取已达成人气档位的成就奖励。' }),
     configField('museum.display', '自动上架藏品', 'switch', { help: '按展柜适配条件自动上架可展示的藏品。' }),
+    configField('museum.upgrade', '自动升级技能与展区'),
     configField('museum.enabled', '自动探宝', 'switch', { help: '自动领取已完成探险的奖励，并按所选地图、倍数规则继续派遣探险。' }),
     configField('museum.factorMode', '探宝倍数模式', 'choice', { parent: 'museum.enabled', options: [['materials', '材料筛选模式'], ['recommended', '按推荐英雄选择']], help: '按推荐英雄选择时，优先选择符合地图推荐条件的英雄，分别设置满队、不足满队和无推荐英雄时的处理方式。探险时长按游戏地图配置计算。' }),
     configField('museum.factor', '常规探宝倍数', 'choice', { parent: 'museum.enabled', when: d => d.museum.factorMode === 'materials', numeric: true, options: museumFactorOptions, help: '未解锁时按当前最高可用倍数执行，保留已选设置。' }),
@@ -728,6 +728,68 @@ function configUpdateState() {
   configRenderTreasureSummary();
   configRenderRadarSummary();
   configRenderWeeklySummary();
+  configRenderGrowthSummaries();
+}
+
+function configRenderGrowthSummaries() {
+  const draft = configEditor.draft, saved = configEditor.baseline;
+  if (!draft || !saved) return;
+  const catalog = configEditor.data?.catalog;
+  const selected = entries => entries.filter(([, value]) => value).map(([name]) => name).join('、') || '未勾选';
+  const names = (key, values) => {
+    const labels = values.map(value => catalog?.[key]?.find(item => item.value === String(value))?.label || value);
+    return labels.length ? labels.slice(0,3).join('、') + (labels.length > 3 ? ' 等 ' + labels.length + ' 项' : '') : '未选择';
+  };
+  const enabled = value => value ? '已勾选' : '未勾选';
+  for (const group of ['pet','museum','antique','antique-recruit']) {
+    const root = $('config-growth-' + group);
+    if (!root?.isConnected) continue;
+    const source = group === 'antique-recruit' ? draft.schedule : draft[group];
+    const baseline = group === 'antique-recruit' ? saved.schedule : saved[group];
+    const signature = JSON.stringify([source, baseline, configEditor.data?.revision]);
+    if (root.growthSignature === signature) continue;
+    root.growthSignature = signature; clear(root);
+    const heading = el('div','config-feature-heading');
+    heading.append(el('h3','','动作与消耗'),el('span',JSON.stringify(source) === JSON.stringify(baseline) ? 'dim':'warn',
+      JSON.stringify(source) === JSON.stringify(baseline) ? '已保存的配置':'下方为当前草稿'));
+    root.append(heading);
+    const rows = [], notes = [];
+    if (group === 'pet') {
+      const p = draft.pet;
+      const quality = configEditor.fields.get('pet.quality')?.options?.find(([value]) => value === p.quality)?.[1] || p.quality;
+      rows.push(['培育品质上限',quality],['完工领取',enabled(p.claim)], ['消耗类动作',selected([['培育',p.breed],['喂养',p.feed],['进阶',p.advance],['放生',p.release]])],
+        ['培育范围',names('petSpecies',p.species)], ['万能基因',p.universal?'允许补足普通基因':'关闭']);
+      if (p.breed && !p.species.length) notes.push('未选品种，暂停新培育。');
+      if (p.feed || p.advance) notes.push('喂养与进阶使用对应库存材料。');
+      if (p.release) notes.push(p.releaseQualities.length ? '已勾选放生，范围为' + names('petQualities',p.releaseQualities) + '；已养成的海兽也可能被处理。' : '未选放生品质，暂停放生。');
+    } else if (group === 'museum') {
+      const p = draft.museum;
+      rows.push(['人气奖励',selected([['人气币领取',p.revenue],['人气达标领奖',p.achievements]])],
+        ['展区与藏品',selected([['技能与展区升级',p.upgrade],['藏品上架',p.display]])],
+        ['自动探宝',p.enabled?'领取探险奖励并继续派遣':'关闭'],
+        ['探宝倍数',p.factorMode === 'recommended' ? '推荐英雄满队 ' + p.fullRecommendedFactor + ' 倍 · 不足满队 ' + p.partialRecommendedFactor + ' 倍' : '常规 ' + p.factor + ' 倍'],
+        ['地图范围',p.maps.length ? names('maps',p.maps) : '不限制地图'],
+        ['探险指南',p.useGuide?'已勾选 · 每日最多 ' + p.dailyGuideLimit + ' 本':'关闭']);
+      notes.push('探宝新派遣按地图消耗材料，探险指南使用已有道具。');
+    } else if (group === 'antique') {
+      const p = draft.antique;
+      rows.push(['养成动作',selected([['激活',p.activate],['升星',p.star],['大师升级',p.master],['套装养成',p.suit]])],
+        ['激活品质',names('antiqueQualities',p.activateQualities)],['升星品质',names('antiqueQualities',p.starQualities)],
+        ['升星目标',p.targetStar === 0?'按游戏上限':Number.isSafeInteger(p.targetStar)?p.targetStar+' 星':'未填写'],
+        ['万能碎片',p.universal?'允许用于升星补足':'关闭']);
+      notes.push('激活、升星、大师和套装按各自规则使用碎片、徽章、经验或金币。');
+    } else {
+      rows.push(['免费招募',enabled(draft.schedule.freeAntiqueRecruit)],['广告招募',enabled(draft.schedule.antiqueAdRecruit)],
+        ['累计招募领奖',enabled(draft.schedule.antiqueRecruitRewards)]);
+      notes.push('广告招募使用广告次数，等待时长见广告奖励设置。');
+    }
+    const grid = el('dl','config-feature-grid');
+    for (const [name,value] of rows) {
+      const row = el('div'); row.append(el('dt','',name),el('dd','',value)); grid.append(row);
+    }
+    root.append(grid);
+    for (const note of notes) root.append(el('p','config-help',note));
+  }
 }
 
 function configWeeklyRankingIsCurrent() {
@@ -1424,6 +1486,12 @@ function configRender() {
         const summary = el('section', 'config-feature-summary'); summary.id = 'config-weekly-summary';
         summary.setAttribute('aria-label', '本期军备竞赛参与计划'); section.append(summary);
         configRenderFields(fields.filter(field => !controls.has(field.key)), section);
+      } else if (['pet','museum','antique','antique-recruit'].includes(group.id)) {
+        const mainKey = { pet:'pet.enabled', museum:'museum.runEnabled', antique:'antique.enabled' }[group.id];
+        configRenderFields(fields.filter(field => field.key === mainKey), section);
+        const summary = el('section','config-feature-summary'); summary.id = 'config-growth-' + group.id;
+        summary.setAttribute('aria-label', group.title + '动作与消耗'); section.append(summary);
+        configRenderFields(fields.filter(field => field.key !== mainKey), section);
       } else configRenderFields(fields, section);
       groupHost.append(section);
     }

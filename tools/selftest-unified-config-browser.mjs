@@ -15,6 +15,8 @@ fs.writeFileSync(process.env.CW_CONFIG_PACK, JSON.stringify([[1, 'HeroCfg', { da
   { id: '训练目标', name: '训练木人', quality: 'PURPLE', type: 'NPC' },
 ] }], [2, 'BuildingUnlockCfg', { data: [1, 2, 3].map(id => ({ buildingType: '远征船', buildingId: id + '远征船' })) }],
   [3, 'ItemCfg', { data: ['耐火砖','高温合金','木板'].map(id => ({ id })) }],
+  [4, 'PetBreedCfg', { data: [{ spId:'qa-sea-beast' }] }],
+  [5, 'PetSpeciesCfg', { data: [{ id:'qa-sea-beast', name:'测试海兽' }] }],
 ]));
 const { saveStore } = await import('../src/accounts.mjs');
 const { defaultSettings, saveAutomationSettings, loadAutomationSettings, settingsUiRules } = await import('../src/automation-settings.mjs');
@@ -76,6 +78,26 @@ try {
     await page.locator('#config-group-' + id).waitFor();
   };
   await page.goto(base); await openConfig();
+  {
+    const originalGrowth = loadAutomationSettings('config-a');
+    await page.locator('#tabs [data-tab=manual]').click();
+    const overview = page.locator('#growth-overview');
+    assert.match(await page.locator('#world-view').innerText(), /账号已暂停/);
+    await overview.getByRole('button', { name:'查看海兽培育室设置' }).waitFor();
+    assert.equal(await overview.locator('.growth-card').count(), 3);
+    for (const [name,id] of [['海兽培育室','pet'],['博物馆探宝','museum'],['藏品养成','antique']]) {
+      await overview.getByRole('button', { name:'查看'+name+'设置' }).click();
+      await page.locator('#config-group-'+id).waitFor();
+      await page.locator('#tabs [data-tab=manual]').click();
+    }
+    await page.setViewportSize({width:360,height:800});
+    assert.equal(await overview.evaluate(node=>node.scrollWidth<=node.clientWidth+1),true);
+    await page.screenshot({path:path.join(output,'growth-overview-mobile.png'),animations:'disabled'});
+    await page.setViewportSize({width:1440,height:1000});
+    await page.screenshot({path:path.join(output,'growth-overview-desktop.png'),animations:'disabled'});
+    assert.deepEqual(loadAutomationSettings('config-a'),originalGrowth,'养成入口只定位，不修改配置');
+    await page.locator('#tabs [data-tab=settings]').click(); await saved();
+  }
   {
     await group('treasure');
     const overview = page.locator('#config-treasure-summary');
@@ -589,6 +611,32 @@ try {
   await hero.click(); await saved(); stored = loadAutomationSettings('config-a').settings;
   assert.equal(stored.heroes.enabled, false); assert.equal(stored.loop.heroes, false);
   assert.equal(stored.heroes.level, false); assert.equal(stored.heroes.star, true);
+  await group('pet');
+  const petSummary = page.locator('#config-growth-pet');
+  const originalPet = structuredClone(loadAutomationSettings('config-a').settings.pet);
+  const breed = page.locator('#config-field-pet-breed');
+  await breed.click(); await saved();
+  assert.match(await petSummary.innerText(),/未选品种，暂停新培育/);
+  await page.getByRole('button',{name:'自动培育，展开下级设置',exact:true}).click();
+  const species = page.locator('#config-field-pet-species');
+  await species.locator('summary').click();
+  await species.getByRole('checkbox',{name:'测试海兽'}).check(); await page.keyboard.press('Escape'); await saved();
+  await page.locator('#config-field-pet-quality').selectOption('RED');
+  await page.locator('#config-field-pet-universal').click();
+  await page.locator('#config-field-pet-claim').click(); await saved();
+  assert.match(await petSummary.innerText(),/测试海兽/);
+  assert.match(await petSummary.innerText(),/允许补足普通基因/);
+  assert.match(await petSummary.innerText(),/红色/);
+  await page.locator('#config-field-pet-enabled').click(); await saved();
+  await page.locator('#config-field-pet-enabled').click(); await saved();
+  let pet = loadAutomationSettings('config-a').settings.pet;
+  assert.equal(pet.enabled,false); assert.equal(pet.claim,true); assert.equal(pet.breed,true);
+  assert.equal(pet.quality,'RED'); assert.equal(pet.universal,true); assert.deepEqual(pet.species,['qa-sea-beast']);
+  await breed.click(); await saved();
+  assert.equal(await page.locator('#config-field-pet-universal').isVisible(),false);
+  assert.equal(loadAutomationSettings('config-a').settings.pet.universal,true);
+  await petSummary.screenshot({path:path.join(output,'pet-summary.png'),animations:'disabled'});
+  await page.evaluate(pet => { configEditor.draft.pet=pet; configRender(); configScheduleSave(); }, originalPet); await saved();
   await group('museum');
   assert.match(await page.locator('#config-field-museum-runEnabled-note').textContent(), /尚未选择执行动作/);
   const museum = page.locator('#config-group-museum');
@@ -641,6 +689,7 @@ try {
   await fallbackFactor.selectOption('3'); await saved();
   let factors = loadAutomationSettings('config-a').settings.museum;
   assert.equal(factors.fullRecommendedFactor, 2); assert.equal(factors.partialRecommendedFactor, 1); assert.equal(factors.noRecommendedFactor, 3);
+  assert.match(await page.locator('#config-growth-museum').innerText(), /推荐英雄满队 2 倍 · 不足满队 1 倍/);
   await fallback.click(); await saved();
   assert.equal(await fallbackFactor.isVisible(), false);
   assert.equal(loadAutomationSettings('config-a').settings.museum.noRecommendedFactor, 3, '关闭兜底保留倍率');
@@ -658,6 +707,7 @@ try {
   assert.equal(loadAutomationSettings('config-a').settings.museum.enabled, false);
   await page.reload(); await openConfig(); await group('museum');
   assert.equal(await autoExplore.getAttribute('aria-checked'), 'false');
+  assert.match(await page.locator('#config-growth-museum').innerText(), /领取探险奖励并继续派遣|关闭/);
   assert.equal(await museum.locator('#config-field-museum-factor').isVisible(), false);
   await autoExplore.click(); await saved();
   await museum.getByRole('button', { name: '自动探宝，展开下级设置', exact: true }).click();
@@ -693,6 +743,8 @@ try {
   assert.equal(loadAutomationSettings('config-a').settings.antique.enabled, false);
   assert.equal(await masterLevel.getAttribute('aria-checked'), 'true');
   await masterLevel.click(); await saved();
+  assert.match(await page.locator('#config-growth-antique').innerText(), /万能碎片/);
+  assert.match(await page.locator('#config-growth-antique').innerText(), /按游戏上限/);
   const savedAntique = loadAutomationSettings('config-a').settings.antique;
   assert.equal(savedAntique.master, false);
   assert.equal(savedAntique.maxActions, 7);
