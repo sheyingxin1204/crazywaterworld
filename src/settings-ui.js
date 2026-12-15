@@ -585,6 +585,28 @@ function configClearErrors() {
   configEditor.errors = {};
   for (const widget of configEditor.widgets.values()) widget.clearError?.();
 }
+function configConfirmDiamonds(opener) {
+  if($('modal').open)return;
+  const owner=current,serial=configEditor.serial,before=JSON.stringify(configEditor.draft);
+  const identity=()=>JSON.stringify([configEditor.data?.revision,configEditor.data?.baseRevision,configEditor.runtime?.settingsRevision]);
+  const revision=identity();
+  const groups=buildResourceProtection({settings:configEditor.draft,controls:configEditor.runtime?.controls||[]});
+  const diamonds=groups.find(group=>group.id==='diamonds'),unknown=groups.find(group=>group.id==='unknown');
+  const body=el('section','resource-permission-confirm'),actor=($('config-account-name').textContent||'当前账号')+' · '+($('home-profile')?.textContent||'区服待同步');
+  body.append(el('p','',actor+' · 自动钻石权限'),el('p','','仅放开自动消费权限，不会开启其他项目。已选细项可能在后续轮次花费钻石，仍须满足各自预算、保留量和游戏条件。'));
+  for(const parameter of diamonds.parameters.filter(item=>['resources.diamondDailyLimit','resources.diamondThreshold'].includes(item.key)))body.append(el('p','',parameter.label+'：'+parameter.value));
+  const active=diamonds.items.filter(item=>item.selected),list=el('ul');
+  for(const item of active)list.append(el('li','',item.label+' · '+item.note));
+  body.append(el('p','','当前已选关联入口 '+active.length+' 个（包含受上级限制的细项）：'),list);
+  if(unknown.items.some(item=>item.selected))body.append(el('p','warn','另有未完成费用核实的已选项目，请在原任务中核对，不能据此承诺零消耗。'));
+  body.append(el('p','dim','关闭总权限会保留原细项，之后重新放开时可能生效。配置保存不会启动挂机；已运行任务在后续轮次使用新设置。'));
+  openConfirm('允许自动花钻石前核对',[body],()=>{
+    if(owner!==current||owner!==configEditor.owner||serial!==configEditor.serial||before!==JSON.stringify(configEditor.draft)||revision!==identity()||configPageStale()||configEditor.recoveryBlocked){if(owner===current)configMessage('配置或角色已变化，请重新核对钻石权限。');return;}
+    configSet('resources.allowDiamonds',true);
+  },'确认允许自动花钻');
+  const scope=el('p','resource-permission-scope',actor);$('m-ok').parentElement.prepend(scope);
+  $('modal').addEventListener('close',()=>{scope.remove();if(current===owner&&opener.isConnected&&!$('modal').open)opener.focus({preventScroll:true});},{once:true});
+}
 function configSet(key, value) {
   const draft = structuredClone(configEditor.draft);
   // 组合主控一次保存所有关联字段，关闭模块不更改细项和参数。
@@ -1526,7 +1548,7 @@ function configRenderField(spec) {
   if (spec.kind === 'switch') {
     control = $('config-switch-template').content.firstElementChild.cloneNode(true); control.id = id; control.type = 'button';
     control.setAttribute('aria-label', spec.label); configPaintSwitch(control, configSwitchValue(spec));
-    control.onclick = () => { configSet(spec.key, !configSwitchValue(spec)); };
+    control.onclick = () => { const value=!configSwitchValue(spec);if(spec.key==='resources.allowDiamonds'&&value)configConfirmDiamonds(control);else configSet(spec.key,value); };
     box.append(control);
   } else if (spec.kind === 'number') {
     const line = el('div', 'config-number'); control = el('input'); control.type = 'number'; control.required = true; control.step = '1';
@@ -2602,3 +2624,8 @@ document.addEventListener('toggle', event => {
 }, true);
 window.addEventListener('cw-console-version-stale', configVersionStale);
 window.addEventListener('online', () => { if (configIsDirty() && configEditor.saveError && !configEditor.saveError.fields) { configEditor.saveRetries = 0; configScheduleSave(0); } });
+
+consoleStore.subscribe((state,previous)=>{
+  if(state.currentAccountId===previous.currentAccountId&&state.view.page===previous.view.page&&state.view.area===previous.view.area)return;
+  if($('modal').open&&$('m-body').querySelector('.resource-permission-confirm'))closeModal();
+});

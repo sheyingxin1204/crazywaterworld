@@ -1090,3 +1090,51 @@ body[data-island] .log-account-filter[aria-pressed="true"] {
     overscroll-behavior-x: contain;
   }
 }
+
+#modal:has(.resource-permission-confirm) {
+  width: min(600px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+}
+#modal:has(.resource-permission-confirm)[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow: hidden;
+}
+#modal:has(.resource-permission-confirm) #m-body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#modal:has(.resource-permission-confirm) :is(#m-ok, #m-cancel) {
+  min-height: 44px;
+}
+.resource-permission-confirm {
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.resource-permission-confirm :where(ul) {
+  padding-inline-start: 20px;
+}
+.resource-permission-confirm :where(p, li) {
+  margin-block: 8px;
+}
+
+#modal:has(.resource-permission-confirm) {
+  max-width: calc(100vw - 24px);
+}
+#modal:has(.resource-permission-confirm) [data-slot="dialog-footer"] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.resource-permission-scope {
+  grid-column: 1 / -1;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--tide);
+  color: var(--ink);
+}

@@ -3,6 +3,7 @@ import { SETTINGS_FORMAT, SETTINGS_SCHEMA_VERSION } from './automation-settings.
 import { operationLabels } from './operation-labels.mjs';
 import { LOG_CATEGORIES, LOG_GROUPS, LOG_GROUP_TONES } from './log-categories.mjs';
 import { createLogAccountLabels } from './log-accounts.mjs';
+import { buildResourceProtection } from './resource-protection-model.mjs';
 import { chrome, journal, dialogs, templates, giftCodesPage, overviewPage, manualPage, inventoryPage, heroesPage, lineupsPage, guildPage, activitiesPage, accountPage, stagePanel, settingsPage } from './ui/dist/console.mjs';
 const componentCss = readFileSync(new URL('./ui/dist/theme.css', import.meta.url), 'utf8');
 const settingsHistoryScript = readFileSync(new URL('./settings-history-ui.js', import.meta.url), 'utf8');
@@ -103,6 +104,7 @@ ${templates()}
 
 <script>
 ${consoleStoreScript}
+const buildResourceProtection = ${buildResourceProtection.toString()};
 const { consoleStore, stateActions, bindConsoleSlice, patchConsoleSlice, setConsoleValue, mutateConsoleValue, bindConsoleObject } = CWConsoleState.createConsoleRuntime();
 window.cwConsoleStore = consoleStore;
 const $ = (id) => document.getElementById(id);

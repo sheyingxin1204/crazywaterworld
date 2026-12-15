@@ -7,7 +7,7 @@ import {
   ShieldCheck,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { useStore } from "zustand";
 import { isRecord } from "../contracts/login-settings";
@@ -30,6 +30,7 @@ import {
 import { createAccountRequest } from "../lib/api";
 import { getConsoleStore } from "../lib/console-store";
 import { navigate } from "../lib/navigation";
+import { ResourceProtection } from "./resource-protection";
 import "./automation.css";
 
 function busy(data: unknown, account: string) {
@@ -61,6 +62,8 @@ function Center({ account, active }: { account: string; active: boolean }) {
   const [uncertain, setUncertain] = useState(false);
   const lock = useRef(false);
   const preview = useRef<HTMLDialogElement>(null);
+  const resources = useRef<HTMLDialogElement>(null);
+  const [resourcesOpen, setResourcesOpen] = useState(false);
   const [reload, requestRead] = useState(0);
   const [preset, setPreset] = useState(false);
   const diff = Object.entries(changes).filter(
@@ -109,8 +112,19 @@ function Center({ account, active }: { account: string; active: boolean }) {
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
   useEffect(() => {
-    if (!active) preview.current?.close();
+    if (!active) {
+      preview.current?.close();
+      setResourcesOpen(false);
+    }
   }, [active]);
+  useLayoutEffect(() => {
+    if (!active || !resourcesOpen) return;
+    const dialog = resources.current;
+    if (!dialog) return;
+    dialog.showModal();
+    dialog.querySelector<HTMLElement>("h3")?.focus();
+    return () => dialog.close();
+  }, [active, resourcesOpen]);
   if (!active) return null;
   const current = tasks.find((t) => t.key === detail);
   const enabled = (key: string) =>
@@ -280,6 +294,9 @@ function Center({ account, active }: { account: string; active: boolean }) {
       : message;
   const denied =
     saving || uncertain || conflict || stale || !source || !tasks.length;
+  const diamondPermission =
+    changes["resources.allowDiamonds"] ??
+    field(source?.settings, "resources.allowDiamonds");
   const impacted = tasks.filter(
     (t) =>
       selected(t) &&
@@ -482,12 +499,22 @@ function Center({ account, active }: { account: string; active: boolean }) {
           <p>
             <LockKeyhole size={15} /> 钻石权限 ·{" "}
             {source
-              ? enabled("resources.allowDiamonds")
+              ? diamondPermission === true
                 ? "已允许"
-                : "已关闭"
+                : diamondPermission === false
+                  ? "已关闭"
+                  : "未能确认"
               : "读取中"}
           </p>
           <p>道具与材料按任务规则扣除。未核实的消耗不会标成免费。</p>
+          <button
+            type="button"
+            className="plan-plain"
+            disabled={!source}
+            onClick={() => setResourcesOpen(true)}
+          >
+            查看资源保护
+          </button>
           <button
             type="button"
             className="plan-plain"
@@ -533,6 +560,62 @@ function Center({ account, active }: { account: string; active: boolean }) {
           </div>
         </aside>
       </div>
+      <dialog
+        ref={resources}
+        aria-labelledby="resource-protection-title"
+        className="resource-dialog"
+        onClose={() => setResourcesOpen(false)}
+      >
+        <div className="resource-dialog-heading">
+          <h3 id="resource-protection-title" tabIndex={-1}>
+            资源保护
+          </h3>
+        </div>
+        <div className="resource-dialog-body">
+          {source && (
+            <ResourceProtection
+              source={source}
+              tasks={tasks}
+              choices={changes}
+              identity={
+                (player?.label || player?.title || "当前角色") +
+                " · " +
+                (player?.lastSeen?.worldName ||
+                  player?.loginWorldName ||
+                  "区服待同步")
+              }
+              stale={stale || conflict || uncertain}
+              onLocate={(key) => {
+                setResourcesOpen(false);
+                resources.current?.close();
+                const task = tasks.find((item) => item.key === key);
+                if (
+                  task?.group === "活动" &&
+                  !task.configTarget &&
+                  !task.gates?.length &&
+                  !source?.names[task.key]
+                )
+                  advanced(task);
+                else
+                  document.getElementById("home-root")?.dispatchEvent(
+                    new CustomEvent("home-setting", {
+                      detail: { account, key },
+                    }),
+                  );
+              }}
+            />
+          )}
+        </div>
+        <footer>
+          <button
+            type="button"
+            className="plan-plain"
+            onClick={() => resources.current?.close()}
+          >
+            返回自动化中心
+          </button>
+        </footer>
+      </dialog>
       <dialog ref={preview} aria-label="计划变更预览" className="plan-dialog">
         <h3 tabIndex={-1}>计划变更预览</h3>
         <p>

@@ -119,7 +119,7 @@ try{
     assert.equal(await globalDiamonds.evaluate(node=>node===document.activeElement),true);
     assert.equal(await globalDiamonds.isChecked(),false,'前往设置只定位，不自动授权');
     await page.waitForTimeout(700);assert.equal(settingsWrites,writesBefore);
-    await globalDiamonds.check();await saved();
+    await globalDiamonds.click();await page.locator('#modal .resource-permission-confirm').waitFor();await page.locator('#m-ok').click();await saved();assert.equal(await globalDiamonds.isChecked(),true);
     await returnToCity();
     // 全局预算与逐队预算各自生效，且修正提示会立即更新。
     await page.locator('[data-config-tab=base]').click();await page.locator('[data-config-family=foundation]').click();

@@ -85,6 +85,9 @@ export interface Snapshot {
   settings: Record<string, unknown>;
   revision: number;
   baseRevision: string;
+  usage?: unknown;
+  pendingUsage?: unknown;
+  readAt?: number;
 }
 export function snapshot(value: unknown): Snapshot {
   if (
@@ -119,6 +122,9 @@ export function snapshot(value: unknown): Snapshot {
     settings: value.settings,
     revision: value.revision,
     baseRevision: value.baseRevision,
+    usage: value.usage,
+    pendingUsage: value.pendingUsage,
+    readAt: Date.now(),
   };
 }
 export type Choice = Record<string, boolean>;
