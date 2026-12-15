@@ -1138,3 +1138,75 @@ body[data-island] .log-account-filter[aria-pressed="true"] {
   background: var(--tide);
   color: var(--ink);
 }
+/* 高级配置的实际命中区域保持44px，开关轨道仍使用紧凑尺寸。 */
+#config-root .config-tabs button,
+#config-root .config-families button,
+#config-root .config-subtabs button,
+#config-root .config-actions button {
+  min-height: 44px;
+  min-width: 44px;
+}
+#config-root
+  .config-control
+  :where(
+    button,
+    summary,
+    select,
+    input:not([type="checkbox"], [type="radio"], [type="range"]),
+    .config-option
+  ) {
+  min-height: 44px;
+  min-width: 44px;
+}
+#config-root .config-switch {
+  width: 44px;
+  height: 44px;
+  padding: 6px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+#config-root .config-switch-track {
+  display: flex;
+  align-items: center;
+  width: 32px;
+  height: 20px;
+  flex: none;
+  border-radius: 999px;
+  padding: 1px;
+  background: #718c8b;
+}
+#config-root .config-switch[data-state="checked"] .config-switch-track {
+  background: var(--ocean);
+}
+#config-root .config-switch-thumb {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+@media (max-width: 768px) {
+  #config-root .config-tabs {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(44px, 1fr));
+    overflow-x: auto;
+  }
+  #config-root .config-tabs button {
+    min-width: 44px;
+    padding-inline: 3px;
+  }
+  #config-root .config-tabs button[data-short-label] {
+    font-size: 0;
+    gap: 0;
+  }
+  #config-root .config-tabs button[data-short-label]::after {
+    content: attr(data-short-label);
+    font-size: 14px;
+  }
+}
+#config-root .config-preview-controls :where(button, select) {
+  min-height: 44px;
+  min-width: 44px;
+}
+.preview-jump {
+  min-height: 44px;
+}
