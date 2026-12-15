@@ -1,8 +1,12 @@
-# 疯狂水世界 · 航行控制台
+# 疯狂水世界 · 海岛控制台
 
 ![Node.js 22.12+](https://img.shields.io/badge/Node.js-22.12%2B-417E38) ![Windows](https://img.shields.io/badge/Windows-本地控制台-0078D4) [![仅供学习交流](https://img.shields.io/badge/license-Study%20Only-orange)](LICENSE)
 
 在本机管理《疯狂水世界》账号，直连游戏 WebSocket，安排领奖、基地经营、英雄养成和舰队任务。支持多账号独立配置、资源预算和运行日志，主要面向 Windows，提供 macOS 基础运行适配。
+
+> 本仓库是基于 [vps1986/crazywaterworld](https://github.com/vps1986/crazywaterworld) 的非官方修改版，保留原项目版权声明和[完整许可](LICENSE)。仅供非商业学习、技术研究、教学和交流，商业使用须事先取得相应权利人的书面授权。
+>
+> 相对原版本 `9103094`，本版重构了海岛首页、公共导航、配置和其他管理页面，增加了 pnpm 启动入口与扫码错误诊断，修复了多场景共用地图及资源未就绪时的控制台崩溃问题。
 
 [快速开始](#快速开始) · [功能一览](#功能一览) · [常用命令](#常用命令) · [使用指南](docs/console-guide.md) · [更新日志](CHANGELOG.md)
 
@@ -13,7 +17,7 @@
 安装 **Node.js 22.12 或更高版本**（也兼容 20.19+ 的 20.x）和 Git，重新打开终端后执行：
 
 ```powershell
-git clone https://github.com/xutongxue233/crazywaterworld.git
+git clone https://github.com/sheyingxin1204/crazywaterworld.git
 cd crazywaterworld
 ```
 
