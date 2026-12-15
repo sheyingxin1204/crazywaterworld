@@ -18,8 +18,8 @@ export function giftCodesPage() {
     <Panel title="礼包兑换">
       <div className="bar"><Button variant="outline" size="sm" id="gift-select-all">全选</Button><Button variant="outline" size="sm" id="gift-select-none">清空</Button><span id="gift-selected-count" className="dim" /></div>
       <div id="gift-account-list" className="gift-account-list" role="group" aria-label="兑换账号" />
-      <div className="bar gift-redeem-actions"><Button id="gift-code-start" disabled>开始兑换</Button><span id="gift-code-state" role="status" aria-live="polite" /></div>
     </Panel>
+    <div className="bar gift-redeem-actions"><span id="gift-target-summary" /><Button id="gift-code-start" aria-haspopup="dialog" aria-controls="gift-redeem-dialog" disabled>开始兑换</Button><span id="gift-code-state" role="status" aria-live="polite" /></div>
     <Panel title="共享礼包码库">
       <div className="bar gift-library-toolbar">
         <Button type="button" variant="outline" size="sm" id="gift-load-initial">载入未兑换码</Button>
@@ -76,6 +76,15 @@ export function giftCodesPage() {
         <output id="gift-channel-result" aria-live="polite" />
       </div>
       <DialogFooter><Button id="gift-channel-save" type="button">保存渠道</Button><Button id="gift-channel-cancel" type="button" variant="outline">取消</Button></DialogFooter>
+    </dialog>
+    <dialog id="gift-redeem-dialog" aria-labelledby="gift-redeem-title">
+      <DialogHeader><DialogTitle id="gift-redeem-title">确认批量兑换</DialogTitle></DialogHeader>
+      <div className="gift-confirm-body"><p id="gift-redeem-summary" /><div id="gift-redeem-accounts" />
+        <details><summary>查看可能提交的礼包码</summary><div id="gift-redeem-codes" /></details>
+        <p className="dim">确认后向所选账号提交兑换队列，未连接的角色可能重新登录游戏。实际待兑换条目会按提交时的账号记录与码库核对。</p>
+        <p id="gift-redeem-notice" role="status" aria-live="polite" />
+      </div>
+      <DialogFooter><Button id="gift-redeem-confirm" type="button" disabled>确认提交兑换</Button><Button id="gift-redeem-cancel" type="button" variant="outline">返回修改</Button></DialogFooter>
     </dialog>
     <dialog id="gift-batch-dialog" aria-labelledby="gift-batch-title">
       <DialogHeader><DialogTitle id="gift-batch-title">批量新增礼包码</DialogTitle></DialogHeader>

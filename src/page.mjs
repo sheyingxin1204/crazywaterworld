@@ -2554,6 +2554,7 @@ consoleStore.subscribe((state, previous) => {
 function activateConsolePage(button, resource = selectedResource, settingKey, area) {
     const isResource = button.dataset.tab === 'resources';
     const target = isResource ? resource : button.dataset.tab;
+    if (target !== 'giftcodes' && $('gift-redeem-dialog').open) closeGiftConfirmation();
     // 当前历史记录随刷新保留；离开锚点对应的页面时移除旧地址。
     const staleAnchor = (target !== 'settings' && location.hash.startsWith('#config-group-'))
       || (target !== 'stages' && location.hash === '#pirate-first-kill')

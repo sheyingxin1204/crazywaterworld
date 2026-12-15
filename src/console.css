@@ -842,3 +842,14 @@ summary.plan-material-label::after { width:12px; height:12px }
 .activity-selector { min-width:0 }
 .activity-mobile-select { display:none; width:100%; min-height:44px }
 @container main (max-width:639px) { .activity-mobile-select { display:block } .activity-selector > .activity-tabs { display:none } }
+
+#gift-redeem-dialog { width:min(620px,calc(100vw - 24px)); max-height:90dvh }
+#gift-redeem-dialog[open] { grid-template-rows:auto minmax(0,1fr) auto; overflow:hidden }
+.gift-confirm-body { display:grid; gap:12px; min-height:0; overflow:auto; overflow-wrap:anywhere }
+#gift-redeem-summary { font-weight:600; color:var(--ocean) }
+.gift-confirm-account { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 12px; padding:10px 0; border-bottom:1px solid var(--border) }
+#gift-redeem-codes { display:flex; flex-wrap:wrap; gap:6px; padding-block:10px; max-height:180px; overflow:auto }
+#gift-redeem-codes code { padding:4px 6px; border-radius:6px; background:var(--muted) }
+#gift-redeem-notice { color:var(--warning) }
+#gift-redeem-notice:empty { display:none }
+@media(max-width:768px) { .gift-redeem-actions { position:sticky; top:calc(var(--header-h,0px) + 8px); z-index:5; border:1px solid var(--border); box-shadow:0 4px 12px #04223212 } #gift-target-summary { flex:1; font-size:13px } }

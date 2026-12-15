@@ -5,6 +5,7 @@ let giftInitial=null,giftLoading=false,giftInitialVersion=0,giftInitialError='';
 let giftViewed='',giftRows=[],giftPage=1,giftPageSize=10,giftPages=1,giftTotal=0,giftStatus='exclude-invalid';
 let giftExporting=false,giftRecordsLoading=false,giftRecordsVersion=0,giftBatchSaving=false;
 let giftTimer,giftVersion=0,giftContext=0;
+let giftConfirmation=null;
 const giftRetrying=new Set(),giftAutoBusy=new Set();
 const giftVisible=()=>!$('tab-giftcodes').classList.contains('hidden');
 const giftRecordQuery=()=>new URLSearchParams({account:giftViewed,status:giftStatus,page:String(giftPage),pageSize:String(giftPageSize)});
@@ -54,8 +55,11 @@ function paintGiftAccounts(){
     automatic.setAttribute('aria-label',account.title+'：'+automatic.textContent);
     row.lastChild.textContent=giftAccountNote(account);
   });
-  $('gift-selected-count').textContent='已选 '+giftTargets().length+' / '+giftAccounts.length;
-  $('gift-code-start').disabled=giftStarting||!giftTargets().length;
+  $('gift-selected-count').textContent='已勾选 '+giftSelected.size+' 个 · 可提交 '+giftTargets().length+' 个';
+  const targets=giftTargets(),counts=targets.map(id=>giftAccounts.find(account=>account.id===id)?.available);
+  const total=counts.every(value=>Number.isSafeInteger(value)&&value>=0)?counts.reduce((sum,value)=>sum+value,0):null;
+  $('gift-target-summary').textContent='本次范围 '+targets.length+' 个账号 · '+(total===null?'礼包数待核对':'预计 '+total+' 次兑换');
+  $('gift-code-start').disabled=giftStarting||!!giftConfirmation||!targets.length;
   $('gift-select-all').disabled=giftStarting||!giftAccounts.some(giftCanStart);
   $('gift-select-none').disabled=giftStarting||!giftSelected.size;
   const picker=$('gift-record-account');
@@ -230,11 +234,12 @@ function paintGiftPage(){
       const cell=el('td','',value);cell.setAttribute('data-label',['礼包码','状态','结果','时间'][index]);tr.append(cell);
     });
     const action=el('td');action.setAttribute('data-label','操作');
-    if(record.retryable){
+    if(record.status==='rejected'&&record.retryable){
       const account=giftViewed,key=account+'\n'+record.code;
       const retry=el('button',null,'重试');retry.type='button';retry.disabled=giftRetrying.has(key)||giftAccounts.find(item=>item.id===account)?.running;
       retry.onclick=async()=>{
-        if(giftRetrying.has(key)||!confirm('重试礼包码 '+record.code+'？'))return;
+        const title=giftAccounts.find(item=>item.id===account)?.title||account;
+        if(giftRetrying.has(key)||!confirm('为'+title+'重试礼包码 '+record.code+'？'))return;
         giftRetrying.add(key);retry.disabled=true;const context=giftContext;
         try{
           await call('/api/gift-codes/retry?'+new URLSearchParams({account}),{method:'POST',body:JSON.stringify({confirm:true,code:record.code})});
@@ -316,6 +321,7 @@ $('gift-batch-save').onclick=async()=>{
   finally{giftBatchBusy(false);}
 };
 function giftAccountChanged(){
+  closeGiftConfirmation();
   ++giftContext;++giftVersion;++giftInitialVersion;clearTimeout(giftTimer);
   giftNote='';giftInitial=null;giftInitialError='';giftViewed=current||'';giftRecordsReset();
   if(!giftChosen)giftSelected=new Set(current?[current]:[]);
@@ -339,15 +345,89 @@ async function refreshGiftCodes(){
     if(version===giftVersion&&context===giftContext&&giftVisible())giftTimer=setTimeout(refreshGiftCodes,giftAccounts.some(account=>account.running)?750:15000);
   }
 }
+function giftConfirmationActive(job){
+  return giftConfirmation===job&&job.context===giftContext&&giftVisible();
+}
+function closeGiftConfirmation(){
+  giftConfirmation=null;$('gift-redeem-dialog').close();paintGiftAccounts();
+}
+async function readGiftConfirmation(job){
+  const [list,library]=await Promise.all([
+    call('/api/gift-codes/accounts'),
+    call('/api/gift-codes/initial?'+new URLSearchParams({accounts:JSON.stringify(job.targets)})),
+  ]);
+  if(!Array.isArray(list.accounts)||!Array.isArray(library.tryCodes)||library.tryCodes.some(code=>typeof code!=='string'||!code)){
+    throw Error('礼包范围未完整返回，请返回重新核对');
+  }
+  const codes=[...new Set(library.tryCodes)];
+  const accounts=job.targets.map(id=>{
+    const account=list.accounts.find(item=>item.id===id);
+    if(!account||!giftCanStart(account))throw Error('所选账号已暂停、兑换中或状态有误，请返回重新选择');
+    if(!Number.isSafeInteger(account.available)||account.available<0||account.available>codes.length)throw Error('账号礼包数量待核对，请返回重新读取码库');
+    return {id,title:account.title,available:account.available,connected:!!account.connected};
+  });
+  return {accounts,codes,total:accounts.reduce((sum,account)=>sum+account.available,0)};
+}
+function giftConfirmationKey(scope){
+  return JSON.stringify([scope.codes,scope.accounts.map(account=>[account.id,account.title,account.available])]);
+}
+function paintGiftConfirmation(job,message=''){
+  const scope=job.scope;
+  $('gift-redeem-summary').textContent=scope?scope.accounts.length+' 个账号 · '+scope.codes.length+' 种礼包码 · 预计 '+scope.total+' 次兑换':'正在核对账号和码库…';
+  const body=clear($('gift-redeem-accounts')),codes=clear($('gift-redeem-codes'));
+  for(const account of scope?.accounts??[]){
+    const row=el('div','gift-confirm-account');
+    row.append(el('strong','',account.title),el('span','dim',account.available+' 条 · '+(account.connected?'已连接':'未连接')));
+    body.append(row);
+  }
+  for(const code of scope?.codes??[])codes.append(el('code','',code));
+  $('gift-redeem-notice').textContent=message||(job.phase==='checking'?'正在重新核对范围…':scope&&!scope.total?'暂无可兑换礼包，请返回载入或批量新增':'');
+  $('gift-redeem-confirm').disabled=job.phase!=='ready'||!scope?.total;
+}
 $('gift-code-start').onclick=async()=>{
-  if(giftStarting)return;
-  const targets=giftTargets(),context=giftContext;
+  if(giftStarting||giftConfirmation)return;
+  const targets=giftTargets();
   if(!targets.length){giftNote='请至少选择一个可兑换账号';paintGiftState();return;}
-  if(!giftInitial?.tryCodes?.length){giftNote='暂无可兑换礼包码，请载入或批量新增';paintGiftState();return;}
-  ++giftVersion;clearTimeout(giftTimer);giftStarting=true;giftNote='';paintGiftAccounts();paintGiftState();
+  const job={targets,context:giftContext,phase:'reading',scope:null};
+  giftConfirmation=job;paintGiftConfirmation(job);paintGiftAccounts();
+  $('gift-redeem-dialog').showModal();$('gift-redeem-cancel').focus();
   try{
-    const data=await call('/api/gift-codes/redeem',{method:'POST',body:JSON.stringify({confirm:true,library:true,accounts:targets})});
-    if(context===giftContext){const refused=data.results.filter(result=>!result.accepted);giftNote=refused.length?'未开始：'+refused.map(result=>result.title+'（'+result.error+'）').join('、'):'已开始兑换';}
-  }catch(error){if(context===giftContext)giftNote=error.message;}
-  finally{giftStarting=false;await refreshGiftCodes();}
+    const scope=await readGiftConfirmation(job);
+    if(!giftConfirmationActive(job)){if(giftConfirmation===job)closeGiftConfirmation();return;}
+    job.scope=scope;job.phase='ready';paintGiftConfirmation(job);
+  }catch(error){
+    if(giftConfirmationActive(job)){job.phase='error';paintGiftConfirmation(job,'无法核对范围：'+error.message);}
+  }
+};
+$('gift-redeem-cancel').onclick=closeGiftConfirmation;
+$('gift-redeem-dialog').oncancel=event=>{event.preventDefault();closeGiftConfirmation();};
+$('gift-redeem-dialog').onclose=()=>{
+  if(giftConfirmation?.phase!=='sending'){giftConfirmation=null;paintGiftAccounts();}
+};
+$('gift-redeem-confirm').onclick=async()=>{
+  const job=giftConfirmation;
+  if(!job||job.phase!=='ready'||!job.scope?.total||giftStarting)return;
+  if(!giftConfirmationActive(job)){closeGiftConfirmation();return;}
+  job.phase='checking';paintGiftConfirmation(job);
+  try{
+    const latest=await readGiftConfirmation(job);
+    if(!giftConfirmationActive(job)){if(giftConfirmation===job)closeGiftConfirmation();return;}
+    if(giftConfirmationKey(latest)!==giftConfirmationKey(job.scope)){
+      job.scope=latest;job.phase='ready';paintGiftConfirmation(job,'兑换范围已变化，请查看更新后的清单并再次确认。');return;
+    }
+    job.phase='sending';giftStarting=true;giftNote='';++giftVersion;clearTimeout(giftTimer);
+    $('gift-redeem-dialog').close();paintGiftAccounts();paintGiftState();
+    const data=await call('/api/gift-codes/redeem',{method:'POST',body:JSON.stringify({confirm:true,library:true,accounts:job.targets})});
+    if(job.context===giftContext){
+      const refused=data.results.filter(result=>!result.accepted);
+      giftNote=refused.length?'未开始：'+refused.map(result=>result.title+'（'+result.error+'）').join('、'):'已开始兑换';
+    }
+  }catch(error){
+    if(job.phase==='sending'){if(job.context===giftContext)giftNote='提交结果待确认，请查看兑换记录。'+error.message;}
+    else if(giftConfirmationActive(job)){job.phase='error';paintGiftConfirmation(job,'无法核对范围：'+error.message);}
+  }finally{
+    if(job.phase==='sending'){
+      giftStarting=false;if(giftConfirmation===job)giftConfirmation=null;await refreshGiftCodes();
+    }
+  }
 };

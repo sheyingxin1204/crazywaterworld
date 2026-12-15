@@ -14,7 +14,7 @@ assert.match(script,/el\('button',null,'重试'\)/,'重试按钮沿用无class�
 const deferred=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};};
 const tick=async()=>{for(let i=0;i<15;i++)await Promise.resolve();};
 const record=code=>({code,status:'success',detail:'金币 ×10',at:'2026-11-19T00:00:00Z',retryable:false});
-function fixture(accountList=[{id:'a',title:'账号A',paused:false,running:false,connected:false,counts:{},total:0,available:2,autoRedeem:false}]){
+function fixture(accountList=[{id:'a',title:'账号A',paused:false,running:false,connected:false,counts:{},total:0,available:1,autoRedeem:false}]){
   const env={nodes:new Map(),accounts:accountList,channels:[],calls:[],downloads:[],timers:[],csvVersion:'page-1',csvError:null,blobReads:0};
   class Node{
     constructor(tag='div'){this.tagName=tag;this.textContent='';this.children=[];this.attributes={};this.value='';this.disabled=false;this.checked=false;this.open=false;this.classList={contains:()=>false};}
@@ -61,7 +61,7 @@ function fixture(accountList=[{id:'a',title:'账号A',paused:false,running:false
       return {enabled:body.enabled};
     }
     if(url.pathname==='/api/gift-codes')return env.records(url.searchParams);
-    if(url.pathname==='/api/gift-codes/redeem')return {accepted:body.accounts.length,results:body.accounts.map(id=>({id,title:id,accepted:true}))};
+    if(url.pathname==='/api/gift-codes/redeem'){if(env.redeemGate)await env.redeemGate;return {accepted:body.accounts.length,results:body.accounts.map(id=>({id,title:id,accepted:true}))};}
     if(url.pathname==='/api/gift-codes/retry')return {accepted:true};
     throw Error('unexpected '+path);
   };
@@ -225,9 +225,61 @@ await test('读取CSV期间改变筛选条件时丢弃旧导出',async()=>{
   e.node('gift-record-status').value='success';e.node('gift-record-status').onchange();await tick();gate.resolve();await job;
   assert.equal(e.downloads.length,0);
 });
-await test('兑换只在点击后提交共享码库及选择账号',async()=>{
-  const e=fixture();await e.api.refresh();assert.equal(e.calls.some(row=>row.path.endsWith('/redeem')),false);
+await test('兑换先显示范围，确认只提交一次，取消保留账号选择',async()=>{
+  const e=fixture();await e.api.refresh();
   await e.node('gift-code-start').onclick();
+  assert.equal(e.calls.some(row=>row.path.endsWith('/redeem')),false);
+  assert.equal(e.node('gift-redeem-dialog').open,true);
+  assert.match(e.node('gift-redeem-summary').textContent,/1 个账号 · 1 种礼包码 · 预计 1 次兑换/);
+  e.node('gift-redeem-cancel').onclick();
+  assert.equal(e.node('gift-redeem-dialog').open,false);
+  assert.equal(e.node('gift-account-list').firstChild.firstChild.checked,true);
+  await e.node('gift-code-start').onclick();
+  e.accounts[0].connected=true;
+  const gate=deferred();e.redeemGate=gate.promise;
+  const sending=e.node('gift-redeem-confirm').onclick();await tick();
+  await e.node('gift-redeem-confirm').onclick();
+  assert.equal(e.calls.filter(row=>row.path.endsWith('/redeem')).length,1);
+  gate.resolve();await sending;
   assert.deepEqual(e.calls.find(row=>row.path.endsWith('/redeem')).body,{confirm:true,library:true,accounts:['a']});
+});
+
+await test('兑换范围变化后必须再次确认，数量未同步或账号暂停时不提交',async()=>{
+  const e=fixture();await e.api.refresh();await e.node('gift-code-start').onclick();
+  e.library.push({code:'NEW',eligible:true,expiresAt:null});e.accounts[0].available=2;
+  await e.node('gift-redeem-confirm').onclick();
+  assert.equal(e.calls.some(row=>row.path.endsWith('/redeem')),false);
+  assert.match(e.node('gift-redeem-notice').textContent,/范围已变化/);
+  assert.match(e.node('gift-redeem-summary').textContent,/2 种礼包码 · 预计 2 次/);
+  e.accounts[0].paused=true;
+  await e.node('gift-redeem-confirm').onclick();
+  assert.equal(e.node('gift-redeem-confirm').disabled,true);
+  assert.equal(e.calls.some(row=>row.path.endsWith('/redeem')),false);
+  e.node('gift-redeem-cancel').onclick();
+  e.accounts[0].paused=false;e.accounts[0].available=null;
+  await e.node('gift-code-start').onclick();
+  assert.match(e.node('gift-redeem-notice').textContent,/数量待核对/);
+  assert.equal(e.node('gift-redeem-confirm').disabled,true);
+});
+
+await test('取消待返回的范围读取或切号后，迟到回复不恢复确认窗口',async()=>{
+  const e=fixture([{id:'a',title:'A',available:1},{id:'b',title:'B',available:1}]);await e.api.refresh();
+  const gate=deferred();e.initialGate=gate.promise;
+  const loading=e.node('gift-code-start').onclick();await tick();
+  e.node('gift-redeem-cancel').onclick();gate.resolve();await loading;
+  assert.equal(e.node('gift-redeem-dialog').open,false);
+  assert.equal(e.calls.some(row=>row.path.endsWith('/redeem')),false);
+  delete e.initialGate;
+  await e.node('gift-code-start').onclick();e.api.switchAccount('b');await tick();
+  assert.equal(e.node('gift-redeem-dialog').open,false);
+  assert.equal(e.api.state().giftViewed,'b');
+});
+
+await test('待确认记录始终没有重试入口，重试明确绑定查看账号',async()=>{
+  const e=fixture();e.records=()=>({rows:[{code:'UNKNOWN',status:'unknown',detail:'等待核对',retryable:true},{code:'LIMITED',status:'rejected',detail:'请求过于频繁',retryable:true}],total:2,pages:1,page:1});
+  await e.api.refresh();
+  const rows=e.node('gift-code-history').children;
+  assert.equal(rows[0].children[4].children.length,0);
+  assert.equal(rows[1].children[4].firstChild.textContent,'重试');
 });
 console.log(`礼包码界面专项 ${passed}/${passed} 通过（离线模拟，零游戏请求）`);
