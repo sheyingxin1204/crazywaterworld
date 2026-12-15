@@ -103,7 +103,7 @@ try {
         ]) {
           actions.setStatus('first', status);
           await Promise.resolve();
-          heights.push(document.querySelector('.headline').getBoundingClientRect().height);
+          heights.push(document.querySelector('header').getBoundingClientRect().height);
         }
       } finally {
         actions.setStatus('first', original);
@@ -114,7 +114,8 @@ try {
     if (width === 1280) {
       const brand = await page.locator('.mast').boundingBox();
       const picker = await page.locator('#account-picker').boundingBox();
-      assert.ok(picker.y < brand.y + brand.height, '桌面账号工具栏与标题保持同一行');
+      const start = await page.locator('#loop-toggle').boundingBox();
+      assert.ok(picker.y >= brand.y + brand.height - 1 && Math.abs(picker.y-start.y)<5, '内页角色栏在导航下方，切号和启停保持同一行');
     }
 
     // No render function is called: a store update must reach all DOM consumers.

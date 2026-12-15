@@ -134,7 +134,7 @@ function TaskList({ account }: { account: string }) {
     <Card>
       <CardHeader>
         <CardTitle>
-          <h2>日常任务</h2>
+          <h2>今日进度</h2>
         </CardTitle>
         {tasks && (
           <CardDescription>
@@ -156,6 +156,14 @@ function TaskList({ account }: { account: string }) {
         </CardAction>
       </CardHeader>
       <CardContent>
+        {tasks && tasks.length > 0 && (
+          <progress
+            className="daily-meter"
+            aria-label="今日完成进度"
+            value={completed}
+            max={tasks.length}
+          />
+        )}
         <p role="status" className="dim mb-2 empty:hidden">
           {notice || (busy ? "正在读取任务进度…" : "")}
         </p>

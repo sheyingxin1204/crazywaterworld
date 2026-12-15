@@ -1,0 +1,713 @@
+/* Shared surfaces use the current theme; keep map coordinates and lineup geometry intact. */
+body[data-island] {
+  --coast-shadow: 0 4px 16px rgb(35 68 65 / 5%);
+  --tide: color-mix(in srgb, var(--accent) 55%, var(--card));
+  --sea-line: color-mix(in srgb, var(--ocean) 28%, var(--border));
+}
+body[data-island] :where(main, dialog) {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+body[data-island]
+  :where([data-slot="card"], .config-sheet, .config-preview, .activity-tabs) {
+  background: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: var(--coast-shadow);
+  border-radius: 18px;
+}
+body[data-island]
+  :where([data-slot="card-title"], .config-preview-head h3, .activity-heading) {
+  font: 800 clamp(17px, 1.24vw, 21px) / 1.45 var(--serif);
+  color: var(--ink);
+}
+body[data-island] :where([data-slot="card-header"]) {
+  row-gap: 8px;
+}
+body[data-island] :where([data-slot="button"]:not([data-size^="icon"])) {
+  font-weight: 600;
+}
+body[data-island]
+  :where(main, dialog)
+  [data-slot="button"][data-variant="outline"] {
+  color: var(--ocean);
+  border-color: var(--sea-line);
+  box-shadow: none;
+}
+body[data-island]
+  :where(main, dialog)
+  [data-slot="button"][data-variant="outline"]:hover {
+  background-color: var(--accent);
+}
+body[data-island]
+  :where(button, summary, input, select, a, textarea):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+body[data-island] :where(input, textarea, select) {
+  accent-color: var(--ocean);
+}
+body[data-island] :where(input, select, textarea, button):disabled {
+  cursor: not-allowed;
+}
+body[data-island] :where(main, dialog) :where(th) {
+  color: var(--ocean);
+  background: var(--tide);
+  font-weight: 600;
+}
+body[data-island] :where(main, dialog) :where(tbody tr:hover) {
+  background: var(--tide);
+}
+body[data-island] .chip {
+  font-weight: 600;
+}
+body[data-island] :is(.config-tabs, .resource-tabs, .log-filter) {
+  background: var(--card);
+  border: 1px solid var(--border);
+  padding: 4px;
+  gap: 4px;
+  border-radius: 14px;
+  min-height: 46px;
+}
+body[data-island] :is(.config-tabs, .resource-tabs, .log-filter) > button {
+  border-radius: 10px;
+  color: var(--muted-foreground);
+  padding-inline: 15px;
+  min-height: 34px;
+}
+body[data-island]
+  :is(.config-tabs, .resource-tabs, .log-filter)
+  > button:is(
+    [aria-current="page"],
+    [aria-selected="true"],
+    [aria-pressed="true"]
+  ) {
+  color: var(--primary-foreground);
+  background: var(--primary);
+  box-shadow: none;
+}
+
+body[data-island] #tab-overview > .grid {
+  gap: 22px;
+}
+body[data-island] #tab-overview [data-slot="card-title"] {
+  color: var(--ocean);
+}
+body[data-island] .overview-task-group {
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  margin-top: 10px;
+  background: var(--card);
+}
+body[data-island] .overview-task-group > summary {
+  padding: 13px 16px;
+  color: var(--ink);
+  font-weight: 600;
+}
+body[data-island] .overview-task-group[open] > summary {
+  background: var(--tide);
+  color: var(--ocean);
+  border-radius: 12px 12px 0 0;
+}
+body[data-island] .overview-task-filter {
+  padding-bottom: 10px;
+}
+
+/* Daily tasks and materials */
+#daily-tasks-root [data-slot="card-header"] h2 {
+  font: inherit;
+  margin: 0;
+}
+#daily-tasks-root [data-slot="card-description"] {
+  color: var(--ocean);
+  font-weight: 600;
+}
+#daily-tasks-root tbody td {
+  padding-block: 15px;
+}
+#daily-tasks-root .daily-meter {
+  display: block;
+  appearance: none;
+  width: 100%;
+  height: 8px;
+  border: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  accent-color: var(--ocean);
+  margin-bottom: 22px;
+}
+.daily-meter::-webkit-progress-bar {
+  background: var(--muted);
+}
+.daily-meter::-webkit-progress-value {
+  background: #18b6a4;
+  border-radius: 12px;
+}
+body[data-island]
+  :is(.inventory-item, .factory-slot, .guild-mutual-panel, .activity-task) {
+  background: var(--card);
+  border-color: var(--border);
+  border-radius: 13px;
+}
+body[data-island] .inventory-item:hover {
+  border-color: var(--sea-line);
+  box-shadow: var(--coast-shadow);
+}
+body[data-island] #inventory-tabs [aria-selected="true"] {
+  color: var(--ocean);
+  background: var(--accent);
+  font-weight: 600;
+}
+body[data-island] .inventory-amount {
+  color: var(--ocean);
+  font-weight: 700;
+}
+body[data-island]
+  :is(.inventory-empty, .factory-empty, .silicon-empty, .account-empty) {
+  background: var(--tide);
+  padding: 22px;
+  border-radius: 14px;
+  border: 1px dashed var(--sea-line);
+}
+
+/* Base, world and guild information */
+body[data-island]
+  :is(
+    .world-farm-section,
+    .world-factory-section,
+    .production-plan-summary,
+    .guild-aid-toolbar,
+    .guild-tech-overview,
+    .world-fuel-summary
+  ) {
+  border-radius: 12px;
+  padding: 14px;
+  background-color: var(--tide);
+}
+body[data-island]
+  :is(
+    .factory-slot-header,
+    .guild-tech-name,
+    .world-map-detail-heading,
+    .silicon-mine-heading,
+    .resource-fields-type-name
+  ) {
+  font-weight: 700;
+  color: var(--ink);
+}
+body[data-island]
+  :is(
+    .factory-finish,
+    .guild-aid-total,
+    .silicon-countdown,
+    .resource-fields-yield
+  ) {
+  color: var(--ocean);
+}
+body[data-island]
+  :is(.world-map-toolbar, .resource-fields-toolbar, .silicon-toolbar) {
+  padding: 12px;
+  gap: 10px;
+  border-radius: 12px;
+  background: var(--tide);
+}
+body[data-island] .world-map-stage {
+  border: 1px solid var(--sea-line);
+  border-radius: 14px;
+}
+body[data-island] .world-map-legend {
+  row-gap: 8px;
+  padding-block: 6px;
+}
+body[data-island]
+  :is(
+    .silicon-stat,
+    .silicon-mine,
+    .resource-fields-type,
+    .world-fleet-card,
+    .guild-tech-group
+  ) {
+  border-color: var(--sea-line);
+  border-radius: 13px;
+  background-color: var(--card);
+}
+body[data-island] :is(.resource-fields-type-summary, .silicon-summary) {
+  gap: 12px;
+}
+body[data-island] :is(.world-map-stats, .guild-tech-group) > :where(summary) {
+  color: var(--ocean);
+}
+body[data-island]
+  :is(.guild-aid-panel, .guild-mutual-panel, .guild-tech-group) {
+  box-shadow: var(--coast-shadow);
+}
+
+/* Account management, channels and role-specific forms */
+body[data-island] .account-page-heading {
+  padding-block: 0 6px;
+}
+body[data-island] .account-page-title > :where(h2) {
+  font: 800 19px var(--serif);
+  margin: 0;
+}
+body[data-island] #account-count {
+  padding: 4px 11px;
+  background: var(--accent);
+  color: var(--ocean);
+  border-radius: 18px;
+}
+body[data-island] .account-card {
+  position: relative;
+  gap: 18px;
+  min-width: 0;
+}
+body[data-island] .account-card.on {
+  border-color: var(--ocean);
+  box-shadow: 0 0 0 1px var(--sea-line);
+}
+body[data-island] .account-card-heading [data-account-field="title"] {
+  font: 800 19px / 1.4 var(--serif);
+}
+body[data-island] .account-card-data {
+  padding: 16px;
+  background: var(--tide);
+  gap: 13px;
+  border-radius: 13px;
+}
+body[data-island] .account-card-data dd {
+  font-weight: 600;
+}
+body[data-island] .account-card-actions {
+  gap: 6px;
+}
+body[data-island] .account-channel {
+  border-radius: 14px;
+}
+body[data-island] .account-channel svg {
+  color: var(--ocean);
+}
+body[data-island] .account-channel:first-child {
+  background-color: var(--tide);
+  border-color: var(--ocean);
+}
+body[data-island] .account-add-footer {
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+
+/* Activities and gift tools */
+body[data-island] .activity-toolbar {
+  gap: 10px;
+}
+body[data-island] .activity-tabs {
+  padding: 10px;
+  min-width: 0;
+}
+body[data-island] .activity-tab {
+  border-radius: 10px;
+  padding: 12px;
+}
+body[data-island] .activity-tab[aria-selected="true"] {
+  background: var(--accent);
+  color: var(--ocean);
+  border-color: var(--sea-line);
+}
+body[data-island] .activity-tab-name {
+  font-weight: 650;
+}
+body[data-island] .activity-auto {
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--tide);
+}
+body[data-island]
+  :is(.gift-library-toolbar, .gift-record-toolbar, .gift-redeem-actions) {
+  padding: 12px;
+  gap: 10px;
+  background: var(--tide);
+  border-radius: 12px;
+}
+body[data-island] .gift-account:has(input:checked) {
+  color: var(--ocean);
+  border-color: var(--sea-line);
+  background: var(--accent);
+}
+body[data-island] .gift-record-pagination {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+
+/* Preserve the editor's measured slot sizes, scrolling and drag targets. */
+body[data-island]
+  :is(.lineup-viewer-footer, .lineup-editor-footer, .lineup-roster-tools) {
+  background-color: var(--card);
+  border-color: var(--rule);
+}
+body[data-island] :is(.lineup-preset, .lineup-viewer-details, .lineup-hero) {
+  border-color: var(--border);
+  border-radius: 12px;
+}
+body[data-island] .lineup-hero[aria-pressed="true"] {
+  border-color: var(--ocean);
+  background: var(--accent);
+}
+body[data-island]
+  :is(
+    .progression-row,
+    .trial-run-controls,
+    .trial-lineup-controls,
+    .pirate-manual-choices
+  ) {
+  gap: 12px;
+}
+body[data-island] .trial-next {
+  color: var(--ocean);
+  font-weight: 600;
+}
+body[data-island]
+  :is(
+    #stage-view,
+    #trial-view,
+    #pirate-manual-view,
+    #crafting-view,
+    #guild-tech-view
+  ):empty {
+  display: none;
+}
+
+/* Shared modal, logs and command search surfaces */
+body[data-island] dialog {
+  color: var(--foreground);
+  background: var(--popover);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  box-shadow: 0 22px 70px #031e3040;
+}
+body[data-island] dialog::backdrop {
+  background: rgb(4 34 50 / 46%);
+}
+body[data-island]
+  dialog
+  :is([data-slot="dialog-title"], .journal-title, #config-history-title) {
+  color: var(--ink);
+  font: 800 21px / 1.4 var(--serif);
+}
+body[data-island]
+  :is(#account-picker-list, #theme-menu, .account-menu-content) {
+  border-radius: 12px;
+  box-shadow: 0 12px 32px #04263720;
+}
+body[data-island] .console-quick-option[aria-selected="true"] {
+  background: var(--accent);
+  color: var(--ocean);
+}
+body[data-island] #log-count {
+  background: var(--accent);
+  color: var(--ocean);
+}
+body[data-island] .log-detail-text {
+  background: var(--tide);
+  border-radius: 10px;
+}
+body[data-island] .log-meta time {
+  font-variant-numeric: tabular-nums;
+}
+body[data-island] .log-account-filter[aria-pressed="true"] {
+  border-color: var(--ocean);
+}
+@media (max-width: 768px) {
+  body[data-island] :where([data-slot="card"], dialog) {
+    border-radius: 14px;
+  }
+  body[data-island] :is(.config-tabs, .resource-tabs, .log-filter) > button {
+    padding-inline: 8px;
+  }
+
+  body[data-island] .activity-tabs {
+    padding: 6px;
+  }
+  body[data-island] .account-card-data {
+    padding: 12px;
+  }
+  body[data-island]
+    :is(
+      .world-map-toolbar,
+      .resource-fields-toolbar,
+      .silicon-toolbar,
+      .gift-record-toolbar,
+      .gift-library-toolbar
+    ) {
+    padding: 8px;
+    gap: 6px;
+  }
+}
+
+/* Configuration keeps a single field tree for every screen size. */
+#config-root .config-toolbar {
+  gap: 12px;
+  padding: 12px 0;
+  background: var(--paper);
+}
+#config-root #config-account-name {
+  font-weight: 700;
+  color: var(--ink);
+}
+#config-root #config-state:not([data-dirty="true"]) {
+  color: var(--ocean);
+}
+#config-root .config-tabs {
+  margin: 0 0 16px;
+  min-height: 50px;
+}
+#config-root .config-tabs button {
+  height: 40px;
+  font-weight: 600;
+  gap: 8px;
+}
+#config-root .config-tabs svg {
+  width: 18px;
+  height: 18px;
+}
+#config-root .config-families {
+  background: var(--tide);
+  border-radius: 18px 18px 0 0;
+  height: 48px;
+  gap: 18px;
+}
+#config-root .config-families button[aria-selected="true"] {
+  color: var(--ocean);
+  font-weight: 700;
+}
+#config-root .config-row {
+  padding-block: 9px;
+  min-height: 46px;
+  gap: 8px 18px;
+}
+#config-root .config-row:not(.is-wide)[data-kind="switch"] {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+#config-root .config-row:focus-within {
+  background: var(--tide);
+}
+#config-root .config-label-line:has([role="status"]:not([hidden])) {
+  display: flex;
+  flex-wrap: wrap;
+}
+#config-root .config-label-line [role="status"] {
+  flex-basis: 100%;
+  color: var(--warning);
+  font-size: 13px;
+}
+#config-root .config-label-line .inline-link {
+  margin-left: 10px;
+  color: var(--ocean);
+}
+#config-root .config-module-control .config-label {
+  color: var(--ocean);
+  font-weight: 700;
+}
+#config-root .config-subheading {
+  color: var(--ink);
+  font: 800 17px / 1.6 var(--serif);
+}
+#config-root .config-children {
+  border-left: 3px solid var(--sea-line);
+  background: var(--tide);
+  border-radius: 0 12px 12px 0;
+}
+#config-root .config-preview-head h3 {
+  font-weight: 750;
+  color: var(--ink);
+}
+#config-usage {
+  font-size: 14px;
+  line-height: 1.85;
+  overflow-wrap: anywhere;
+}
+#config-usage > div:last-child {
+  padding: 12px;
+  margin-top: 10px;
+  border-radius: 10px;
+  background: var(--tide);
+  color: var(--ocean);
+}
+#config-preview-result {
+  overflow: auto;
+  max-width: 100%;
+}
+#config-root .config-actions button {
+  gap: 6px;
+}
+#config-root .config-select {
+  background-color: var(--card);
+}
+#config-root .config-sheet {
+  min-width: 0;
+}
+@media (min-width: 960px) {
+  #config-root
+    :is([data-config-panel], #config-base-sections):has(
+      > .config-subtabs:not([hidden])
+    ) {
+    display: grid;
+    grid-template-columns: 168px minmax(0, 1fr);
+    align-items: start;
+  }
+  #config-fields .config-subtabs:not([hidden]) {
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 12px 10px;
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    border-radius: 16px 0 0 16px;
+    background: var(--muted);
+    align-self: stretch;
+    overflow: visible;
+  }
+  #config-fields .config-subtabs button {
+    justify-content: flex-start;
+    font-weight: 550;
+    line-height: 1.45;
+    white-space: normal;
+    text-align: left;
+    width: 100%;
+    min-height: 38px;
+    height: auto;
+    border-radius: 10px;
+    padding: 8px 10px;
+  }
+  #config-fields .config-subtabs button[aria-selected="true"] {
+    color: var(--ocean);
+    background: var(--card);
+    box-shadow: var(--coast-shadow);
+  }
+}
+@media (min-width: 1320px) {
+  #config-root {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 27%);
+    align-items: start;
+    column-gap: 20px;
+  }
+  #config-root
+    > :is(.config-toolbar, .config-message, .config-tabs, .config-ranking) {
+    grid-column: 1 / -1;
+  }
+  #config-form {
+    grid-row: 4;
+    grid-column: 1;
+    min-width: 0;
+  }
+  #config-root .config-preview:not(.config-ranking) {
+    grid-column: 2;
+    grid-row: 4;
+    position: sticky;
+    top: calc(var(--header-h) + 85px);
+    margin: 0;
+    min-width: 0;
+    max-height: calc(100dvh - var(--header-h) - 110px);
+    overflow: auto;
+    padding: 18px;
+  }
+  #config-root .config-toolbar {
+    grid-row: 1;
+  }
+  #config-weekly-ranking {
+    grid-row: 5;
+  }
+  #config-message {
+    grid-row: 2;
+  }
+  #config-root .config-tabs {
+    grid-row: 3;
+  }
+  #config-root .config-preview-controls {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    width: 100%;
+  }
+  #config-preview-scope {
+    width: 100%;
+  }
+  #config-preview {
+    grid-column: 1 / -1;
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+}
+@media (max-width: 768px) {
+  #config-root .config-actions {
+    gap: 5px;
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+  #config-root .config-actions button {
+    padding-inline: 8px;
+  }
+  #config-root .config-actions svg,
+  #config-root .config-tabs svg {
+    display: none;
+  }
+  #config-root .config-tabs {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr)) max-content;
+    overflow-x: auto;
+    padding: 3px;
+    gap: 2px;
+    min-height: 48px;
+  }
+  #config-root .config-tabs button {
+    padding-inline: 3px;
+    white-space: nowrap;
+    flex: none;
+  }
+  #config-root .config-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+    position: relative;
+    top: auto;
+  }
+  #config-root .config-families {
+    gap: 6px;
+    overflow-x: auto;
+  }
+  #config-root .config-row {
+    gap: 8px;
+    padding-block: 10px;
+  }
+  #config-root .config-subtabs {
+    min-height: 50px;
+  }
+  #config-root .config-subtabs button {
+    min-height: 36px;
+  }
+}
+
+.preview-jump {
+  display: none;
+}
+@media (max-width: 1319px) {
+  .preview-jump {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-inline-start: auto;
+    color: var(--ocean);
+    cursor: pointer;
+    min-height: 40px;
+    white-space: nowrap;
+  }
+  .preview-jump svg {
+    width: 16px;
+    height: 16px;
+  }
+}
+@media (max-width: 768px) {
+  .island-title:has(.preview-jump) {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .island-title:has(.preview-jump) p {
+    display: none;
+  }
+}

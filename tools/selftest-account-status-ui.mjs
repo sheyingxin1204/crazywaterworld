@@ -471,8 +471,7 @@ await test('挂机和托管按钮分别覆盖空闲、运行、暂停、顶号�
     env.node('tab-overview').classList.add('hidden');
     env.api.renderHostingControl();
     assert.equal(env.node('account-pause').textContent,
-      ['断开连接', '停止并断开'].includes(hostingLabel) ? '暂停托管' : hostingLabel,
-      '首页以外保留原托管文案');
+      hostingLabel, '内页沿用首页的启停语义');
   }
   assert.equal(fixture([]).node('account-pause').disabled, true);
   assert.equal(fixture([]).node('loop-toggle').disabled, true);

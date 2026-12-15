@@ -20,7 +20,9 @@ GameClient.prototype.connect = async () => { connections++; throw new Error('导
 const account = 'navigation-browser', label = '导航验收账号';
 saveStore({ activeId: account, accounts: [{ id: account, label, url: 'wss://fixture.invalid', login: {},
   automation: { enabled: false, autoStart: false, paused: true } }] });
-saveAutomationSettings(account, defaultSettings(), { revision: 0 });
+const settings = defaultSettings();
+settings.building.collect = true;
+saveAutomationSettings(account, settings, { revision: 0 });
 const baseline = loadAutomationSettings(account);
 const app = createConsole({ port: 0, protocol: {} });
 let browser;
@@ -44,9 +46,9 @@ try {
     });
     const tab = async (id, resource) => {
       await page.locator('#account-picker-title').filter({ hasText: label }).waitFor();
-      await page.locator('#tabs [data-tab="' + id + '"][aria-current="page"]').waitFor();
+      await page.locator('#tabs [data-tab="' + id + '"][aria-current="page"]').waitFor({state:'attached'});
       await page.locator('#tab-' + (resource || id)).waitFor({ state: 'visible' });
-      if (resource) await page.locator('[data-resource-tab="' + resource + '"][aria-current="page"]').waitFor();
+      if (resource) await page.locator('[data-resource-tab="' + resource + '"][aria-current="page"]').waitFor({state:'attached'});
     };
     const config = async (category, group) => {
       await tab('settings');
@@ -54,7 +56,16 @@ try {
       await page.locator('#config-group-' + group).waitFor({ state: 'visible' });
       await page.locator('#config-state').filter({ hasText: '配置已同步' }).waitFor();
     };
-    const main = async id => { await page.locator('#tabs [data-tab="' + id + '"]').click(); };
+    const main = async id => {
+      if(id==='resources'){
+        await page.locator('#console-quick-open').click();
+        await page.locator('#console-quick-query').fill('杂项');
+        await page.getByRole('option').filter({hasText:'杂项'}).first().click();
+      } else if(id==='activities'){
+        await page.locator('.harbor-more').click();
+        await page.locator('#home-menu .menu-activities').click();
+      } else await page.locator('#tabs [data-tab="' + id + '"]').click();
+    };
     const cityWar = async () => {
       await main('settings');
       await page.locator('[data-config-tab="world"]').click();
@@ -123,6 +134,14 @@ try {
     assert.deepEqual(await page.locator('[data-resource-tab]').allTextContents(), ['联盟', '仓库', '英雄与装备', '礼包兑换', '日常任务']);
     await main('settings');
     await config('base', 'building');
+    const blocked = page.locator('#config-field-building-collect-note');
+    await blocked.filter({hasText:/基地执行总开关、建筑总开关/}).waitFor();
+    await blocked.getByRole('button', {name:'定位开关'}).click();
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'config-field-loop-world');
+    if (name === 'mobile') {
+      await page.locator('.preview-jump').click();
+      assert.equal(await page.evaluate(()=>document.activeElement.id),'config-preview-scope');
+    }
     await page.reload();
     await config('base', 'building');
 
@@ -154,7 +173,8 @@ try {
 
     await cityWar();
     await main('resources');
-    await page.locator('[data-resource-tab="heroes"]').click();
+    if(await page.locator('.harbor-heroes').isVisible()) await page.locator('.harbor-heroes').click();
+    else {await page.locator('.harbor-more').click();await page.locator('#home-menu .menu-heroes').click();}
     await tab('resources', 'heroes');
     assert.equal(new URL(page.url()).hash, '');
     await main('settings');
@@ -164,11 +184,12 @@ try {
     await tab('resources', 'heroes');
     await page.reload();
     await tab('resources', 'heroes');
-    await page.locator('[data-resource-tab="dailies"]').click();
+    await page.locator('.harbor-daily').click();
     await page.reload();
     await tab('resources', 'dailies');
     await page.locator('#tab-dailies').getByText('账号已暂停，请先恢复托管').waitFor();
-    await page.locator('[data-resource-tab="heroes"]').click();
+    if(await page.locator('.harbor-heroes').isVisible()) await page.locator('.harbor-heroes').click();
+    else {await page.locator('.harbor-more').click();await page.locator('#home-menu .menu-heroes').click();}
 
     // 活动独立为顶级页面，返回杂项继续显示原子页。
     await main('activities');
@@ -222,6 +243,46 @@ try {
     await page.reload();
     await tab('overview');
     assert.equal(new URL(page.url()).hash, '');
+    // Use the public navigation for each view. No fixture script may force a route.
+    const shell = page.locator('#island-root');
+    const chooseMore = async key => {
+      await page.locator('.harbor-more').click();
+      await page.locator('#home-menu .menu-' + key).click();
+    };
+    const verifyShell = async (route, title) => {
+      await shell.getByRole('heading', { name: title, exact: true }).waitFor();
+      await page.locator('#tab-' + route).waitFor();
+      assert(await page.locator('#account-picker-trigger').isVisible(), route);
+      assert.equal(await page.locator('#account-pause').textContent(), '恢复托管');
+      assert.equal(await page.locator('#tabs').count(), 1);
+      assert.equal(await page.locator('#account-picker-list').count(), 1);
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name + ' ' + route + ' 无横向溢出');
+    };
+    if (name === 'mobile') await chooseMore('manual'); else await main('manual');
+    await verifyShell('manual','基地');
+    await shell.getByRole('button',{name:'仓库'}).click();
+    await verifyShell('inventory','仓库');
+    await page.locator('.harbor-daily').click();
+    await verifyShell('dailies','日常任务');
+    if (name === 'mobile') await chooseMore('heroes');
+    else await page.locator('.harbor-heroes').click();
+    await verifyShell('heroes','英雄与装备');
+    await shell.getByRole('button',{name:'我的阵容'}).click();
+    await verifyShell('lineups','我的阵容');
+    for (const [key,title] of [['stages','挑战'],['activities','活动中心'],['guild','联盟'],['giftcodes','礼包兑换'],['account','账号管理']]) {
+      await chooseMore(key);
+      await verifyShell(key,title);
+    }
+    await page.locator('.harbor-map').click();
+    await verifyShell('overview','世界地图');
+    await shell.getByRole('button',{name:'资源田'}).click();
+    await verifyShell('overview','资源田');
+    await page.reload();
+    await verifyShell('overview','资源田');
+    await shell.getByRole('button',{name:'硅矿'}).click();
+    await verifyShell('overview','硅矿');
+    await main('overview');
+    await page.locator('#home-root .harbor-summary').waitFor();
     await context.close();
     console.log('通过：' + name + ' 页头搜索位置、快捷键、配置项滚动定位、总览与仓库分类跳转，导航刷新恢复、深链与无效状态回退');
   }

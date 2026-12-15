@@ -131,7 +131,7 @@ await test('任意页签读取当前账号间隔，运行中修改先保存草�
   await f.load();
   assert.equal(f.node('loop-every').value, '60');
   assert.equal(f.node('loop-every').disabled, false);
-  assert.equal(f.node('account-pause').textContent, '暂停托管');
+  assert.equal(f.node('account-pause').textContent, '停止并断开');
   assert.equal(f.node('loop-toggle').textContent, '暂停挂机');
   f.node('loop-every').value = '120';
   assert.equal(await f.save(), true); await settle();

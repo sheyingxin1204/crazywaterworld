@@ -1,0 +1,443 @@
+import {
+  Anchor,
+  ArrowRight,
+  Boxes,
+  CalendarDays,
+  ChevronDown,
+  CircleUserRound,
+  Compass,
+  Factory,
+  Gift,
+  Handshake,
+  Layers,
+  Link2,
+  ListChecks,
+  Map as MapIcon,
+  Monitor,
+  Settings2,
+  Shield,
+  Swords,
+  UsersRound,
+} from "lucide-react";
+import { useLayoutEffect } from "react";
+import { createPortal } from "react-dom";
+import { createRoot } from "react-dom/client";
+import { useStore } from "zustand";
+import { getConsoleStore } from "../lib/console-store";
+import { navigate, openOverview } from "../lib/navigation";
+import "./shell.css";
+import "./sections.css";
+
+const pages = {
+  settings: [
+    "挂机配置",
+    Settings2,
+    "按角色自动保存，切换分组可查看各项执行条件。",
+  ],
+  manual: ["基地", Factory, "查看生产队列、居民订单与材料需求。"],
+  inventory: ["仓库", Boxes, "按物资分类查找库存和获取途径。"],
+  heroes: ["英雄与装备", Shield, "查看装备制造需求，管理养成计划与出战阵容。"],
+  lineups: ["我的阵容", UsersRound, "管理阵型、英雄站位和海兽搭配。"],
+  dailies: ["日常任务", ListChecks, "查看今日进度，按需执行单项任务。"],
+  activities: [
+    "活动中心",
+    CalendarDays,
+    "按开放时间查看活动、奖励与专属设置。",
+  ],
+  stages: ["挑战", Swords, "手动挑战与挂机配置独立，选择阵容后开始。"],
+  account: [
+    "账号管理",
+    CircleUserRound,
+    "每张卡片单独控制对应角色，不会切换其他账号。",
+  ],
+  guild: ["联盟", Handshake, "查看联盟求助、互助进度与科技等级。"],
+  giftcodes: ["礼包兑换", Gift, "选择兑换账号，管理礼包码与兑换记录。"],
+  "world-map-fleets": ["世界地图", MapIcon, "查看舰队、城池与海上资源。"],
+  "resource-fields-overview": [
+    "资源田",
+    Layers,
+    "查看占领情况、候选地块与产出。",
+  ],
+  "silicon-overview": ["硅矿", Anchor, "查看矿位与采集舰队。"],
+  "overview-task-groups": [
+    "运行概览",
+    Compass,
+    "查看已开启的任务、执行条件和运行结果。",
+  ],
+} as const;
+type Page = keyof typeof pages;
+
+const world: Page[] = [
+  "world-map-fleets",
+  "resource-fields-overview",
+  "silicon-overview",
+];
+const groups: Page[][] = [
+  ["manual", "inventory"],
+  ["heroes", "lineups"],
+  world,
+  ["stages", "activities", "guild", "giftcodes"],
+];
+const more: Page[] = [
+  "stages",
+  "lineups",
+  "activities",
+  "guild",
+  "inventory",
+  "giftcodes",
+  "resource-fields-overview",
+  "silicon-overview",
+  "overview-task-groups",
+  "account",
+];
+const currentPage = (key: string) =>
+  Object.hasOwn(pages, key) ? (key as Page) : undefined;
+
+function openPage(key: Page) {
+  if (world.includes(key) || key === "overview-task-groups") {
+    openOverview(key);
+  } else navigate(key);
+}
+function MenuLink({ id, current }: { id: Page; current?: Page }) {
+  const [title, Icon] = pages[id];
+  return (
+    <button
+      type="button"
+      className={`home-choice menu-${id}`}
+      aria-current={current === id ? "page" : undefined}
+      onClick={() => {
+        byId("home-menu")?.hidePopover();
+        openPage(id);
+      }}
+    >
+      <Icon aria-hidden="true" />
+      {id === "lineups" ? "阵容" : id === "heroes" ? "英雄" : title}
+    </button>
+  );
+}
+function HarborLinks({
+  current,
+  account,
+}: {
+  current?: Page;
+  account: string;
+}) {
+  const inWorld = current && world.includes(current);
+  const inHeroes = current === "heroes" || current === "lineups";
+  const inMore =
+    current &&
+    more.includes(current) &&
+    !inWorld &&
+    !inHeroes &&
+    current !== "account" &&
+    current !== "inventory";
+  return (
+    <>
+      <button
+        type="button"
+        className="harbor-daily"
+        aria-current={current === "dailies" ? "page" : undefined}
+        onClick={() => openPage("dailies")}
+      >
+        日常任务
+      </button>
+      <button
+        type="button"
+        className="harbor-heroes"
+        aria-current={inHeroes ? "page" : undefined}
+        onClick={() => openPage("heroes")}
+      >
+        英雄
+      </button>
+      <button
+        type="button"
+        className="harbor-map"
+        aria-current={inWorld ? "page" : undefined}
+        onClick={() => openPage("world-map-fleets")}
+      >
+        世界地图
+      </button>
+      <button
+        type="button"
+        className="harbor-more"
+        data-selected={inMore || undefined}
+        popoverTarget="home-menu"
+      >
+        更多
+        <ChevronDown aria-hidden="true" />
+      </button>
+      <div id="home-menu" popover="auto">
+        <MenuLink id="manual" current={current} />
+        <MenuLink id="heroes" current={current} />
+        <MenuLink id="world-map-fleets" current={current} />
+        {more.map((id) => (
+          <MenuLink key={id} id={id} current={current} />
+        ))}
+      </div>
+      <button
+        type="button"
+        className="profile-menu-trigger"
+        aria-label="账号快捷菜单"
+        popoverTarget="profile-menu"
+      >
+        <ChevronDown aria-hidden="true" />
+      </button>
+      <div id="profile-menu" popover="auto">
+        <button
+          type="button"
+          className="home-choice"
+          onClick={() => {
+            byId("profile-menu")?.hidePopover();
+            navigate("account");
+          }}
+        >
+          账号管理
+        </button>
+        <button
+          type="button"
+          className="home-choice"
+          onClick={() => {
+            byId("profile-menu")?.hidePopover();
+            navigate("account");
+            byId("account-add")?.click();
+          }}
+        >
+          添加账号
+        </button>
+        {account && (
+          <button
+            type="button"
+            className="home-choice"
+            onClick={() => {
+              byId("profile-menu")?.hidePopover();
+              navigate("account");
+              getConsoleStore()
+                .getState()
+                .actions.setView({ loginSettingsAccountId: account });
+            }}
+          >
+            登录设置
+          </button>
+        )}
+      </div>
+    </>
+  );
+}
+
+const pageArt: Partial<Record<Page, string>> = {
+  settings: "toolbox",
+  dailies: "teal",
+  manual: "building",
+  inventory: "wood",
+  account: "lighthouse",
+  activities: "gold",
+  giftcodes: "parcel",
+  guild: "coins",
+  "world-map-fleets": "map",
+  "resource-fields-overview": "wheat",
+};
+const shortcuts: Partial<Record<Page, [string, string]>> = {
+  manual: ["building", "建筑配置"],
+  heroes: ["heroes", "养成设置"],
+  dailies: ["rewards", "任务与领奖"],
+  lineups: ["progression", "阵容绑定"],
+  stages: ["progression", "挑战配置"],
+  guild: ["alliance", "联盟配置"],
+  inventory: ["resources", "资源设置"],
+};
+function PageTitle({ current, account }: { current: Page; account: string }) {
+  const [title, Icon, description] = pages[current];
+  const art = pageArt[current];
+  const shortcut = shortcuts[current];
+  const related = groups.find((list) => list.includes(current));
+  return (
+    <>
+      <div className="island-title">
+        {art ? (
+          <span aria-hidden="true" className={`island-art art-${art}`} />
+        ) : (
+          <Icon aria-hidden="true" className="island-emblem" />
+        )}
+        <div>
+          <h2>{title}</h2>
+          <p>{description}</p>
+        </div>
+        {current === "settings" && account && (
+          <button
+            className="preview-jump"
+            type="button"
+            onClick={() => {
+              const preview = byId("config-preview-scope");
+              preview?.scrollIntoView({ block: "center" });
+              preview?.focus({ preventScroll: true });
+            }}
+          >
+            执行预览
+            <ChevronDown aria-hidden="true" />
+          </button>
+        )}
+        {account && (related || shortcut) && (
+          <nav className="island-related" aria-label="相关页面">
+            {related?.map((page) => (
+              <button
+                type="button"
+                key={page}
+                aria-current={page === current ? "page" : undefined}
+                onClick={() => openPage(page)}
+              >
+                {pages[page][0]}
+              </button>
+            ))}
+            {shortcut && (
+              <a
+                className="island-config-link"
+                href={`#config-group-${shortcut[0]}`}
+              >
+                {shortcut[1]}
+                <ArrowRight aria-hidden="true" />
+              </a>
+            )}
+          </nav>
+        )}
+      </div>
+      {!account && current !== "account" && (
+        <button
+          className="island-empty"
+          type="button"
+          onClick={() => navigate("account")}
+        >
+          请先添加或导入账号
+          <ArrowRight aria-hidden="true" />
+        </button>
+      )}
+    </>
+  );
+}
+
+const byId = (id: string) => document.getElementById(id);
+function headerSlot(id: string) {
+  const slot = byId(id);
+  if (!slot) throw new Error("首页布局已更新，请刷新页面");
+  return slot;
+}
+const linksSlot = headerSlot("home-links");
+const nameSlot = headerSlot("home-name");
+const profileSlot = headerSlot("home-profile");
+
+function Shell() {
+  const store = getConsoleStore();
+  const account = useStore(store, (s) => s.currentAccountId) ?? "";
+  const page = useStore(store, (s) => s.view.page);
+  const area = useStore(store, (s) => s.view.area);
+  const current = currentPage(area ?? page);
+  const player = useStore(store, (s) => s.accountsById[account]);
+  const game = useStore(store, (s) => s.gameByAccount[account]);
+  const offline = useStore(store, (s) => s.disconnected.has(account));
+  const status = player?.status ?? {};
+  const role = game?.overview?.player ?? player?.lastSeen;
+  const connected =
+    !!status.connected && !offline && !status.paused && !status.loginBlocked;
+  const resume =
+    !!status.paused || (!!status.loginBlocked && !status.reconnecting);
+  const running = !!status.looping || !!status.reconnecting;
+  const mode = !account
+    ? "empty"
+    : resume
+      ? "resume"
+      : running
+        ? "running"
+        : connected
+          ? "online"
+          : "offline";
+  useLayoutEffect(() => {
+    document.body.dataset.island = mode;
+    if (!current) document.body.dataset.home = mode;
+    else delete document.body.dataset.home;
+    return () => {
+      delete document.body.dataset.island;
+      delete document.body.dataset.home;
+    };
+  }, [mode, current]);
+
+  return (
+    <>
+      {createPortal(
+        <HarborLinks current={current} account={account} />,
+        linksSlot,
+      )}
+      {createPortal(
+        role?.nickname || player?.label || player?.title || "欢迎登船",
+        nameSlot,
+      )}
+      {createPortal(
+        current && account ? (
+          <span className="role-server">
+            {role?.worldName || player?.loginWorldName || "区服待同步"}
+            {role?.level != null && ` · 等级 ${role.level}`}
+          </span>
+        ) : account ? (
+          <>
+            <div className="role-meta">
+              {role?.worldName || player?.loginWorldName || "区服待同步"}
+              <span>等级 {role?.level ?? "—"}</span>
+            </div>
+            <div className="role-tags">
+              <span className="harbor-chip" data-dim={!connected}>
+                <Link2 aria-hidden="true" />
+                {connected
+                  ? "已连接"
+                  : status.reconnecting
+                    ? "重连中"
+                    : status.state === "CONNECTING"
+                      ? "连接中"
+                      : "未连接"}
+              </span>
+              <span className="harbor-chip" data-dim={!running}>
+                <Monitor aria-hidden="true" />
+                {status.loopStopping
+                  ? "暂停中"
+                  : status.paused
+                    ? "已暂停"
+                    : status.loginBlocked
+                      ? "异地登录"
+                      : status.looping
+                        ? "挂机中"
+                        : "未挂机"}
+              </span>
+            </div>
+          </>
+        ) : (
+          <div className="empty-actions">
+            <button
+              className="join"
+              type="button"
+              onClick={() => {
+                navigate("account");
+                byId("account-add")?.click();
+              }}
+            >
+              添加账号
+            </button>
+            <button
+              className="harbor-link"
+              type="button"
+              onClick={() => {
+                navigate("account");
+                byId("import-accounts")?.click();
+              }}
+            >
+              导入备份
+            </button>
+          </div>
+        ),
+        profileSlot,
+      )}
+
+      {current && <PageTitle current={current} account={account} />}
+    </>
+  );
+}
+
+export function mountShell(host: HTMLElement) {
+  createRoot(host).render(<Shell />);
+}

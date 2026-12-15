@@ -480,8 +480,7 @@ try {
 
   await test("日常任务显示进度，按账号执行所选行并回读，花钻前可取消", async () => {
     await closeSettings();
-    await page.locator('#tabs [data-tab="resources"]').click();
-    await page.locator('[data-resource-tab="dailies"]').click();
+    await page.locator(".harbor-daily").click();
     const panel = page.locator("#tab-dailies");
     await panel.getByText("账号已暂停，请先恢复托管").waitFor();
     let claimed = false;
@@ -590,7 +589,9 @@ try {
       0,
     );
     assert.equal(
-      requests.filter((row) => row.url.includes("/ui/chunks/")).length,
+      requests.filter((row) =>
+        /\/ui\/chunks\/(home|daily-tasks|login-settings)-/.test(row.url),
+      ).length,
       0,
     );
     assert.equal(await page.locator("#login-settings-save").count(), 0);

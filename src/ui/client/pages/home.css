@@ -1,229 +1,6 @@
-/* 仅在首页启用航海布局，复用控制台的账号、启停和间隔输入。 */
-body[data-home] {
-  --paper: #fcf8f0;
-  --ink: #082b41;
-  --ocean: #006f70;
-  --rule: #e6ddcb;
-  --subtle: #554f44;
-  --serif:
-    "Noto Serif SC", "Source Han Serif SC", "Songti SC", "Microsoft YaHei UI",
-    serif;
-  --bar: clamp(60px, 4.34vw, 82px);
-  background: var(--paper);
-}
-html[data-theme="dark"] body[data-home] {
-  --paper: #0e212b;
-  --ink: #ecf4f4;
-  --ocean: #71e3d8;
-  --rule: #324752;
-  --subtle: #c2ced5;
-}
-body[data-home] header,
-#home-root {
-  color: var(--ink);
-  font: 600 clamp(16px, 1.4vw, 25px) / 1.45 var(--serif);
-}
-body[data-home] header {
-  display: flex;
-  position: relative;
-  flex-wrap: wrap;
-  align-items: center;
-  background: var(--paper);
-  border: none;
-  backdrop-filter: none;
-}
-body[data-home] .headline,
-body[data-home] #home-links {
-  display: contents;
-}
-body[data-home] .home-only {
-  display: block;
-}
-body[data-home] .mast {
-  padding-left: 3.45vw;
-  gap: 0.55vw;
-  height: var(--bar);
-}
-body[data-home] .mast h1 {
-  font-size: clamp(21px, 2.04vw, 38px);
-  font-weight: 900;
-  letter-spacing: 0.01em;
-}
-body[data-home] .mast > .lucide-sailboat {
-  width: 3.6vw;
-  height: 3.6vw;
-  min-width: 34px;
-  min-height: 34px;
-  stroke-width: 2.2;
-}
-body[data-home]
-  :is(
-    .mast-icon,
-    .brand-label,
-    .account-label,
-    #log-top-count,
-    #account-picker-status
-  ) {
+body[data-home] #account-picker-status {
   display: none;
 }
-body[data-home] #tabs {
-  position: static;
-  display: flex;
-  flex: 1;
-  align-items: center;
-  justify-content: space-evenly;
-  padding: 0 20vw 0 5vw;
-  gap: 0;
-  margin: 0;
-  overflow: visible;
-  border: 0;
-  background: none;
-}
-body[data-home]
-  #tabs
-  :is(.nav-tab, .harbor-daily, .harbor-map, .harbor-heroes, .harbor-more) {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.35em;
-  flex: none;
-  height: calc(var(--bar) - 14px);
-  padding: 0 0.6vw;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-  background: none;
-  font: 700 clamp(16px, 1.39vw, 25px) / 1.2 var(--serif);
-  color: inherit;
-  white-space: nowrap;
-  cursor: pointer;
-}
-body[data-home]
-  #tabs
-  :is(
-    .nav-tab svg:first-child,
-    .nav-short,
-    [data-tab]:not([data-tab="settings"]) .nav-full
-  ),
-body[data-home]
-  #tabs
-  .nav-tab:is(
-    [data-tab="resources"],
-    [data-tab="stages"],
-    [data-tab="lineups"],
-    [data-tab="activities"]
-  ) {
-  display: none;
-}
-body[data-home] #tabs [data-tab="settings"] .nav-full {
-  display: block;
-}
-body[data-home] #tabs .nav-tab[aria-current="page"] {
-  color: var(--ocean);
-  box-shadow: 0 4px #16b3a9;
-}
-body[data-home] #tabs button:hover {
-  color: var(--ocean);
-}
-.harbor-daily {
-  order: 1;
-}
-body[data-home] [data-tab="manual"] {
-  order: 2;
-}
-.harbor-heroes {
-  order: 3;
-}
-.harbor-map {
-  order: 4;
-}
-.harbor-more {
-  order: 5;
-}
-#home-menu {
-  inset: var(--bar) 21vw auto auto;
-  margin: 0;
-  background: var(--paper);
-  color: var(--ink);
-  border: 1px solid var(--rule);
-  border-radius: 12px;
-  box-shadow: 0 8px 24px #10273422;
-  padding: 6px;
-  min-width: 9em;
-  z-index: 50;
-}
-.home-choice {
-  padding: 0.5em 1em;
-  display: block;
-  width: 100%;
-  font-size: 0.85em;
-  text-align: left;
-  cursor: pointer;
-  border-radius: 7px;
-}
-.home-choice:hover {
-  background: var(--accent);
-}
-body[data-home] #tabs [data-tab="account"] {
-  position: absolute;
-  right: 2.2vw;
-  top: 0;
-  height: var(--bar);
-}
-body[data-home] #tabs [data-tab="account"]::before {
-  content: "";
-  width: clamp(38px, 3vw, 56px);
-  aspect-ratio: 1;
-  background: url("../assets/lighthouse.webp?inline") center / cover;
-  border-radius: 50%;
-}
-body[data-home] #tabs [data-tab="account"] svg.home-only {
-  width: 1em;
-  height: 1em;
-}
-body[data-home] :is(#console-quick-open, #theme-picker, #logs-open) {
-  position: absolute;
-  top: calc(var(--bar) / 2);
-  transform: translateY(-50%);
-  color: var(--ink);
-}
-body[data-home] :is(#console-quick-open, #theme-trigger, #logs-open) {
-  transition-property: background-color, color;
-  width: clamp(34px, 2.7vw, 50px);
-  height: clamp(34px, 2.7vw, 50px);
-  border: 0;
-  box-shadow: none;
-  background: transparent;
-  padding: 0;
-  gap: 0;
-}
-body[data-home] :is(#console-quick-open, #theme-trigger, #logs-open):hover {
-  background: var(--accent);
-}
-body[data-home] :is(#console-quick-open, #theme-trigger, #logs-open) .lucide {
-  display: block;
-  width: clamp(18px, 1.5vw, 28px);
-  height: clamp(18px, 1.5vw, 28px);
-}
-body[data-home] #logs-open {
-  right: 16.4vw;
-  font-size: 0;
-}
-body[data-home] #console-quick-open {
-  right: 13vw;
-}
-body[data-home] #theme-picker {
-  right: 9.6vw;
-  padding-right: 0.55vw;
-  border-right: 1px solid var(--rule);
-}
-body[data-home] #console-version-open {
-  position: absolute;
-  right: 2vw;
-  top: calc(var(--bar) + 12px);
-  z-index: 2;
-}
-
 body[data-home] .connection {
   order: 2;
   display: flex;
@@ -350,8 +127,8 @@ body[data-home] .loop-action .home-only {
   stroke: #ffcf58;
   pointer-events: none;
 }
-body[data-home="running"] .loop-action svg:first-child,
-body[data-home]:not([data-home="running"]) .loop-action svg:nth-child(2),
+body[data-home="running"] .loop-action .home-only:first-child,
+body[data-home]:not([data-home="running"]) .loop-action .home-only:nth-child(2),
 body[data-home="resume"] .loop-action,
 body[data-home="offline"] #account-pause,
 body[data-home="empty"]
@@ -471,12 +248,12 @@ body[data-home] .deck {
   width: 100%;
   padding: 0 0 48px;
 }
-body[data-home] #tab-overview > div:not(#home-root) {
+body[data-home] #tab-overview > .grid {
   max-width: 1350px;
   margin: 2vw auto 0;
   padding: 0 4vw;
 }
-body[data-home="empty"] #tab-overview > div:not(#home-root) {
+body[data-home="empty"] #tab-overview > .grid {
   display: none;
 }
 #world-map-fleets {
@@ -532,8 +309,7 @@ body[data-home="empty"] #tab-overview > div:not(#home-root) {
 .harbor-link:hover {
   text-decoration-thickness: 2px;
 }
-.harbor-link svg,
-.harbor-more svg {
+.harbor-link svg {
   width: 1.15em;
   height: 1.15em;
 }
@@ -594,15 +370,15 @@ body[data-home="empty"] #tab-overview > div:not(#home-root) {
 }
 .wood {
   left: 25%;
-  background-image: url("../assets/wood.webp?inline");
+  background-image: var(--art-wood);
 }
 .teal {
   left: 50%;
-  background-image: url("../assets/teal.webp?inline");
+  background-image: var(--art-teal);
 }
 .gold {
   left: 96%;
-  background-image: url("../assets/gold.webp?inline");
+  background-image: var(--art-gold);
 }
 .daily-row {
   min-height: 3.07em;
@@ -626,19 +402,19 @@ body[data-home="empty"] #tab-overview > div:not(#home-root) {
   background: center / contain no-repeat;
 }
 .parcel {
-  background-image: url("../assets/parcel.webp?inline");
+  background-image: var(--art-parcel);
 }
 .wheat {
-  background-image: url("../assets/wheat.webp?inline");
+  background-image: var(--art-wheat);
 }
 .toolbox {
-  background-image: url("../assets/toolbox.webp?inline");
+  background-image: var(--art-toolbox);
 }
 .coins {
-  background-image: url("../assets/coins.webp?inline");
+  background-image: var(--art-coins);
 }
 .map {
-  background-image: url("../assets/map.webp?inline");
+  background-image: var(--art-map);
 }
 .plan-focus {
   gap: 1.15em;
@@ -657,7 +433,7 @@ body[data-home="empty"] #tab-overview > div:not(#home-root) {
 .building-art {
   flex: 0 0 26%;
   height: 5.9em;
-  background: url("../assets/building.webp?inline") center / contain no-repeat;
+  background: var(--art-building) center / contain no-repeat;
 }
 .plan-focus > div {
   flex: 1;
@@ -699,21 +475,6 @@ body[data-home="empty"] #tab-overview > div:not(#home-root) {
 }
 
 @media (max-width: 1150px) {
-  body[data-home] #tabs {
-    padding-inline: 1vw 205px;
-  }
-  body[data-home] #logs-open {
-    right: 160px;
-  }
-  body[data-home] #console-quick-open {
-    right: 122px;
-  }
-  body[data-home] #theme-picker {
-    right: 78px;
-  }
-  body[data-home] #tabs [data-tab="account"] {
-    right: 10px;
-  }
   body[data-home] .connection {
     background-position: 18% center;
   }
@@ -731,27 +492,6 @@ body[data-home="empty"] #tab-overview > div:not(#home-root) {
   }
 }
 @media (max-width: 940px) {
-  body[data-home] #tabs {
-    flex-basis: 100%;
-    height: 44px;
-    padding: 0 2vw;
-    justify-content: space-between;
-  }
-  body[data-home]
-    #tabs
-    :is(.nav-tab, .harbor-daily, .harbor-map, .harbor-heroes, .harbor-more) {
-    height: 36px;
-    font-size: clamp(13px, 3.3vw, 16px);
-    flex-direction: row;
-    gap: 1px;
-  }
-  body[data-home] #tabs [data-tab="account"] {
-    height: var(--bar);
-  }
-  body[data-home] #home-menu {
-    top: calc(var(--bar) + 44px);
-    right: 2vw;
-  }
   body[data-home] .connection {
     background-position: left center;
   }
@@ -776,25 +516,6 @@ body[data-home="empty"] #tab-overview > div:not(#home-root) {
   }
 }
 @media (max-width: 768px) {
-  body[data-home] .mast {
-    gap: 5px;
-    padding-left: 12px;
-  }
-  body[data-home] .mast h1 {
-    font-size: clamp(17px, 4.5vw, 21px);
-  }
-  body[data-home] .mast > .lucide-sailboat {
-    min-width: 26px;
-    min-height: 26px;
-  }
-  body[data-home] #tabs {
-    overflow-x: auto;
-    overscroll-behavior-inline: contain;
-    gap: 6px;
-  }
-  body[data-home] #tabs [data-tab="account"]::before {
-    width: 32px;
-  }
   body[data-home] .connection {
     padding: 20px 0 calc(24vw + 17px) 5vw;
     min-height: 0;
@@ -879,34 +600,9 @@ body[data-home="empty"] #tab-overview > div:not(#home-root) {
   }
 }
 @media (max-width: 500px) {
-  body[data-home] #tabs .harbor-heroes,
-  body[data-home] #tabs [data-tab="manual"] {
-    display: none;
-  }
-  body[data-home] #tabs button.harbor-daily,
-  body[data-home] #tabs button.harbor-map,
-  body[data-home] #tabs .nav-tab,
-  body[data-home] #tabs .harbor-more {
-    font-size: clamp(14px, 3.8vw, 16px);
-  }
-  body[data-home] #tabs [data-tab="account"] {
-    right: 6px;
-  }
-  body[data-home] #theme-picker {
-    right: 60px;
-  }
-  body[data-home] #console-quick-open {
-    right: 110px;
-  }
-  body[data-home] #logs-open {
-    right: 157px;
-  }
   body[data-home] .connection {
     background-size: auto 34vw;
     padding-bottom: calc(34vw + 14px);
-  }
-  body[data-home] .mast h1 {
-    font-size: 16px;
   }
   .harbor-chip {
     padding-inline: 0.65em;
@@ -943,56 +639,14 @@ body[data-home="empty"] #tab-overview > div:not(#home-root) {
   }
 }
 @media (max-width: 365px) {
-  body[data-home] .mast > .lucide-sailboat {
-    display: none;
-  }
   body[data-home] .hosting-controls {
     gap: 6px;
-  }
-
-  body[data-home] #tabs button.harbor-map {
-    display: none;
   }
   .harbor-totals {
     flex-basis: 100%;
   }
 }
-@media (min-width: 501px) and (max-width: 768px) and (pointer: coarse) {
-  body[data-home] #console-quick-open {
-    right: 132px;
-  }
-  body[data-home] #logs-open {
-    right: 180px;
-  }
-}
 
-@media (min-width: 501px) {
-  .menu-manual,
-  .menu-heroes {
-    display: none;
-  }
-}
-@media (min-width: 366px) {
-  .menu-map {
-    display: none;
-  }
-}
-
-body[data-home] #home-error:not(:empty) {
-  margin-top: 0.5em;
-  background: #fff1ed;
-  color: #8b2410;
-  font: 600 15px / 1.5 var(--font-sans);
-  max-width: min(90vw, 27em);
-  grid-column: 1 / -1;
-  padding: 0.35em 0.7em;
-  border-radius: 8px;
-  overflow-wrap: anywhere;
-}
-body[data-home="empty"] #tabs button.harbor-map,
-body[data-home="empty"] .menu-map {
-  display: none;
-}
 .plan-issues {
   margin: 1em;
   font: 500 max(15px, 0.82em) / 1.7 var(--font-sans);

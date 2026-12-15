@@ -48,6 +48,7 @@ export const PAGE = `<!doctype html>
 <body>
 ${chrome()}
 <div class="deck"><main>
+  <div id="island-root"></div>
   <nav id="resource-tabs" class="resource-tabs" aria-label="杂项分类" hidden>
     <button type="button" data-resource-tab="guild">联盟</button><button type="button" data-resource-tab="inventory">仓库</button><button type="button" data-resource-tab="heroes">英雄与装备</button><button type="button" data-resource-tab="giftcodes">礼包兑换</button>
     <button type="button" data-resource-tab="dailies">日常任务</button>
@@ -782,7 +783,7 @@ function renderHostingControl() {
   $('account-pause').disabled = pending || ((resume || !hosting) && (!!snapshot.loopStopping || loopAccount !== current));
   const switchRole = snapshot.paused && accounts.find(account => account.id === current)?.hasSiblingRoles;
   $('account-pause').textContent = switchRole ? '切换并托管' : resume ? '恢复托管' : hosting ? '暂停托管' : '开始托管';
-  if (hosting && !resume && $('tab-overview')?.classList?.contains('hidden') === false) {
+  if (hosting && !resume) {
     $('account-pause').textContent = running ? '停止并断开' : '断开连接';
   }
   $('account-pause').title = resume ? '重新登录游戏并按已保存的任务开始持续托管' : hosting ? '停止任务并断开游戏连接，方便自行上号' : '按已保存的任务开始持续托管';
@@ -1246,7 +1247,7 @@ function renderAutomationOverview(data){
  const root=$('overview-task-groups'),opened=new Set([...root.querySelectorAll('details[open]')].map(d=>d.dataset.group));
  const query=$('overview-task-search').value.trim().toLowerCase(),mode=$('overview-task-filter').value;
  const issue=t=>t.enabled&&(t.blockedBy?.length||['error','pending'].includes(t.observation?.state));
- const controls=(data.controls??[]).map(t=>({...t,group:t.group==='总控制'?'运行范围与权限':t.group}));
+ const controls=(data.controls??[]).map(t=>({...t,label:t.key==='building.collect'?'自动领取产出':t.label,group:t.group==='总控制'?'运行范围与权限':t.group}));
  const renderKey=JSON.stringify([current,data.running,query,mode,controls,data.fleetMaintenance]);if(renderKey===overviewRenderKey)return;overviewRenderKey=renderKey;
  const filterKey=JSON.stringify([current,query,mode]);
  const previousGroups=root.filterKey===filterKey?new Set([...root.children].map(s=>s.dataset.group)):new Set();
@@ -1254,7 +1255,7 @@ function renderAutomationOverview(data){
  const expanded=key=>previousGroups.has(key)?opened.has(key):!!query||mode==='issues'||opened.has(key);
  const focusedGroup=document.activeElement?.closest('.overview-task-group')?.dataset.group;clear(root);
  if(!Array.isArray(data.controls)){clear(root);$('overview-task-summary').textContent='未同步';return;}
- const selected=controls.filter(t=>(mode==='all'||mode==='enabled'&&t.enabled||mode==='issues'&&issue(t))&&(!query||(t.label+' '+(t.observation?.text??'')).toLowerCase().includes(query)));
+ const selected=controls.filter(t=>(mode==='all'||mode==='enabled'&&t.enabled||mode==='issues'&&issue(t))&&(!query||(t.label+' '+(t.key==='building.collect'?'收取建筑产出 ':'')+(t.observation?.text??'')).toLowerCase().includes(query)));
  $('overview-task-summary').textContent=(data.running?'运行中':'已停止')+' · 已开 '+controls.filter(t=>t.enabled).length+' · 异常/受限 '+controls.filter(issue).length+((query||mode!=='enabled')?' · 筛出 '+selected.length:'');
  for(const group of [...new Set(selected.map(t=>t.group))]){
   const items=selected.filter(t=>t.group===group),section=el('details','overview-task-group');section.dataset.group=group;section.open=expanded(group);
@@ -2491,7 +2492,7 @@ let selectedResource = 'guild';
 consoleStore.subscribe((state, previous) => {
   if (state.view.resource !== previous.view.resource) selectedResource = state.view.resource;
 });
-function activateConsolePage(button, resource = selectedResource, settingKey) {
+function activateConsolePage(button, resource = selectedResource, settingKey, area) {
     const isResource = button.dataset.tab === 'resources';
     const target = isResource ? resource : button.dataset.tab;
     // 当前历史记录随刷新保留；离开锚点对应的页面时移除旧地址。
@@ -2499,9 +2500,12 @@ function activateConsolePage(button, resource = selectedResource, settingKey) {
       || (target !== 'stages' && location.hash === '#pirate-first-kill')
       || (target !== 'overview' && location.hash === '#journal');
     const url = staleAnchor ? location.pathname + location.search : location.href;
-    history.replaceState({ ...history.state, consoleView: { tab: button.dataset.tab, resource } }, '', url);
+    history.replaceState({ ...history.state, consoleView: { tab: button.dataset.tab, resource, area } }, '', url);
+    document.body.dataset.page = target;
+    if (area) document.body.dataset.area = area;
+    else delete document.body.dataset.area;
     const previousPage = consoleStore.getState().view.page;
-    stateActions.setView({ page: target, ...(isResource ? { resource } : {}) });
+    stateActions.setView({ page: target, area, ...(isResource ? { resource } : {}) });
     $('resource-tabs').hidden = !isResource;
     for (const tab of document.querySelectorAll('[data-resource-tab]')) {
       const selected = tab.dataset.resourceTab === target;
@@ -2509,12 +2513,12 @@ function activateConsolePage(button, resource = selectedResource, settingKey) {
       if (selected && isResource) tab.scrollIntoView({ block: 'nearest', inline: 'center' });
     }
     closeHelpTip(false);
-    for (const other of document.querySelectorAll('#tabs button')) other.removeAttribute('aria-current');
-    button.setAttribute('aria-current', 'page');
+    for (const other of document.querySelectorAll('#tabs [data-tab]')) other.removeAttribute('aria-current');
+    if (!area) button.setAttribute('aria-current', 'page');
     for (const section of document.querySelectorAll('main > section')) {
       section.classList.toggle('hidden', section.id !== 'tab-' + target);
     }
-    if (previousPage !== target && (previousPage === 'overview' || target === 'overview')) {
+    if (previousPage !== target || target === 'overview') {
       $('home-error').textContent = '';
       renderHostingControl();
       window.scrollTo(0, 0);
@@ -2533,13 +2537,7 @@ function activateConsolePage(button, resource = selectedResource, settingKey) {
       const account = current;
       void configLoad().then(data => {
         if (!settingKey || !data || !configVisible() || current !== account || configEditor.owner !== account) return;
-        const widget = configEditor.widgets.get(settingKey);
-        if (!widget) return;
-        configActivate(widget.spec.category);
-        configActivateGroup(widget.spec.groupId);
-        configRevealSection(widget);
-        widget.control?.focus?.({ preventScroll: true });
-        widget.row.scrollIntoView({ block: 'center' });
+        configFocusField(settingKey);
       });
       void refreshLoop();
     }
@@ -2547,6 +2545,10 @@ function activateConsolePage(button, resource = selectedResource, settingKey) {
     if (target === 'activities') refreshActivities();
     if (button.dataset.tab === 'stages') {refreshStages();void refreshSavedLineups();}
 }
+const overviewAreas = ['world-map-fleets','resource-fields-overview','silicon-overview','overview-task-groups'];
+$('island-root').addEventListener('overview-area', event => {
+  if (overviewAreas.includes(event.detail)) activateConsolePage(document.querySelector('#tabs [data-tab="overview"]'),selectedResource,undefined,event.detail);
+});
 $('home-root').addEventListener('home-setting', event => {
   if (event.detail.account !== current) return;
   activateConsolePage(document.querySelector('#tabs [data-tab="settings"]'), selectedResource, event.detail.key);
@@ -2576,11 +2578,12 @@ async function boot() {
     : location.hash === '#pirate-first-kill' ? 'stages' : location.hash === '#journal' ? 'overview'
     : savedView?.tab === 'login-settings' ? 'account'
     : savedView?.tab === 'resources' && savedView.resource === 'activities' ? 'activities' : savedView?.tab;
-  const button = [...document.querySelectorAll('#tabs button')].find(tab => tab.dataset.tab === initialTab)
+  const button = [...document.querySelectorAll('#tabs [data-tab]')].find(tab => tab.dataset.tab === initialTab)
     || document.querySelector('#tabs [data-tab="overview"]');
   const resource = [...document.querySelectorAll('[data-resource-tab]')].some(tab => tab.dataset.resourceTab === savedView?.resource)
     ? savedView.resource : selectedResource;
-  activateConsolePage(button, resource);
+  const area = initialTab === 'overview' && !location.hash && overviewAreas.includes(savedView?.area) ? savedView.area : undefined;
+  activateConsolePage(button, resource, undefined, area);
   stateActions.patchSlice('home', { ready: true });
   if (location.hash === '#journal') openJournal();
   pollCapture();

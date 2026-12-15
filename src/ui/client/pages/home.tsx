@@ -5,106 +5,19 @@ import {
   Circle,
   CircleCheck,
   FileText,
-  Link2,
-  Monitor,
   RefreshCw,
 } from "lucide-react";
-import { useEffect, useLayoutEffect, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { useStore } from "zustand";
 import { type DailyTask, parseDailyTasks } from "../contracts/daily-tasks";
 import { type HomeControl, homePlan } from "../contracts/home";
 import { createAccountRequest } from "../lib/api";
 import { getConsoleStore } from "../lib/console-store";
+import { navigate, openOverview } from "../lib/navigation";
 import "./home.css";
 
 const byId = (id: string) => document.getElementById(id);
-function headerSlot(id: string) {
-  const slot = byId(id);
-  if (!slot) throw new Error("首页布局已更新，请刷新页面");
-  return slot;
-}
-const linksSlot = headerSlot("home-links");
-const nameSlot = headerSlot("home-name");
-const profileSlot = headerSlot("home-profile");
-function navigate(target: string) {
-  document
-    .querySelector<HTMLButtonElement>(
-      `#tabs [data-tab="${target}"], [data-resource-tab="${target}"]`,
-    )
-    ?.click();
-}
-
-function HomeLinks() {
-  return (
-    <>
-      <button
-        className="harbor-daily"
-        type="button"
-        onClick={() => navigate("dailies")}
-      >
-        日常任务
-      </button>
-      <button
-        className="harbor-heroes"
-        type="button"
-        onClick={() => navigate("heroes")}
-      >
-        英雄
-      </button>
-      <button
-        className="harbor-map"
-        type="button"
-        onClick={() =>
-          byId("world-map-fleets")?.scrollIntoView({ block: "start" })
-        }
-      >
-        世界地图
-      </button>
-      <button className="harbor-more" type="button" popoverTarget="home-menu">
-        更多
-        <ChevronDown aria-hidden="true" />
-      </button>
-      <div id="home-menu" popover="auto">
-        <button
-          type="button"
-          className="home-choice menu-map"
-          onClick={() => {
-            byId("home-menu")?.hidePopover();
-            byId("world-map-fleets")?.scrollIntoView({ block: "start" });
-          }}
-        >
-          世界地图
-        </button>
-        {[
-          ["heroes", "英雄"],
-          ["manual", "基地"],
-          ["stages", "挑战"],
-          ["lineups", "阵容"],
-          ["guild", "联盟"],
-          ["inventory", "仓库"],
-          ["giftcodes", "礼包兑换"],
-          ["activities", "活动"],
-          ["account", "账号管理"],
-        ].map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            className={`home-choice menu-${id}`}
-            onClick={() => {
-              byId("home-menu")?.hidePopover();
-              navigate(id);
-            }}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-    </>
-  );
-}
-
 function taskIcon(title: string) {
   if (/邮件|信件|收件/.test(title)) return "parcel";
   if (/农田|种植|收获|粮食/.test(title)) return "wheat";
@@ -281,6 +194,14 @@ function Plan({
       </div>
       <div className="plan-links">
         <button
+          type="button"
+          className="harbor-link"
+          onClick={() => openOverview("overview-task-groups")}
+        >
+          运行概览
+          <ArrowRight aria-hidden="true" />
+        </button>
+        <button
           className="harbor-link"
           type="button"
           onClick={() => byId("logs-open")?.click()}
@@ -320,93 +241,10 @@ function Dashboard({ account }: { account: string }) {
   const game = useStore(store, (s) => s.gameByAccount[account]);
   const offline = useStore(store, (s) => s.disconnected.has(account));
   const status = player?.status ?? {};
-  const role = game?.overview?.player ?? player?.lastSeen;
   const connected =
     !!status.connected && !offline && !status.paused && !status.loginBlocked;
-  const resume =
-    !!status.paused || (!!status.loginBlocked && !status.reconnecting);
-  const running = !!status.looping || !!status.reconnecting;
-  const mode = !account
-    ? "empty"
-    : resume
-      ? "resume"
-      : running
-        ? "running"
-        : connected
-          ? "online"
-          : "offline";
-  useLayoutEffect(() => {
-    document.body.dataset.home = mode;
-    return () => {
-      delete document.body.dataset.home;
-    };
-  }, [mode]);
-
   return (
     <>
-      {createPortal(<HomeLinks />, linksSlot)}
-      {createPortal(
-        role?.nickname || player?.label || player?.title || "欢迎登船",
-        nameSlot,
-      )}
-      {createPortal(
-        account ? (
-          <>
-            <div className="role-meta">
-              {role?.worldName || player?.loginWorldName || "区服待同步"}
-              <span>等级 {role?.level ?? "—"}</span>
-            </div>
-            <div className="role-tags">
-              <span className="harbor-chip" data-dim={!connected}>
-                <Link2 aria-hidden="true" />
-                {connected
-                  ? "已连接"
-                  : status.reconnecting
-                    ? "重连中"
-                    : status.state === "CONNECTING"
-                      ? "连接中"
-                      : "未连接"}
-              </span>
-              <span className="harbor-chip" data-dim={!running}>
-                <Monitor aria-hidden="true" />
-                {status.loopStopping
-                  ? "暂停中"
-                  : status.paused
-                    ? "已暂停"
-                    : status.loginBlocked
-                      ? "异地登录"
-                      : status.looping
-                        ? "挂机中"
-                        : "未挂机"}
-              </span>
-            </div>
-          </>
-        ) : (
-          <div className="empty-actions">
-            <button
-              className="join"
-              type="button"
-              onClick={() => {
-                navigate("account");
-                byId("account-add")?.click();
-              }}
-            >
-              添加账号
-            </button>
-            <button
-              className="harbor-link"
-              type="button"
-              onClick={() => {
-                navigate("account");
-                byId("import-accounts")?.click();
-              }}
-            >
-              导入备份
-            </button>
-          </div>
-        ),
-        profileSlot,
-      )}
       {account ? (
         <div className="harbor-summary">
           <DailySummary
@@ -434,7 +272,10 @@ function Dashboard({ account }: { account: string }) {
 
 function Home() {
   const store = getConsoleStore();
-  const active = useStore(store, (state) => state.view.page === "overview");
+  const active = useStore(
+    store,
+    (state) => state.view.page === "overview" && !state.view.area,
+  );
   const id = useStore(store, (state) => state.currentAccountId);
   return active ? <Dashboard key={id} account={id ?? ""} /> : null;
 }

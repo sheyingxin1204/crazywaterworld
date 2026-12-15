@@ -393,8 +393,7 @@ try {
   assert.equal(loadAutomationSettings('config-a').settings.factory.produce, false);
   console.log('通过：模块暂停与参数一同保存，刷新、键盘启用不改细项');
 
-  await page.locator('#tabs [data-tab=resources]').click();
-  await page.locator('[data-resource-tab=heroes]').click();
+  await page.locator('.harbor-heroes').click();
   assert.equal(await page.locator('#hero-plan, #hero-run, #hero-view, #hero-table, #formation-view').count(), 0);
   assert.equal(await page.locator('#tab-heroes').getByRole('link', { name: '养成设置' }).count(), 0);
   assert.equal(await page.locator('#tab-heroes').getByText('英雄装备', { exact: true }).count(), 0);
@@ -632,7 +631,7 @@ try {
       document.querySelector('#loop-every').value = '86400';
     });
     const layout = await mobile.evaluate(() => {
-      const controls = ['loop-every', 'loop-toggle', 'account-pause', 'logs-open'].map(id => {
+      const controls = ['loop-every', 'loop-toggle', 'account-pause'].filter(id=>document.getElementById(id).getClientRects().length).map(id => {
         const node = document.getElementById(id), box = node.getBoundingClientRect();
         return { id, top: box.top, bottom: box.bottom, left: box.left, right: box.right, height: box.height, overflow: node.scrollWidth > node.clientWidth + 1 };
       });
@@ -644,6 +643,8 @@ try {
       return { controls, tabs, overflow: document.documentElement.scrollWidth > innerWidth };
     });
     assert.equal(layout.overflow, false, width + 'px 页面无横向溢出');
+    assert(await mobile.locator('#logs-open').isVisible());
+    assert(layout.controls.length>=2);
     assert(layout.controls.every(item => Math.abs(item.top - layout.controls[0].top) <= 1 && item.height >= 40 && item.left >= 0 && item.right <= width && !item.overflow), JSON.stringify({ width, layout }));
     assert.equal(layout.tabs.length, 6);
     assert(layout.tabs.every(item => item.visible && !item.overflow && Math.abs(item.top - layout.tabs[0].top) <= 1), JSON.stringify({ width, layout }));
@@ -659,7 +660,7 @@ try {
     }
     await mobile.screenshot({ path: path.join(output, 'header-tabs-' + width + '.png'), animations: 'disabled' });
   }
-  console.log('通过：320–768px 手机顶部四项操作同排，六个配置分类完整显示并可点击，大日志数和最大间隔不撑破布局');
+  console.log('通过：320–768px 手机运行操作同排、日志保留在顶栏，六个配置分类完整显示并可点击，大日志数和最大间隔不撑破布局');
   assert.deepEqual(errors, []); assert.equal(connections, 0);
   console.log('通过：360px手机导航、启停和参数无横向溢出，无脚本错误或游戏连接');
 } finally {

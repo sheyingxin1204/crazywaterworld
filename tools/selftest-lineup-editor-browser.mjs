@@ -108,7 +108,7 @@ try {
     await page.locator('.harbor-more').click();
     const tab = page.locator('#home-menu').getByRole('button', { name: '阵容', exact: true });
     if (mobile) {
-      const navFits = await page.locator('#tabs > button:visible:not([data-tab="account"]), #home-links > button:visible').evaluateAll(buttons => {
+      const navFits = await page.locator('#tabs > button:visible:not([data-tab="account"]), #home-links > button:visible:not(.profile-menu-trigger)').evaluateAll(buttons => {
         const boxes = buttons.map(button => button.getBoundingClientRect());
         return boxes.every(box => box.top === boxes[0].top && box.width > 0 && box.left >= 0 && box.right <= innerWidth);
       });
@@ -376,12 +376,12 @@ try {
   await page.keyboard.press('Escape');
   await modal.waitFor({ state: 'detached' });
   await page.screenshot({ path: path.join(output, 'lineup-settings-desktop.png'), animations: 'disabled' });
-  await page.locator('#tabs [data-tab="lineups"]').click();
+  await page.locator('.harbor-more').click(); await page.locator('#home-menu .menu-lineups').click();
   await page.locator('#tab-lineups').getByRole('button', { name: '编辑阵容 桌面验证阵容', exact: true }).waitFor();
-  assert.equal(await page.locator('#tabs [aria-current="page"]').getAttribute('data-tab'), 'lineups');
+  assert.equal(await page.locator('#tabs [data-tab][aria-current="page"]').getAttribute('data-tab'), 'lineups');
   console.log('通过：推关与试炼配置可选择并查看阵容，顶部导航可打开阵容页');
 
-  await page.locator('#tabs [data-tab="stages"]').click();
+  await page.locator('.harbor-more').click(); await page.locator('#home-menu .menu-stages').click();
   const choicesBeforeChallenge = challengePayloads.length;
   const presetsBeforeChoices = structuredClone(loadAutomationSettings(accountId).settings.lineups.presets);
   const waitForChallengeChoices = async targetPage => {
@@ -402,7 +402,7 @@ try {
   const reloadChallengePage = async () => {
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.locator('#account-picker-title').filter({ hasText: '阵容界面隔离验收' }).waitFor();
-    await page.locator('#tabs [data-tab="stages"]').click();
+    await page.locator('.harbor-more').click(); await page.locator('#home-menu .menu-stages').click();
     await waitForChallengeChoices(page);
   };
   await waitForChallengeChoices(page);
@@ -421,7 +421,7 @@ try {
   assert.equal(challengePayloads.length, choicesBeforeChallenge, '选择后立即保存配置，无需开始挑战');
   const independent = await openPage({ width: 1366, height: 768 }, false, '桌面验证阵容');
   assert.equal(await independent.page.evaluate(id => localStorage.getItem('lineup-choices:' + id), accountId), null);
-  await independent.page.locator('#tabs [data-tab="stages"]').click();
+  await independent.page.locator('.harbor-more').click(); await independent.page.locator('#home-menu .menu-stages').click();
   await waitForChallengeChoices(independent.page);
   for (const key of ['mainline', 'trial:1', 'trial:2']) {
     assert.equal(await independent.page.locator('select[data-lineup-mode="' + key + '"]').inputValue(), 'qa-lineup', '独立浏览器从账号配置读取 ' + key);
@@ -472,7 +472,7 @@ try {
   const settingsBindingSave = page.waitForResponse(response => new URL(response.url()).pathname === '/api/settings' && response.request().method() === 'POST');
   await page.locator('[data-lineup-binding="mainline"]').selectOption('qa-lineup');
   assert.equal((await settingsBindingSave).status(), 200);
-  await page.locator('#tabs [data-tab="stages"]').click();
+  await page.locator('.harbor-more').click(); await page.locator('#home-menu .menu-stages').click();
   await page.waitForFunction(() => document.querySelector('#stage-lineup-control select')?.value === 'qa-lineup');
   failNextBindingSave = true;
   const failedSave = page.waitForResponse(response => new URL(response.url()).pathname === '/api/lineup-presets/bind' && response.status() === 500);

@@ -878,11 +878,23 @@ function configUpdateVisibility() {
     if (widget.spec.kind === 'switch') configPaintSwitch(widget.control, configSwitchValue(spec));
     if (widget.moduleNote) {
       const enabled = configSwitchValue(spec);
-      const blocked = (spec.gates ?? []).filter(path => !configGet(path));
-      const labels = blocked.map(path => configEditor.fields.get(path)?.label || path);
-      widget.moduleNote.textContent = enabled && spec.configuredFields?.length && !spec.configuredFields.some(path => configGet(path))
-        ? '尚未选择执行动作，请在下方设置。' : enabled && labels.length ? '需先开启：' + labels.join('、') : '';
-      widget.moduleNote.hidden = !widget.moduleNote.textContent;
+      const blocked = enabled ? (spec.dependencies ?? []).filter(gate => configGet(gate.key) !== true) : [];
+      const empty = enabled && spec.configuredFields?.length && !spec.configuredFields.some(path => configGet(path));
+      const message = blocked.length ? '暂不执行，需开启' + blocked.map(gate => gate.label).join('、')
+        : empty ? '尚未选择执行动作，请在下方设置。' : '';
+      const gate = blocked.find(item => configEditor.widgets.has(item.key));
+      if (widget.moduleNote.dataset.message !== message || widget.moduleNote.dataset.gate !== (gate?.key ?? '')) {
+        widget.moduleNote.dataset.message = message;
+        widget.moduleNote.dataset.gate = gate?.key ?? '';
+        widget.moduleNote.textContent = message;
+        if (gate) {
+          const link = el('button', 'inline-link', '定位开关');
+          link.type = 'button';
+          link.onclick = () => configFocusField(gate.key);
+          widget.moduleNote.append(link);
+        }
+      }
+      widget.moduleNote.hidden = !message;
     }
     if (['lineup', 'trialLineups', 'fleetLineups'].includes(widget.spec.kind)) widget.control?.refresh?.();
     if (widget.childPanel) {
@@ -1002,6 +1014,16 @@ function configRevealSection(widget) {
   }
 }
 
+function configFocusField(key) {
+  const widget = configEditor.widgets.get(key);
+  if (!widget) return;
+  configActivate(widget.spec.category);
+  configActivateGroup(widget.spec.groupId);
+  configRevealSection(widget);
+  widget.control?.focus?.({ preventScroll: true });
+  widget.row.scrollIntoView({ block: 'center' });
+}
+
 function configRender() {
   closeHelpTip(false);
   clear($('config-preview-result'));
@@ -1078,6 +1100,8 @@ function configRender() {
       movedFields.has(field.parent) ? { ...field, parent: undefined } : field)];
     configEditor.groups.set(group.id, group);
   }
+  // 受限原因来自已存在的执行条件。开关值用当前草稿，避免等到自动保存后才更新。
+  const runtimeControls = new Map((configEditor.runtime?.controls ?? []).map(control => [control.key, control]));
   const scopeSelect=$('config-preview-scope');
   for(const opt of [...scopeSelect.options])if(!['base','daily','activity'].includes(opt.value))opt.remove();
   for(const group of groups)scopeSelect.add(new Option(group.title,'module:'+group.id));
@@ -1110,7 +1134,7 @@ function configRender() {
         const family = baseFamilies.find(item => item.groups.includes(configEditor.selectedGroups[category]));
         const choices = category === 'base' && family ? selected.filter(item => family.groups.includes(item.id)) : selected;
         const at = choices.findIndex(item => item.id === configEditor.selectedGroups[category]);
-        const next = event.key === 'ArrowRight' ? (at + 1) % choices.length : event.key === 'ArrowLeft' ? (at + choices.length - 1) % choices.length : event.key === 'Home' ? 0 : event.key === 'End' ? choices.length - 1 : null;
+        const next = ['ArrowRight','ArrowDown'].includes(event.key) ? (at + 1) % choices.length : ['ArrowLeft','ArrowUp'].includes(event.key) ? (at + choices.length - 1) % choices.length : event.key === 'Home' ? 0 : event.key === 'End' ? choices.length - 1 : null;
         if (next !== null) { event.preventDefault(); event.stopPropagation(); configActivateGroup(choices[next].id, true); }
       };
       tabs.append(tab);
@@ -1126,7 +1150,11 @@ function configRender() {
       if (['cityWar','silicon','treasure','resourceFields'].includes(group.id) && !configEditor.data.catalog?.fleetAvailability?.known) {
         section.append(el('p','config-section-intro','舰队名单尚未同步。连接游戏后重新打开挂机配置即可查看舰队名单。'));
       }
-      const fields = group.fields.map(spec => ({ ...spec, category, groupId: group.id }));
+      const fields = group.fields.map(spec => {
+        const gates = spec.gates ?? runtimeControls.get(spec.key)?.gates ?? [];
+        const dependencies = gates.map(key => ({ key, label: runtimeControls.get(key)?.label ?? key }));
+        return { ...spec, category, groupId: group.id, dependencies };
+      });
       configRenderFields(fields, section);
       groupHost.append(section);
     }
@@ -1205,7 +1233,7 @@ function configRenderField(spec) {
   }
   box.append(error); row.append(name, box);
   const widget = { row, node: row, control, error, spec, clearError() { error.hidden = true; error.textContent = ''; control?.removeAttribute('aria-invalid'); } };
-  if (spec.moduleControl) {
+  if (spec.kind === 'switch' && (spec.moduleControl || spec.dependencies?.length)) {
     widget.moduleNote = el('span', 'config-help'); widget.moduleNote.hidden = true;
     widget.moduleNote.id = id + '-note'; widget.moduleNote.setAttribute('role', 'status');
     name.append(widget.moduleNote);

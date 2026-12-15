@@ -1,13 +1,35 @@
 import { getConsoleStore } from "./lib/console-store";
 import type { LoginSettingsMount } from "./pages/login-settings";
 
+const shell = document.getElementById("island-root");
+if (shell) {
+  const host = shell;
+  const load = () =>
+    import("./pages/shell")
+      .then(({ mountShell }) => mountShell(host))
+      .catch(() => {
+        const retry = document.createElement("button");
+        retry.textContent = "导航加载失败，点击重试";
+        retry.onclick = load;
+        host.replaceChildren(retry);
+      });
+  void load();
+}
+
 const home = document.getElementById("home-root");
 if (home) {
   const store = getConsoleStore();
   let loading = false;
   async function loadHome() {
     const { view, slices } = store.getState();
-    if (!home || loading || !slices.home || view.page !== "overview") return;
+    if (
+      !home ||
+      loading ||
+      !slices.home ||
+      view.page !== "overview" ||
+      view.area
+    )
+      return;
     loading = true;
     try {
       const { mountHome } = await import("./pages/home");
@@ -24,6 +46,7 @@ if (home) {
   const unsubscribe = store.subscribe((state, previous) => {
     if (
       state.view.page !== previous.view.page ||
+      state.view.area !== previous.view.area ||
       state.slices.home !== previous.slices.home
     )
       void loadHome();

@@ -238,7 +238,7 @@ export function lineupsPage() {
 export function accountPage() {
   return renderToStaticMarkup(<div className="account-page">
     <div className="account-page-heading">
-      <div className="account-page-title"><h2 className="text-xl font-semibold">账号</h2><span id="account-count" className="dim" aria-live="polite">正在读取</span></div>
+      <div className="account-page-title"><h2 className="text-xl font-semibold">游戏账号</h2><span id="account-count" className="dim" aria-live="polite">正在读取</span></div>
       <div className="account-page-actions">
         <Button id="import-accounts" type="button" variant="outline">导入账号</Button>
         <input id="import-accounts-file" type="file" accept=".json,application/json" aria-label="选择账号备份文件" hidden />

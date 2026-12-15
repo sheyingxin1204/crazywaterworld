@@ -1,0 +1,815 @@
+body[data-island] {
+  --art-wood: url("../assets/wood.webp?inline");
+  --art-teal: url("../assets/teal.webp?inline");
+  --art-gold: url("../assets/gold.webp?inline");
+  --art-parcel: url("../assets/parcel.webp?inline");
+  --art-wheat: url("../assets/wheat.webp?inline");
+  --art-toolbox: url("../assets/toolbox.webp?inline");
+  --art-coins: url("../assets/coins.webp?inline");
+  --art-map: url("../assets/map.webp?inline");
+  --art-building: url("../assets/building.webp?inline");
+  --art-lighthouse: url("../assets/lighthouse.webp?inline");
+  --paper: #fcf8f0;
+  --ink: #082b41;
+  --ocean: #006f70;
+  --rule: #e6ddcb;
+  --subtle: #554f44;
+  --serif:
+    "Noto Serif SC", "Source Han Serif SC", "Songti SC", "Microsoft YaHei UI",
+    serif;
+  --bar: clamp(60px, 4.34vw, 82px);
+  background: var(--paper);
+}
+html[data-theme="dark"] body[data-island] {
+  --paper: #0e212b;
+  --ink: #ecf4f4;
+  --ocean: #71e3d8;
+  --rule: #324752;
+  --subtle: #c2ced5;
+}
+body[data-island] header,
+#home-root {
+  color: var(--ink);
+  font: 600 clamp(16px, 1.4vw, 25px) / 1.45 var(--serif);
+}
+body[data-island] header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  background: var(--paper);
+  border: none;
+  backdrop-filter: none;
+}
+body[data-island] .headline,
+body[data-island] #home-links {
+  display: contents;
+}
+body[data-home] .home-only,
+body[data-island] .mast > .home-only,
+body[data-island] #home-profile,
+body[data-island] #home-error,
+body[data-island] #tabs span.home-only {
+  display: block;
+}
+body[data-island] .mast {
+  padding-left: 3.45vw;
+  gap: 0.55vw;
+  height: var(--bar);
+}
+body[data-island] .mast h1 {
+  font-size: clamp(21px, 2.04vw, 38px);
+  font-weight: 900;
+  letter-spacing: 0.01em;
+}
+body[data-island] .mast > .lucide-sailboat {
+  width: 3.6vw;
+  height: 3.6vw;
+  min-width: 34px;
+  min-height: 34px;
+  stroke-width: 2.2;
+}
+body[data-island]
+  :is(.mast-icon, .brand-label, .account-label, #log-top-count) {
+  display: none;
+}
+body[data-island] #tabs {
+  position: static;
+  z-index: auto;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-evenly;
+  padding: 0 20vw 0 5vw;
+  gap: 0;
+  margin: 0;
+  overflow: visible;
+  border: 0;
+  background: none;
+}
+body[data-island]
+  #tabs
+  :is(.nav-tab, .harbor-daily, .harbor-map, .harbor-heroes, .harbor-more) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35em;
+  flex: none;
+  height: calc(var(--bar) - 14px);
+  padding: 0 0.6vw;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: none;
+  font: 700 clamp(16px, 1.39vw, 25px) / 1.2 var(--serif);
+  color: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+body[data-island]
+  #tabs
+  :is(
+    .nav-tab svg:first-child,
+    .nav-short,
+    [data-tab]:not([data-tab="settings"]) .nav-full
+  ),
+body[data-island]
+  #tabs
+  .nav-tab:is(
+    [data-tab="resources"],
+    [data-tab="stages"],
+    [data-tab="lineups"],
+    [data-tab="activities"]
+  ) {
+  display: none;
+}
+body[data-island] #tabs [data-tab="settings"] .nav-full {
+  display: block;
+}
+body[data-island] #tabs .nav-tab[aria-current="page"] {
+  color: var(--ocean);
+  box-shadow: 0 4px #16b3a9;
+}
+body[data-island] #tabs :where(button):hover {
+  color: var(--ocean);
+}
+.harbor-daily {
+  order: 1;
+}
+body[data-island] [data-tab="manual"] {
+  order: 2;
+}
+.harbor-heroes {
+  order: 3;
+}
+.harbor-map {
+  order: 4;
+}
+.harbor-more {
+  order: 5;
+}
+#home-menu,
+#profile-menu {
+  inset: var(--bar) 21vw auto auto;
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px #10273422;
+  padding: 6px;
+  min-width: 9em;
+  z-index: 50;
+}
+.home-choice {
+  padding: 0.5em 1em;
+  display: block;
+  width: 100%;
+  font-size: 15px;
+  white-space: nowrap;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 7px;
+}
+.home-choice:hover {
+  background: var(--accent);
+}
+body[data-island] #tabs [data-tab="account"] {
+  position: absolute;
+  right: max(3.8vw, 36px);
+  top: 0;
+  height: var(--bar);
+}
+body[data-island] #tabs [data-tab="account"]::before {
+  content: "";
+  width: clamp(38px, 3vw, 56px);
+  aspect-ratio: 1;
+  background: var(--art-lighthouse) center / cover;
+  border-radius: 50%;
+}
+
+body[data-island] :is(#console-quick-open, #theme-picker, #logs-open) {
+  position: absolute;
+  top: calc(var(--bar) / 2);
+  transform: translateY(-50%);
+  color: var(--ink);
+}
+body[data-island] :is(#console-quick-open, #theme-trigger, #logs-open) {
+  transition-property: background-color, color;
+  width: clamp(34px, 2.7vw, 50px);
+  height: clamp(34px, 2.7vw, 50px);
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  padding: 0;
+  gap: 0;
+}
+body[data-island] :is(#console-quick-open, #theme-trigger, #logs-open):hover {
+  background: var(--accent);
+}
+body[data-island] :is(#console-quick-open, #theme-trigger, #logs-open) .lucide {
+  display: block;
+  width: clamp(18px, 1.5vw, 28px);
+  height: clamp(18px, 1.5vw, 28px);
+}
+body[data-island] #logs-open {
+  right: 16.4vw;
+  font-size: 0;
+}
+body[data-island] #console-quick-open {
+  right: 13vw;
+}
+body[data-island] #theme-picker {
+  z-index: 51;
+  right: 9.6vw;
+  padding-right: 0.55vw;
+  border-right: 1px solid var(--rule);
+}
+body[data-island] #console-version-open {
+  position: absolute;
+  right: 2vw;
+  top: calc(var(--bar) + 12px);
+  z-index: 52;
+}
+
+@media (max-width: 1150px) {
+  body[data-island] #tabs {
+    padding-inline: 1vw 205px;
+  }
+  body[data-island] #logs-open {
+    right: 168px;
+  }
+  body[data-island] #console-quick-open {
+    right: 128px;
+  }
+  body[data-island] #theme-picker {
+    right: 84px;
+  }
+}
+@media (max-width: 940px) {
+  body[data-island] #tabs {
+    flex-basis: 100%;
+    height: 44px;
+    padding: 0 2vw;
+    justify-content: space-between;
+  }
+  body[data-island]
+    #tabs
+    :is(.nav-tab, .harbor-daily, .harbor-map, .harbor-heroes, .harbor-more) {
+    height: 36px;
+    font-size: clamp(13px, 3.3vw, 16px);
+    flex-direction: row;
+    gap: 1px;
+  }
+  body[data-island] #tabs [data-tab="account"] {
+    height: var(--bar);
+  }
+  body[data-island] #home-menu {
+    top: calc(var(--bar) + 44px);
+    right: 2vw;
+  }
+}
+@media (max-width: 768px) {
+  body[data-island] .mast {
+    gap: 5px;
+    padding-left: 12px;
+  }
+  body[data-island] .mast h1 {
+    font-size: clamp(17px, 4.5vw, 21px);
+  }
+  body[data-island] .mast > .lucide-sailboat {
+    min-width: 26px;
+    min-height: 26px;
+  }
+  body[data-island] #tabs {
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    gap: 6px;
+  }
+  body[data-island] #tabs [data-tab="account"]::before {
+    width: 32px;
+  }
+}
+@media (max-width: 500px) {
+  body[data-island] #tabs .harbor-heroes,
+  body[data-island] #tabs [data-tab="manual"] {
+    display: none;
+  }
+  body[data-island] #tabs button.harbor-daily,
+  body[data-island] #tabs button.harbor-map,
+  body[data-island] #tabs .nav-tab,
+  body[data-island] #tabs .harbor-more {
+    font-size: clamp(14px, 3.8vw, 16px);
+  }
+
+  body[data-island] .mast h1 {
+    font-size: 16px;
+  }
+}
+@media (max-width: 365px) {
+  body[data-island] .mast > .lucide-sailboat {
+    display: none;
+  }
+
+  body[data-island] #tabs button.harbor-map {
+    display: none;
+  }
+}
+
+@media (min-width: 501px) {
+  .menu-manual,
+  .menu-heroes {
+    display: none;
+  }
+}
+@media (min-width: 366px) {
+  .menu-world-map-fleets {
+    display: none;
+  }
+}
+body[data-island] #home-error:not(:empty) {
+  margin-top: 0.5em;
+  background: #fff1ed;
+  color: #8b2410;
+  font: 600 15px / 1.5 var(--font-sans);
+  max-width: min(90vw, 27em);
+  grid-column: 1 / -1;
+  padding: 0.35em 0.7em;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+body[data-island="empty"] #tabs button.harbor-map,
+body[data-island="empty"] .menu-world-map-fleets {
+  display: none;
+}
+
+/* The control ids stay mounted while the content changes. */
+body[data-home] header {
+  position: relative;
+}
+body[data-island] #tabs .profile-menu-trigger {
+  display: grid;
+  position: absolute;
+  right: 1.6vw;
+  top: 0;
+  place-items: center;
+  width: 2.25vw;
+  min-width: 26px;
+  height: var(--bar);
+  cursor: pointer;
+}
+.profile-menu-trigger svg {
+  width: 18px;
+}
+body[data-island] #tabs [data-tab="account"] {
+  padding: 0;
+}
+body[data-island] #tabs [data-tab="account"] svg.home-only {
+  display: none;
+}
+body[data-island] #tabs [data-tab="account"][aria-current="page"]::before {
+  outline: 3px solid var(--ocean);
+  outline-offset: 2px;
+}
+#profile-menu {
+  inset: var(--bar) 2vw auto auto;
+}
+#home-menu,
+#profile-menu {
+  max-height: min(64dvh, 33rem);
+  overflow: auto;
+  font: 500 16px / 1.45 var(--font-sans);
+  padding: 8px;
+}
+#home-menu {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: min(320px, 95vw);
+}
+#home-menu:popover-open {
+  display: grid;
+}
+.harbor-more svg {
+  width: 1.15em;
+  height: 1.15em;
+}
+.home-choice svg {
+  display: inline-block;
+  vertical-align: middle;
+  width: 18px;
+  margin-right: 9px;
+  color: var(--ocean);
+}
+.home-choice[aria-current="page"] {
+  background: var(--accent);
+  color: var(--ocean);
+}
+body[data-island]
+  #tabs
+  :is(.harbor-heroes, .harbor-map, .harbor-daily)[aria-current="page"],
+body[data-island] #tabs .harbor-more[data-selected],
+body[data-page="inventory"][data-island] #tabs [data-tab="manual"] {
+  color: var(--ocean);
+  box-shadow: 0 4px #16b3a9;
+}
+body[data-area] #tabs [data-tab="overview"][aria-current="page"],
+body[data-island] #tabs [data-tab="account"][aria-current="page"] {
+  box-shadow: none;
+  color: var(--ink);
+}
+body[data-island]:not([data-home]) .connection {
+  display: flex;
+  order: 2;
+  width: 100%;
+  flex: 0 0 100%;
+  margin: 0;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  color: var(--ink);
+  background: var(--card);
+  border-block: 1px solid var(--rule);
+  padding: 10px max(3.5vw, calc((100% - 1340px) / 2));
+  font: 500 14px / 1.45 var(--font-sans);
+}
+body[data-island]:not([data-home]) #account-picker {
+  flex: 0 1 310px;
+  min-width: 0;
+  width: auto;
+}
+body[data-island]:not([data-home]) #account-picker-status:not([hidden]) {
+  display: inline-flex;
+}
+body[data-island]:not([data-home]) #account-picker-trigger {
+  min-height: 38px;
+  gap: 8px;
+  border-radius: 10px;
+}
+body[data-island]:not([data-home]) .hosting-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+body[data-island]:not([data-home]) .hosting-interval {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+body[data-island]:not([data-home]) #loop-every {
+  width: 5rem;
+}
+body[data-island]:not([data-home]) :is(#loop-toggle, #account-pause, #connect) {
+  min-height: 36px;
+  border-radius: 18px;
+  padding-inline: 18px;
+}
+body[data-island]:not([data-home]) #loop-toggle,
+body[data-island="resume"]:not([data-home]) #account-pause {
+  color: var(--primary-foreground);
+  background: var(--primary);
+  border: 1px solid transparent;
+}
+body[data-island="running"]:not([data-home]) #loop-toggle {
+  background: var(--warning-muted);
+  color: var(--warning);
+  border-color: var(--warning);
+}
+body:is([data-island="resume"], [data-island="empty"]):not([data-home])
+  .loop-action,
+body[data-island="offline"]:not([data-home]) #account-pause,
+body[data-island="empty"]:not([data-home])
+  :is(.hosting-interval, #account-pause, #account-picker) {
+  display: none;
+}
+body[data-island]:not([data-home]) #hint:not(:empty) {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+body[data-island]:not([data-home]) #home-error:empty {
+  display: none;
+}
+body[data-island]:not([data-home]) .empty-actions {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+body[data-island]:not([data-home]) .empty-actions :where(button) {
+  color: var(--ocean);
+  cursor: pointer;
+}
+.role-server {
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+body[data-island]:not([data-home]) .deck {
+  width: min(93%, 1340px);
+  padding: 0 0 48px;
+}
+#island-root:empty {
+  display: none;
+}
+.island-title {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-block: 26px 22px;
+}
+.island-title h2 {
+  font: 850 clamp(23px, 2vw, 32px) / 1.3 var(--serif);
+  color: var(--ink);
+}
+.island-title p {
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--muted-foreground);
+  margin-top: 5px;
+}
+.island-emblem {
+  color: var(--ocean);
+  background: var(--accent);
+  padding: 13px;
+  flex: none;
+  width: 58px;
+  height: 58px;
+  border-radius: 18px;
+}
+.island-related {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-left: auto;
+  gap: 5px;
+  padding: 4px;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  background: var(--card);
+}
+.island-related button {
+  border: 0;
+  cursor: pointer;
+  box-shadow: none;
+  padding: 8px 15px;
+  line-height: 1.4;
+  height: auto;
+  background: none;
+  border-radius: 10px;
+  font-weight: 600;
+  color: var(--subtle);
+}
+.island-related :is(button, a):hover {
+  background: var(--muted);
+}
+.island-related button[aria-current="page"] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.island-empty {
+  display: flex;
+  align-items: center;
+  gap: 1em;
+  background: var(--warning-muted);
+  color: var(--warning);
+  padding: 12px 18px;
+  margin-bottom: 16px;
+  border-radius: 12px;
+  cursor: pointer;
+}
+body[data-area] #home-root {
+  display: none;
+}
+
+@media (max-width: 1150px) {
+  body[data-island] #tabs [data-tab="account"] {
+    right: 39px;
+  }
+  body[data-island] #tabs .profile-menu-trigger {
+    right: 9px;
+  }
+  .role-server {
+    display: none;
+  }
+  body[data-island]:not([data-home]) #account-picker {
+    flex: 1 1 160px;
+    max-width: 360px;
+  }
+}
+@media (max-width: 940px) {
+  body[data-island]:not([data-home]) .deck {
+    width: 94%;
+  }
+  .island-title {
+    flex-wrap: wrap;
+    gap: 12px;
+    padding-block: 18px;
+  }
+  .island-related {
+    margin-left: 0;
+  }
+  body[data-island]:not([data-home]) .connection {
+    padding: 8px 3%;
+    gap: 8px;
+  }
+  body[data-island]:not([data-home]) .hosting-controls {
+    gap: 6px;
+  }
+  body[data-island]:not([data-home])
+    :is(#loop-toggle, #account-pause, #connect) {
+    padding-inline: 12px;
+  }
+  body[data-island] #home-menu {
+    max-height: calc(100dvh - var(--bar) - 60px);
+  }
+}
+@media (max-width: 768px) {
+  body[data-island] header {
+    position: relative;
+    z-index: 10;
+  }
+  body[data-island] #theme-picker {
+    right: 68px;
+    padding: 0;
+  }
+  body[data-island] #console-quick-open {
+    right: 114px;
+  }
+  body[data-island] #logs-open {
+    right: 160px;
+  }
+  body[data-island] #tabs [data-tab="account"] {
+    right: 31px;
+  }
+  body[data-island] #tabs .profile-menu-trigger {
+    right: 3px;
+  }
+  body[data-island]:not([data-home]) #account-picker {
+    max-width: none;
+    flex: 1;
+    min-width: 0;
+  }
+  body[data-island]:not([data-home]) .hosting-controls {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+  body[data-island="empty"]:not([data-home]) .hosting-controls {
+    flex-basis: auto;
+  }
+  body[data-island]:not([data-home]) .hosting-interval {
+    margin-right: auto;
+  }
+  body[data-island]:not([data-home]) #loop-every {
+    width: 4.2rem;
+  }
+  body[data-island]:not([data-home]) #account-picker-trigger {
+    min-height: 42px;
+  }
+  .island-title {
+    gap: 10px;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .island-emblem {
+    width: 44px;
+    height: 44px;
+    padding: 9px;
+    border-radius: 13px;
+  }
+  .island-title p {
+    font-size: 13px;
+    margin-top: 2px;
+  }
+  .island-related {
+    grid-column: 1 / -1;
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow: auto;
+  }
+  .island-related button {
+    flex: 1 0 auto;
+    padding: 9px;
+  }
+  body[data-area] #tab-overview [data-slot="card"] {
+    scroll-margin-top: 8px;
+  }
+  .home-choice {
+    min-height: 44px;
+  }
+}
+@media (max-width: 365px) {
+  body[data-island]:not([data-home]) :is(#loop-toggle, #account-pause) {
+    padding-inline: 8px;
+  }
+}
+
+.island-art {
+  flex: none;
+  width: 72px;
+  height: 64px;
+  background: center / contain no-repeat;
+}
+.art-parcel {
+  background-image: var(--art-parcel);
+}
+.art-teal {
+  background-image: var(--art-teal);
+}
+.art-toolbox {
+  background-image: var(--art-toolbox);
+}
+.art-wood {
+  background-image: var(--art-wood);
+}
+.art-lighthouse {
+  background-image: var(--art-lighthouse);
+}
+.art-building {
+  background-image: var(--art-building);
+}
+.art-coins {
+  background-image: var(--art-coins);
+}
+.art-wheat {
+  background-image: var(--art-wheat);
+}
+.art-gold {
+  background-image: var(--art-gold);
+}
+.art-map {
+  background-image: var(--art-map);
+}
+.art-lighthouse {
+  border-radius: 50%;
+  width: 56px;
+  height: 56px;
+}
+@media (max-width: 768px) {
+  .island-art {
+    width: 48px;
+    height: 48px;
+  }
+}
+@media (max-width: 940px) {
+  body[data-island] #tabs .profile-menu-trigger {
+    flex-direction: row;
+  }
+}
+body[data-island] #resource-tabs {
+  display: none;
+}
+body[data-island]:not([data-home]) .role-server {
+  max-width: 26vw;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+@media (max-width: 768px) {
+  body[data-island]:not([data-home])
+    :is(#loop-every, #loop-toggle, #account-pause, #connect) {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 940px) {
+  body[data-island] #console-version-open {
+    top: calc(var(--bar) + 44px);
+    right: 12px;
+    min-height: 36px;
+    background: var(--warning-muted);
+    color: var(--warning);
+  }
+}
+body[data-island] header:has(#console-version-open:not([hidden])) .connection {
+  padding-top: 54px;
+}
+body[data-area="overview-task-groups"]
+  #tab-overview
+  > div
+  > [data-slot="card"]:not(:has(#overview-task-groups)),
+body[data-area="world-map-fleets"]
+  #tab-overview
+  > div
+  > [data-slot="card"]:not(:has(#world-map-fleets)),
+body[data-area="resource-fields-overview"]
+  #tab-overview
+  > div
+  > [data-slot="card"]:not(:has(#resource-fields-overview)),
+body[data-area="silicon-overview"]
+  #tab-overview
+  > div
+  > [data-slot="card"]:not(:has(#silicon-overview)) {
+  display: none;
+}
+body[data-island] .island-related .island-config-link {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ocean);
+  font-size: 14px;
+  text-decoration: none;
+  padding: 8px 10px;
+  white-space: nowrap;
+}
+.island-config-link svg {
+  width: 16px;
+  height: 16px;
+}

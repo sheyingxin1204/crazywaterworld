@@ -346,8 +346,9 @@ await test('运行时用到的组件模板都存在', () => {
 
 await test('样式按 shadcn/ui 分层：组件默认值低于页面布局，工具类优先级最高', () => {
   assert.match(PAGE, /@layer properties, theme, base, components, page, utilities;/);
-  assert.match(PAGE, /--primary:\s*oklch\(20\.5% 0 0\)/);
-  assert.match(PAGE, /--radius:\s*\.625rem/);
+  assert.match(PAGE, /--primary:\s*#00696a/);
+  assert.match(PAGE, /--primary:\s*#72ddce/);
+  assert.match(PAGE, /--radius:\s*\.8rem/);
   const console_ = fs.readFileSync(new URL('../src/console.css', import.meta.url), 'utf8');
   assert.ok(!console_.includes(':root {'), '设计令牌只在 theme.css 定义');
   assert.ok(!/--(ink|teal|line|surface)\b/.test(console_), '不再使用旧配色变量');

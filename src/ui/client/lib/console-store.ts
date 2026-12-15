@@ -35,6 +35,7 @@ export interface ConsoleState {
   >;
   view: {
     page: string;
+    area?: string;
     resource: string;
     logAccount: string;
     logGroup: string;

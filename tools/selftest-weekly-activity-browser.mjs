@@ -109,7 +109,7 @@ try {
   await page.locator('#tabs [data-tab=settings]').click(); await saved(page); await ranksReady();
   assert.equal(rankCalls, cachedCalls, '主导航30秒内返回复用榜单');
   await page.evaluate(() => { configWeeklyRanking.at -= 31000; });
-  await page.locator('#tabs [data-tab=resources]').click(); await page.locator('#tabs [data-tab=settings]').click();
+  await page.locator('#tabs .harbor-daily').click(); await page.locator('#tabs [data-tab=settings]').click();
   await page.waitForFunction(() => configWeeklyRanking.pending === null && Date.now() - configWeeklyRanking.at < 30000);
   assert.equal(rankCalls, cachedCalls + 1, '主导航返回刷新过期榜单');
   const beforeSettleCalls = rankCalls;

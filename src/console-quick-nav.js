@@ -8,8 +8,8 @@ let quickConfigAccount;
 function quickNavigationEntries(includeContent) {
   const entries = [];
   const nav = id => document.querySelector('#tabs [data-tab="' + id + '"]');
-  const aliases = { overview: '总览 资源田 城池 地图', settings: '挂机配置 历史配置 导入 导出',
-    manual: '工厂 生产 建筑 农田', lineups: '舰队 预设 编队', account: '登录 账号 微信 支付宝 手机号',
+  const aliases = { overview: '首页 总览 资源田 城池 地图', settings: '挂机配置 历史配置 导入 导出',
+    manual: '基地 工厂 生产 建筑 农田', lineups: '舰队 预设 编队', account: '登录 账号 微信 支付宝 手机号',
     activities: '活动 奖励', stages: '试炼 海盗 关卡', inventory: '仓库 背包 库存' };
   for (const button of document.querySelectorAll('#tabs [data-tab]')) {
     entries.push({ label: button.getAttribute('aria-label') || button.textContent.trim(), context: '页面',
@@ -95,7 +95,7 @@ function quickContentEntries(nav) {
       const signature = context + '|' + title;
       if (title.length < 2 || seen.has(signature)) continue;
       seen.add(signature);
-      entries.push({ label: title, context, icon, open: () => {
+      entries.push({ label: title, context, icon, keywords: title === '自动领取产出' ? '收取建筑产出' : undefined, open: () => {
         openPage();
         if (groupId) {
           configActivate(config.dataset.configPanel);
