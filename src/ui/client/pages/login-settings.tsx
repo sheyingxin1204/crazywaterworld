@@ -220,7 +220,7 @@ function LoginSettingsPage({
         <div>
           <h3 className="font-semibold">登录恢复策略</h3>
           <p className="dim mt-1">
-            仅对这个账号生效，账号被顶号后按此策略重新连接。
+            仅对上方角色生效。这里设置被顶号后的恢复方式，挂机任务请在「自动化中心」配置。
           </p>
         </div>
         <Badge

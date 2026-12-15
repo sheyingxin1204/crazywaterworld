@@ -272,7 +272,7 @@ export function accountPage() {
     <div id="accounts" className="account-grid" />
 
     <dialog id="account-login-dialog" aria-labelledby="account-login-title">
-      <div className="account-dialog-heading"><DialogHeader><DialogTitle id="account-login-title" className="leading-snug">登录设置</DialogTitle></DialogHeader><Button id="account-login-close" type="button" size="icon-sm" variant="ghost" aria-label="关闭登录设置"><X aria-hidden="true" /></Button></div>
+      <div className="account-dialog-heading"><DialogHeader><DialogTitle id="account-login-title" className="leading-snug">登录设置</DialogTitle><p id="account-login-scope" className="dim" /></DialogHeader><Button id="account-login-close" type="button" size="icon-sm" variant="ghost" aria-label="关闭登录设置"><X aria-hidden="true" /></Button></div>
       <div id="login-settings-root" data-account="">
         <p role="status" className="dim">正在载入登录设置…</p>
         <noscript>请启用 JavaScript 后编辑登录设置。</noscript>
@@ -285,13 +285,16 @@ export function accountPage() {
         <label className="account-export-all"><input id="account-export-all" type="checkbox" />全选账号</label>
         <p id="account-export-scope" className="dim" role="status" aria-live="polite" />
       </div>
+      <div className="account-export-body">
+      <p className="dim">账号备份用于迁移账号，包含登录凭据。只需回退任务设置时，请使用「高级配置 → 历史配置」中的配置快照。</p>
       <div id="account-export-list" role="group" aria-label="选择要导出的账号" />
       <div className="grid gap-3">
         <Button id="account-export-only" type="button" variant="outline" className="h-auto pointer-coarse:h-auto whitespace-normal justify-start p-4"><span className="grid gap-1 text-left"><strong>仅账号</strong><span className="text-xs font-normal">保存登录凭据、备注和角色资料</span></span></Button>
         <Button id="account-export-settings" type="button" variant="outline" className="h-auto pointer-coarse:h-auto whitespace-normal justify-start p-4"><span className="grid gap-1 text-left"><strong>账号及配置</strong><span className="text-xs font-normal">同时保存每个账号的挂机配置和阵容预设</span></span></Button>
       </div>
-      <p className="dim">文件含登录凭据，请妥善保管。配置不包含用量账本和运行状态。</p>
+      <p className="dim">请妥善保管备份文件。备份和快照都不能回滚游戏资产，也不包含用量账本和运行状态。</p>
       <p id="account-export-error" className="warn" role="alert" hidden />
+      </div>
     </dialog>
 
     <dialog id="account-info-dialog" aria-labelledby="account-info-title">

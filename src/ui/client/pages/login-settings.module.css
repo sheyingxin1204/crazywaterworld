@@ -98,9 +98,15 @@
     .state {
       align-self: flex-start;
     }
-    .grid,
-    .timeGrid {
+    .grid {
       grid-template-columns: 1fr;
+    }
+    .timeGrid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px 12px;
+    }
+    .timeGrid > label:last-child {
+      grid-column: 1 / -1;
     }
     .actions {
       justify-content: stretch;

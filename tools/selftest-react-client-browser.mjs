@@ -26,6 +26,11 @@ saveStore({
   accounts: ["a", "b"].map((id) => ({
     id,
     label: `重构验收账号 ${id}`,
+    lastSeen: {
+      nickname: "同名船长",
+      worldId: id === "a" ? 1 : 2,
+      worldName: id === "a" ? "海岛1服" : "海岛2服",
+    },
     url: "wss://fixture.invalid",
     login: {},
     automation: { enabled: false, autoStart: false, paused: true },
@@ -102,6 +107,12 @@ try {
     await page
       .locator(`[data-react-page="login-settings"][data-account="${id}"]`)
       .waitFor();
+    assert.match(
+      await page.locator("#account-login-scope").innerText(),
+      id === "a"
+        ? /当前账号.*同名船长.*海岛1服/
+        : /后台账号.*同名船长.*海岛2服/,
+    );
   }
 
   await test("首页展示暂停状态，登录表单仍按需加载", async () => {
@@ -222,6 +233,40 @@ try {
       animations: "disabled",
     });
     await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 1440, height: 1080 });
+  });
+
+  await test("窄屏时段成对显示，滚动表单仍可关闭且没有账号串号", async () => {
+    const before = posts();
+    for (const width of [360, 320]) {
+      await page.setViewportSize({ width, height: 720 });
+      await page.locator("#login-deep-start").scrollIntoViewIfNeeded();
+      const layout = await page.evaluate(() => {
+        const dialog = document.getElementById("account-login-dialog"),
+          start = document
+            .getElementById("login-deep-start")
+            .getBoundingClientRect(),
+          end = document
+            .getElementById("login-deep-end")
+            .getBoundingClientRect(),
+          close = document
+            .getElementById("account-login-close")
+            .getBoundingClientRect();
+        return {
+          fits:
+            document.documentElement.scrollWidth <= innerWidth &&
+            dialog.scrollWidth <= dialog.clientWidth,
+          pair: Math.abs(start.top - end.top) < 2,
+          close: close.top >= 0 && close.bottom <= innerHeight,
+        };
+      });
+      assert.deepEqual(layout, { fits: true, pair: true, close: true });
+      await page.screenshot({
+        path: path.join(output, `login-time-pair-${width}.png`),
+        animations: "disabled",
+      });
+    }
+    assert.equal(posts(), before);
     await page.setViewportSize({ width: 1440, height: 1080 });
   });
 
@@ -436,6 +481,8 @@ try {
       await page.locator("#account-picker-title").textContent(),
       /重构验收账号 a/,
     );
+    await page.locator("#login-deep-start").fill("23:00");
+    await page.locator("#login-deep-end").fill("06:00");
     await page.locator("#login-deep-delay").fill("18");
     await page.locator("#login-reconnect-max-retries").fill("7");
     await page.locator("#login-settings-save").click();
@@ -466,6 +513,8 @@ try {
       "555",
     );
     assert.equal(await page.locator("#login-deep-delay").inputValue(), "18");
+    assert.equal(await page.locator("#login-deep-start").inputValue(), "23:00");
+    assert.equal(await page.locator("#login-deep-end").inputValue(), "06:00");
     assert.equal(
       await page.locator("#login-reconnect-max-retries").inputValue(),
       "7",

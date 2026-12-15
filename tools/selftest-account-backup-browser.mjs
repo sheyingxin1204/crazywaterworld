@@ -7,6 +7,7 @@ import { chromium } from 'playwright-core';
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-account-backup-browser-'));
 process.env.CW_DATA_DIR = directory;
+process.env.CW_RESOURCE_AUTO_UPDATE = '0';
 process.env.CW_CONFIG_PACK = path.join(directory, 'config.json');
 fs.writeFileSync(process.env.CW_CONFIG_PACK, '[]');
 const { accountFromCredential, saveStore, loadStore } = await import('../src/accounts.mjs');
@@ -139,6 +140,38 @@ try {
   const mobileBackup = JSON.parse(fs.readFileSync(await mobileDownload.path(), 'utf8'));
   assert.deepEqual(mobileBackup.accounts.map(row => row.id), [account.id]);
   console.log('通过：360px手机操作入口、导出弹窗和选项无溢出');
+  const connectionsBeforeScrolling = connections;
+  await mobile.route('**/api/overview*', route => route.fulfill({ json: {
+    account: { id: account.id, title: '备份验收船长' }, player: null, status: { connected: false, paused: true }, resources: [],
+  } }));
+  const store = loadStore();
+  saveStore({ ...store, accounts: [...store.accounts, ...Array.from({ length: 35 }, (_, index) => ({
+    ...extraAccounts[1], id: 'scroll-' + index, label: '备份长备注-LongCaptainNameWithoutSpaces0123456789-' + index,
+    login: { eworldParams: { openId: 'scroll-fixture-' + index } },
+    lastSeen: { nickname: '同名船长', worldId: index + 1000, worldName: '海岛' + (index + 1000) + '服' },
+  }))] });
+  await mobile.setViewportSize({ width: 320, height: 720 });
+  await mobile.reload();
+  await mobile.locator('#account-count').filter({ hasText: '37 个账号' }).waitFor();
+  await mobile.locator('#export-accounts').click();
+  assert.match(await mobile.locator('.account-export-body').innerText(), /配置快照/);
+  await mobile.locator('#account-export-list input').first().check();
+  await mobile.locator('#account-export-list input').last().check();
+  assert((await mobile.locator('#account-export-scope').innerText()).includes('2 / 37'));
+  await mobile.locator('#account-export-settings').scrollIntoViewIfNeeded();
+  const exportLayout = await mobile.evaluate(() => {
+    const dialog = document.getElementById('account-export-dialog'), close = document.getElementById('account-export-close').getBoundingClientRect(), scope = document.getElementById('account-export-scope').getBoundingClientRect();
+    return { fits: document.documentElement.scrollWidth <= innerWidth && dialog.scrollWidth <= dialog.clientWidth,
+      header: close.top >= 0 && close.bottom <= innerHeight && scope.top >= 0 && scope.bottom <= innerHeight };
+  });
+  assert.deepEqual(exportLayout, { fits: true, header: true });
+  await mobile.screenshot({ path: path.join(output, 'account-export-320.png'), animations: 'disabled' });
+  let cancelledDownloads = 0; mobile.on('download', () => cancelledDownloads++);
+  await mobile.locator('#account-export-close').click();
+  assert.equal(loadStore().accounts.length, 37);
+  assert.equal(cancelledDownloads, 0);
+  assert.equal(connections, connectionsBeforeScrolling, '打开和取消导出不会发起登录');
+  console.log('通过：320px 多账号长备注可滚动、关闭与选择数量常显，取消无下载');
   assert.deepEqual(pageErrors, []);
   await context.close(); await mobileContext.close();
   console.log('账号备份浏览器验收通过，截图目录 ' + output);

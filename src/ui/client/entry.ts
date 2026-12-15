@@ -112,6 +112,7 @@ if (dailyHost) {
 const hostElement = document.getElementById("login-settings-root");
 const dialogElement = document.getElementById("account-login-dialog");
 const titleElement = document.getElementById("account-login-title");
+const scopeElement = document.getElementById("account-login-scope");
 const closeElement = document.getElementById("account-login-close");
 
 if (
@@ -139,6 +140,17 @@ if (
     host.dataset.account = id ?? "";
     if (selected && state.view.page === "account") {
       title.textContent = `${selected.label || selected.lastSeen?.nickname || selected.title || "账号"} · 登录设置`;
+      if (scopeElement) {
+        scopeElement.textContent = [
+          id === state.currentAccountId ? "当前账号" : "后台账号",
+          selected.lastSeen?.nickname,
+          selected.lastSeen?.worldName ||
+            selected.loginWorldName ||
+            "区服待同步",
+        ]
+          .filter(Boolean)
+          .join(" · ");
+      }
       if (!dialog.open) {
         dialog.showModal();
         close.focus();
@@ -178,6 +190,7 @@ if (
       state.view.loginSettingsAccountId !==
         previous.view.loginSettingsAccountId ||
       state.accountsById !== previous.accountsById ||
+      state.currentAccountId !== previous.currentAccountId ||
       state.view.page !== previous.view.page
     )
       void update();
