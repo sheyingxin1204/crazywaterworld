@@ -277,6 +277,13 @@ function renderSavedLineups(account) {
   for (const preset of state.saved?.presets || []) {
     const row = el('div', 'saved-lineup-row'), info = el('div'); row.dataset.lineupPreset = preset.id;
     info.append(el('strong', '', preset.name), el('p', 'dim', lineupSummary(preset.formation, state)));
+    const uses = [];
+    if (state.saved.mainlinePresetId === preset.id) uses.push('主线');
+    for (const trial of state.saved.trialPresets || []) {
+      if (trial.presetId === preset.id) uses.push('试炼 ' + trial.raidId);
+    }
+    const usage = uses.length ? '挑战绑定：' + uses.join('、') : '尚未绑定主线或试炼';
+    info.append(el('p', 'lineup-usage', usage));
     const actions = el('div', 'bar'), view = smallButton('查看'), edit = smallButton('编辑'), remove = smallButton('删除', true);
     view.setAttribute('aria-label', '查看阵容 ' + preset.name);
     view.onclick = () => openSavedLineupViewer(account, preset.id);
@@ -284,7 +291,7 @@ function renderSavedLineups(account) {
     edit.setAttribute('aria-label', '编辑阵容 ' + preset.name);
     remove.setAttribute('aria-label', '删除阵容 ' + preset.name);
     edit.onclick = () => openSavedLineupEditor(account, preset);
-    remove.onclick = () => openConfirm('删除阵容', [el('p', '', '删除「' + preset.name + '」并清除它的自动挑战绑定。')], async () => {
+    remove.onclick = () => openConfirm('删除阵容', [el('p', '', '删除「' + preset.name + '」并清除它的自动挑战绑定。'), el('p', 'dim', usage)], async () => {
       if (account !== current) return;
       const data = await mutateSavedLineups(account, '/api/lineup-presets/delete', { id: preset.id });
       if (!data) return;
