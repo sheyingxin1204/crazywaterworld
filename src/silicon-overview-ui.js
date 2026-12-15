@@ -19,6 +19,7 @@ function setSiliconSnapshot(patch) {
   else applySiliconSnapshot({ siliconOwner, siliconData, siliconLoading, siliconReceivedAt, siliconLastAttempt, ...patch });
 }
 const siliconNumber = value => Number.isSafeInteger(value) && value >= 0 ? fmt(value) : '未同步';
+const siliconQuoteExpired = quote => !Number.isFinite(quote.expiresAt) || Date.now() >= quote.expiresAt;
 const siliconConnected = () => !!current && snapshot.connected && !snapshot.paused && !disconnected.has(current);
 const siliconVisible = () => !document.hidden && !$('tab-overview').classList.contains('hidden');
 const siliconStaleAfter = () => Math.max(90000, siliconAutoRefresh ? siliconRefreshSeconds * 3000 : 0);
@@ -100,10 +101,16 @@ async function openSiliconAction(intent) {
   try {
     const quote = await call('/api/silicon/preview?account=' + encodeURIComponent(action.account), { method: 'POST', body: JSON.stringify(intent) });
     if (siliconAction !== action || current !== action.account || !siliconConnected()) return;
+    if (quote.kind !== intent.kind || quote.gridId !== intent.gridId || quote.index !== (intent.index ?? null)
+      || (intent.kind === 'retreat' && quote.fleets.some(fleet => fleet.id !== intent.fleetId))) {
+      throw Error('矿位或舰队已变化，请取消后重新选择');
+    }
     action.phase = 'ready'; action.quote = quote;
     const root = clear($('silicon-action-body'));
-    root.append(el('p', '', quote.mineName + (quote.index !== null ? ' · ' + (quote.index + 1) + '号矿位' : '')));
-    root.append(el('p', 'silicon-action-cost', intent.kind === 'dispatch' ? '本次消耗 ' + siliconNumber(quote.cost) + ' 汽油 · 库存 ' + siliconNumber(quote.fuel) : '撤回不消耗汽油或钻石'));
+    const summary = el('div', 'silicon-action-summary');
+    summary.append(el('p', '', quote.mineName + (quote.index !== null ? ' · ' + (quote.index + 1) + '号矿位' : '')),
+      el('p', 'silicon-action-cost', intent.kind === 'dispatch' ? '本次消耗 ' + siliconNumber(quote.cost) + ' 汽油 · 库存 ' + siliconNumber(quote.fuel) : '撤回不消耗汽油或钻石'));
+    root.append(summary);
     if (quote.reason) root.append(el('p', 'warn', quote.reason));
     const choices = el('fieldset', 'silicon-action-fleets'); choices.append(el('legend', '', intent.kind === 'dispatch' ? '选择舰队' : '本次撤回'));
     for (const fleet of quote.fleets) {
@@ -111,16 +118,18 @@ async function openSiliconAction(intent) {
       input.disabled = !fleet.available; label.classList.toggle('is-unavailable', !fleet.available);
       const body = el('span'); body.append(el('strong', '', fleet.name), el('span', 'dim', '战力 ' + siliconNumber(fleet.power) + ' · 耐久 ' + siliconNumber(fleet.durability) + '/' + siliconNumber(fleet.maxDura)));
       if (fleet.reason) body.append(el('small', 'warn', fleet.reason));
-      input.onchange = () => { action.fleetId = fleet.id; $('silicon-action-confirm').disabled = !quote.token || Date.now() >= quote.expiresAt; };
+      input.onchange = () => { action.fleetId = fleet.id; $('silicon-action-confirm').disabled = !quote.token || siliconQuoteExpired(quote); };
       if (fleet.available && !action.fleetId) { input.checked = true; action.fleetId = fleet.id; }
       label.append(input, body); choices.append(label);
     }
     root.append(choices);
-    if (quote.automatic) root.append(el('p', 'warn', '硅矿自动化仍开启，后续会继续按配置调度，撤回后可能再次派遣。'));
+    if (quote.automatic) root.append(el('p', 'warn', intent.kind === 'retreat'
+      ? '硅矿自动化仍开启，撤回后可能再次派遣。'
+      : '硅矿自动化仍开启，手动派遣后仍会按配置调度。'));
     root.append(el('p', 'dim', intent.kind === 'dispatch' ? '仅派遣这支舰队采集所选空位，继续检查实际汽油库存、待确认消费和舰队占用。' : '只撤回本次选择的舰队，自动化配置保持当前设置。'));
     const expiry = el('p', 'warn'); expiry.id = 'silicon-action-expiry'; expiry.hidden = true; root.append(expiry);
     $('silicon-action-confirm').textContent = intent.kind === 'dispatch' ? '确认派遣' : '确认撤回';
-    $('silicon-action-confirm').disabled = !quote.token || !action.fleetId;
+    $('silicon-action-confirm').disabled = !quote.token || !action.fleetId || siliconQuoteExpired(quote);
   } catch (error) {
     if (siliconAction !== action || current !== action.account) return;
     action.phase = 'error'; clear($('silicon-action-body')).append(el('p', 'warn', '无法准备操作：' + error.message));
@@ -129,7 +138,7 @@ async function openSiliconAction(intent) {
 async function submitSiliconAction() {
   const action = siliconAction;
   if (!action || action.phase !== 'ready' || !action.quote?.token || !action.fleetId || !siliconConnected() || action.account !== current) return;
-  if (Date.now() >= action.quote.expiresAt) { $('silicon-action-confirm').disabled = true; return; }
+  if (siliconQuoteExpired(action.quote)) { $('silicon-action-confirm').disabled = true; return; }
   action.phase = 'sending'; $('silicon-action-confirm').disabled = true; $('silicon-action-dialog').close(); updateSiliconControls();
   siliconFeedback('正在' + (action.intent.kind === 'dispatch' ? '派遣舰队采矿' : '撤回舰队') + '，等待服务器确认…');
   try {
@@ -185,6 +194,11 @@ function positionSiliconPopover() {
   if (!siliconPopover) return;
   const detail = $('silicon-slot-popover'), rect = siliconPopover.anchor.getBoundingClientRect(), gap = 8, edge = 12;
   if (rect.bottom <= 0 || rect.top >= innerHeight) { hideSiliconPopover(); return; }
+  if (matchMedia('(max-width:600px)').matches) {
+    detail.style.left = '0'; detail.style.top = 'auto'; detail.style.bottom = '0'; detail.style.maxHeight = '70dvh';
+    return;
+  }
+  detail.style.bottom = '';
   detail.style.maxHeight = Math.max(120, innerHeight - edge * 2) + 'px';
   const box = detail.getBoundingClientRect();
   detail.style.left = Math.max(edge, Math.min(rect.left, innerWidth - box.width - edge)) + 'px';
@@ -291,9 +305,10 @@ function maybeRefreshSilicon() {
 }
 setInterval(() => {
   maybeRefreshSilicon();
-  if (siliconAction?.phase === 'ready' && Date.now() >= siliconAction.quote.expiresAt) {
+  if (siliconAction?.phase === 'ready' && siliconQuoteExpired(siliconAction.quote)) {
     $('silicon-action-confirm').disabled = true;
-    const expiry = $('silicon-action-expiry'); expiry.hidden = false; expiry.textContent = '本次确认已过期，请取消后重新选择。';
+    const expiry = $('silicon-action-expiry'); expiry.hidden = false;
+    expiry.textContent = Number.isFinite(siliconAction.quote.expiresAt) ? '本次确认已过期，请取消后重新选择。' : '确认有效期未同步，请取消后重新选择。';
   }
   if (!siliconVisible() || !siliconData) return;
   siliconTimers = siliconTimers.filter(timer => timer.node.isConnected);

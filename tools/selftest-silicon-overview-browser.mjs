@@ -74,6 +74,7 @@ try {
     assert.equal((await purple.boundingBox()).height, height, '浮层不撑高矿区卡片');
     await popup.hover(); assert.equal(await popup.isVisible(), true, '鼠标可移入详情浮层');
     const box = await popup.boundingBox(); assert(box.x >= 0 && box.x + box.width <= width && box.y >= 0 && box.y + box.height <= 1000);
+    if (width <= 600) assert(Math.abs(box.y + box.height - 1000) <= 1 && box.width === width, name + ' 矿位详情贴紧屏幕底部');
     await popup.screenshot({ path: path.join(output, 'popover-' + name + '.png') });
     await page.keyboard.press('Escape'); assert.equal(await popup.isVisible(), false);
     await purple.locator('.silicon-slot').nth(0).focus();

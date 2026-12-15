@@ -29,7 +29,7 @@ try {
   for (const [name, width, theme] of [['desktop', 1440, 'light'], ['dark', 1440, 'dark'], ['mobile', 390, 'light'], ['small-mobile', 320, 'light']]) {
     for (const id of ['1远征船', '2远征船', '3远征船']) f.returnFleet(id);
     f.occupy('1远征船', 5000, 0, 2);
-    const page = await browser.newPage({ viewport: { width, height: 1000 }, hasTouch: width <= 600, isMobile: width <= 600 }); page.setDefaultTimeout(15000); page.on('pageerror', error => errors.push(error.message));
+    const page = await browser.newPage({ viewport: { width, height: name === 'small-mobile' ? 560 : 1000 }, hasTouch: width <= 600, isMobile: width <= 600 }); page.setDefaultTimeout(15000); page.on('pageerror', error => errors.push(error.message));
     await page.route('**/api/world/overview?*', route => route.fulfill({ json: { checkedAt: Math.floor(Date.now() / 1000), scenario: 1, width: 1, height: 1, regions: [], owners: [], points: [], routes: [], fleets: [], cityWars: [], treasures: [], layers: {}, notes: [] } }));
     await page.route('**/api/overview?*', async route => { const status = await (await fetch(base + '/api/loop?account=shortcut-ui')).json(); await route.fulfill({ json: { player: { nickname: '硅矿验收船长', level: 36 }, resources: [], status } }); });
     await page.goto(base); await page.locator('#silicon-mines .silicon-mine').nth(2).waitFor();
@@ -38,12 +38,25 @@ try {
     const openDispatch = async index => { const slot = orange.locator('.silicon-slot').nth(index); if (width <= 600) await slot.tap(); else await slot.click(); await page.locator('#silicon-slot-popover').getByRole('button', { name: '派遣采集', exact: true }).click(); };
     await openDispatch(1);
     await page.waitForFunction(() => siliconAction?.phase === 'ready');
-    assert.match(await dialog.textContent(), /500 汽油/); assert.match(await dialog.textContent(), /撤回后可能再次派遣/);
+    assert.match(await dialog.textContent(), /500 汽油/); assert.match(await dialog.textContent(), /手动派遣后仍会按配置调度/);
     assert.equal(await dialog.locator('input[value="1远征船"]').isDisabled(), true);
     assert.equal(await dialog.locator('input[value="2远征船"]').isDisabled(), false);
     const beforeCancel = f.client.writes.length; await page.locator('#silicon-action-cancel').click(); assert.equal(f.client.writes.length, beforeCancel);
     await openDispatch(1); await page.waitForFunction(() => siliconAction?.phase === 'ready');
     await dialog.locator('input[value="3远征船"]').check();
+    if (width <= 600) {
+      const visible = await dialog.evaluate(node => {
+        const body = node.querySelector('#silicon-action-body');
+        body.scrollTop = body.scrollHeight;
+        const bounds = body.getBoundingClientRect(), summary = node.querySelector('.silicon-action-summary').getBoundingClientRect();
+        const footer = node.querySelector('#silicon-action-confirm').getBoundingClientRect();
+        return { scrollable: body.scrollHeight > body.clientHeight, summaryTop: summary.top, summaryBottom: summary.bottom,
+          bodyTop: bounds.top, bodyBottom: bounds.bottom, footerBottom: footer.bottom };
+      });
+      assert(visible.summaryTop >= visible.bodyTop - 1 && visible.summaryBottom <= visible.bodyBottom + 1, name + ' 滚动后目标和费用仍在视野中');
+      assert(visible.footerBottom <= (name === 'small-mobile' ? 560 : 1000), name + ' 确认按钮仍在屏幕中');
+      if (name === 'small-mobile') assert(visible.scrollable, '短屏应可滚动舰队和说明');
+    }
     assert.equal(await dialog.evaluate(node => node.scrollWidth > node.clientWidth + 1), false, name + ' 确认框无横向溢出');
     const bounds = await dialog.boundingBox(); assert(bounds.x >= 0 && bounds.x + bounds.width <= width + 1);
     await dialog.screenshot({ path: path.join(output, 'dispatch-' + name + '.png') });
@@ -52,6 +65,22 @@ try {
     assert.equal(f.client.writes.length, before + 1); assert.equal(f.client.writes.at(-1).name, 'ChipMineSendFleetRequest'); assert.equal(f.client.writes.at(-1).body.fleetId, '3远征船');
     assert.match(await page.locator('#silicon-feedback').textContent(), /派遣已确认/);
     assert.match(await page.locator('.silicon-fleet').nth(2).textContent(), /前往硅矿/);
+    if (name === 'desktop') {
+      const wrongFleet = async route => {
+        const response = await route.fetch(), quote = await response.json();
+        quote.fleets[0].id = '9远征船';
+        await route.fulfill({ response, json: quote });
+      };
+      await page.route('**/api/silicon/preview?*', wrongFleet);
+      const beforeMismatch = f.client.writes.length;
+      await page.locator('.silicon-fleet').nth(0).getByRole('button', { name: '撤回舰队' }).click();
+      await page.waitForFunction(() => siliconAction?.phase === 'error');
+      assert.match(await dialog.textContent(), /矿位或舰队已变化/);
+      assert.equal(await page.locator('#silicon-action-confirm').isDisabled(), true);
+      assert.equal(f.client.writes.length, beforeMismatch, '确认舰队不一致时不能撤回');
+      await page.locator('#silicon-action-cancel').click();
+      await page.unroute('**/api/silicon/preview?*', wrongFleet);
+    }
     await page.locator('.silicon-fleet').nth(0).getByRole('button', { name: '撤回舰队' }).click(); await page.waitForFunction(() => siliconAction?.phase === 'ready');
     assert.match(await dialog.textContent(), /不消耗汽油或钻石/);
     await dialog.screenshot({ path: path.join(output, 'retreat-' + name + '.png') });
@@ -69,6 +98,32 @@ try {
       await page.evaluate(() => { siliconAction.quote.expiresAt = Date.now() - 1; });
       await page.waitForFunction(() => document.querySelector('#silicon-action-confirm').disabled);
       assert.match(await page.locator('#silicon-action-expiry').textContent(), /过期/); await page.locator('#silicon-action-cancel').click();
+      const beforeInvalid = f.client.writes.length;
+      const withoutExpiry = async route => {
+        const response = await route.fetch(), quote = await response.json();
+        delete quote.expiresAt;
+        await route.fulfill({ response, json: quote });
+      };
+      await page.route('**/api/silicon/preview?*', withoutExpiry);
+      await openDispatch(2); await page.waitForFunction(() => siliconAction?.phase === 'ready');
+      assert.equal(await page.locator('#silicon-action-confirm').isDisabled(), true);
+      await page.evaluate(() => submitSiliconAction());
+      await page.locator('#silicon-action-expiry').getByText(/有效期未同步/).waitFor();
+      assert.equal(f.client.writes.length, beforeInvalid, '有效期缺失时不能派遣');
+      await page.locator('#silicon-action-cancel').click();
+      await page.unroute('**/api/silicon/preview?*', withoutExpiry);
+      const wrongMine = async route => {
+        const response = await route.fetch(), quote = await response.json();
+        quote.gridId += 1;
+        await route.fulfill({ response, json: quote });
+      };
+      await page.route('**/api/silicon/preview?*', wrongMine);
+      await openDispatch(2); await page.waitForFunction(() => siliconAction?.phase === 'error');
+      assert.match(await dialog.textContent(), /矿位或舰队已变化/);
+      assert.equal(await page.locator('#silicon-action-confirm').isDisabled(), true);
+      assert.equal(f.client.writes.length, beforeInvalid, '确认目标不一致时不能派遣');
+      await page.locator('#silicon-action-cancel').click();
+      await page.unroute('**/api/silicon/preview?*', wrongMine);
       let entered, release; const started = new Promise(resolve => { entered = resolve; }), gate = new Promise(resolve => { release = resolve; });
       await page.route('**/api/silicon/preview?*', async route => { const response = await route.fetch(); entered(); await gate; await route.fulfill({ response }); });
       await openDispatch(2); await started;
