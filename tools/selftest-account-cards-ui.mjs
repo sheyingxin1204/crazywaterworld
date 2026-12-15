@@ -9,7 +9,7 @@ assert.ok(script, '页面包含实际账号卡片逻辑');
 const accountStart = script.indexOf('let snapshot =');
 const accountEnd = script.indexOf('// ---- 总览', accountStart);
 const cardsStart = script.indexOf('function accountChannel(');
-const cardsEnd = script.indexOf('async function renderWorlds()', cardsStart);
+const cardsEnd = script.indexOf('async function renderWorlds(', cardsStart);
 assert.ok(accountStart >= 0 && accountEnd > accountStart && cardsEnd > cardsStart);
 const accountScript = script.slice(accountStart, accountEnd);
 const cardsScript = script.slice(cardsStart, cardsEnd);
@@ -159,6 +159,14 @@ function fixture(initial = sampleAccounts()) {
       row.status = { connected: true, paused: false, looping: url.pathname === '/api/accounts/pause' };
       return url.pathname === '/api/loop/stop' ? { status: row.status } : row.status;
     }
+    if (url.pathname === '/api/connect') {
+      const row = env.serverRows.find(row => row.id === url.searchParams.get('account'));
+      assert(row);row.status={connected:true,paused:false};return row.status;
+    }
+    if (url.pathname === '/api/overview') {
+      const row=env.serverRows.find(row=>row.id===url.searchParams.get('account'));
+      assert(row);return {account:row,player:row.lastSeen,status:row.status,resources:[]};
+    }
     if (route === '/api/accounts/label') env.serverRows.find(row => row.id === payload.id).label = payload.label;
     if (route === '/api/accounts/remove') env.serverRows = env.serverRows.filter(row => row.id !== payload.id);
     if (route === '/api/accounts') return { accounts: structuredClone(env.serverRows), activeId: env.serverRows[0]?.id ?? null };
@@ -191,6 +199,7 @@ function fixture(initial = sampleAccounts()) {
     const refreshLoop = () => {loopAccount=current;renderHostingControl();};
     const refreshOverview = () => env.effects.push(['overview',current]);
     const renderWho = data => {env.details.push(data);$('who').textContent=data.player?.nickname||'';};
+    const renderAccountInfoData = data => {renderWho(data);$('res').textContent='暂无已同步资源';};
     const subscribe = () => {};
     const configAccountChanged = () => {};
     const giftAccountChanged = () => {};
@@ -360,28 +369,25 @@ await test('状态及角色资料轮询原位更新卡片并保留打开的菜�
   assert.equal(menu.open,true);
 });
 
-await test('切换与详情受未保存配置保护，详情始终归属于选中账号', async () => {
-  const env = fixture();
-  env.allowed = false;
+await test('切换受草稿保护，独立查看后台详情不切换账号也不连接游戏', async () => {
+  const env = fixture();env.allowed=false;
   await env.action('fixture-private-b','select');
-  await env.action('fixture-private-b','details');
   assert.equal(env.api.current(),'fixture-private-a');
   assert.equal(env.calls.length,0);
-  assert.equal(env.node('account-info-dialog').open,false);
-  env.allowed = true;
   await env.action('fixture-private-b','details');
-  assert.equal(env.api.current(),'fixture-private-b');
+  assert.equal(env.api.current(),'fixture-private-a');
   assert.equal(env.node('account-info-dialog').open,true);
-  assert.equal(env.node('account-info-title').textContent,'星海船长 · 账号详情');
-  assert.equal(env.details.at(-1).account.id,'fixture-private-b');
+  assert.match(env.node('account-info-scope').textContent,/后台账号.*海港2服/);
   assert.equal(env.node('who').textContent,'星海船长');
-  assert.deepEqual(env.calls[0],{route:'/api/accounts/active',payload:{confirm:true,id:'fixture-private-b'}});
-  env.node('who').textContent='乙的详情';
-  await env.action('fixture-private-a','select');
+  assert.equal(env.calls.length,0);
+  env.allowed=true;
+  await env.action('fixture-private-b','select');
+  assert.equal(env.api.current(),'fixture-private-b');
   assert.equal(env.node('account-info-dialog').open,false);
   assert.equal(env.node('who').textContent,'等待连接');
-  await env.action('fixture-private-a','details');
-  assert.equal(env.calls.filter(call=>call.route==='/api/accounts/active').length,2,'已选账号不重复写当前账号');
+  await env.action('fixture-private-b','details');
+  assert.match(env.node('account-info-scope').textContent,/当前账号/);
+  assert.equal(env.calls.filter(call=>call.route==='/api/accounts/active').length,1,'只有显式切号才写入当前账号');
   env.node('account-info-close').onclick();
   assert.equal(env.node('account-info-dialog').open,false);
 });
@@ -408,48 +414,38 @@ await test('备注输入使用原始label，导出和移除使用所属卡片ID'
   assert.equal(env.api.current(),'fixture-private-a');
 });
 
-await test('未连接详情展示缓存，明确点击读取后才连接', async () => {
-  const rows = sampleAccounts();
-  rows[0].status = { connected: false };
-  const env = fixture(rows);
-  await env.action('fixture-private-a', 'details');
-  assert.equal(env.node('who').textContent, rows[0].lastSeen.nickname);
-  assert.equal(env.node('res').textContent, '连接后读取资源');
-  assert.equal(env.calls.length, 0);
-  assert.deepEqual(env.effects, []);
-  const operations = [];
-  env.node('connect').onclick = async () => {
-    operations.push('connect');
-    env.api.setAccountStatus('fixture-private-a', { connected: true });
-  };
-  await env.node('account-info-refresh').onclick();
-  assert.deepEqual(operations, ['connect']);
-  assert.deepEqual(env.effects, [['overview', 'fixture-private-a']]);
-  assert.equal(env.node('account-info-refresh').textContent, '刷新资料');
+await test('未连接详情展示缓存，明确点击读取后才按详情账号连接', async () => {
+  const rows=sampleAccounts();rows[0].status={connected:false};
+  const env=fixture(rows);
+  await env.action('fixture-private-a','details');
+  assert.equal(env.node('who').textContent,rows[0].lastSeen.nickname);
+  assert.equal(env.node('res').textContent,'连接后读取资源');
+  assert.equal(env.calls.length,0);assert.deepEqual(env.effects,[]);
+  env.node('account-info-refresh').onclick();await settle();
+  assert.equal(env.calls.filter(call=>new URL(call.route,'http://fixture.invalid').pathname==='/api/connect').length,1);
+  assert(env.calls.some(call=>call.route==='/api/connect?account=fixture-private-a'));
+  assert(env.calls.some(call=>call.route==='/api/overview?account=fixture-private-a'));
+  assert.equal(env.node('account-info-refresh').textContent,'刷新资料');
+  assert.equal(env.details.at(-1).account.id,'fixture-private-a');
 });
 
-await test('旧卡片详情请求迟到不会覆盖后选卡片或下拉账号', async () => {
-  for (const selection of ['card', 'dropdown']) {
-    const env = fixture([...sampleAccounts(), { id: 'fixture-private-c', title: '第三角色', status: {} }]);
-    const older = deferred();
-    const respond = env.respond;
-    env.respond = (route, payload) => route === '/api/accounts/active' && payload.id === 'fixture-private-b'
-      ? older.promise : respond(route, payload);
-    const details = env.action('fixture-private-b', 'details');
-    await settle();
-    assert.equal(env.calls[0].payload.id, 'fixture-private-b');
-    if (selection === 'card') await env.action('fixture-private-c', 'select');
-    else {
-      env.node('account').value = 'fixture-private-c';
-      await env.node('account').onchange();
-    }
-    assert.equal(env.api.current(), 'fixture-private-c');
-    older.resolve({ ok: true });
-    await details;
-    assert.equal(env.api.current(), 'fixture-private-c');
-    assert.equal(env.node('account').value, 'fixture-private-c');
-    assert.equal(env.node('account-info-dialog').open, false, '过期详情操作不会重新打开弹窗');
-    assert.equal(env.details.length, 0);
+await test('后台详情读取迟到不会覆盖后选卡片或下拉账号', async () => {
+  for(const selection of ['card','dropdown']){
+    const rows=[...sampleAccounts(),{id:'fixture-private-c',title:'第三角色',status:{}}];
+    rows[1].status={connected:true};const env=fixture(rows),older=deferred(),respond=env.respond;
+    env.respond=(route,payload)=>route==='/api/overview?account=fixture-private-b'?older.promise:respond(route,payload);
+    await env.action('fixture-private-b','details');await settle();
+    assert.equal(env.api.current(),'fixture-private-a');
+    assert.equal(env.calls[0].route,'/api/overview?account=fixture-private-b');
+    if(selection==='card')await env.action('fixture-private-c','select');
+    else{env.node('account').value='fixture-private-c';await env.node('account').onchange();}
+    const detailCount=env.details.length;
+    older.resolve({account:rows[1],player:{nickname:'迟到的乙资料'},resources:[]});await settle();
+    assert.equal(env.api.current(),'fixture-private-c');
+    assert.equal(env.node('account').value,'fixture-private-c');
+    assert.equal(env.node('account-info-dialog').open,false);
+    assert.equal(env.node('who').textContent,'等待连接');
+    assert.equal(env.details.length,detailCount,'迟到资料不渲染到新角色');
   }
 });
 
@@ -459,7 +455,7 @@ await test('卡片或下拉的旧配置确认迟到不再发送切号请求', as
     const older = deferred();
     env.guard = id => id === 'fixture-private-b' ? older.promise : Promise.resolve(true);
     let first;
-    if (source === 'card') first = env.action('fixture-private-b', 'details');
+    if (source === 'card') first = env.action('fixture-private-b', 'select');
     else {
       env.node('account').value = 'fixture-private-b';
       first = env.node('account').onchange();

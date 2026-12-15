@@ -527,10 +527,13 @@ await test('挑战恢复状态刷新仅更新提示，保留编辑器DOM、筛�
 });
 
 await test('阵容阶段通知只刷新当前账号状态，不占用运行日志', () => {
+  const streamStatus={hidden:true,textContent:''};
   const streams = [], refreshes = [], logs = [];
   const context = vm.createContext({
     current: 'account-a', stream: null, Date,
     updateLogSummary() {}, clearLogBefore() {},
+    $(id){assert.equal(id,'log-stream-status');return streamStatus;},
+    when: value => new Date(value).toISOString(),
     appendLog: entry => logs.push(clone(entry)),
     refreshSavedLineups: () => { refreshes.push(context.current); return Promise.resolve(); },
     EventSource: class {
@@ -546,7 +549,7 @@ await test('阵容阶段通知只刷新当前账号状态，不占用运行日�
       }
     },
   });
-  const start = pageSource.indexOf('function subscribe()');
+  const start = pageSource.indexOf('let logLastReceivedAt=0;');
   const end = pageSource.indexOf('// ---- 账号', start);
   assert(start >= 0 && end > start);
   vm.runInContext(pageSource.slice(start, end), context);
@@ -554,6 +557,10 @@ await test('阵容阶段通知只刷新当前账号状态，不占用运行日�
   assert.equal(streams.length, 1, '重复订阅不应创建额外事件流');
   const stream = streams[0];
   assert.equal(stream.url, '/api/events?scope=all');
+  assert.equal(streamStatus.hidden,false);
+  stream.onopen();assert.equal(streamStatus.hidden,true);
+  stream.onerror();assert.match(streamStatus.textContent,/最后接收于.*已有记录保留/);
+  stream.onopen();assert.equal(streamStatus.hidden,true);
   for (const phase of ['switching', 'battling', 'restoring', 'idle']) {
     stream.dispatch('lineup-changed', { account: 'account-a', phase });
   }
