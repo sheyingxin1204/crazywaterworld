@@ -1869,7 +1869,24 @@ function renderWorld(data) {
         : plot.productName || plot.productId || '—';
       return [plot.displayName || plot.plot, plot.level == null ? '未同步' : 'lv' + plot.level, crop, status];
     }), 'sea-records');
-    fbox.appendChild(buildingListSection('农田', 'world-farm-section', farmTable, collapsed));
+    const section = buildingListSection('农田', 'world-farm-section', farmTable, collapsed);
+    const counts = new Map();
+    const now = (Date.now() + orderClockOffset) / 1000;
+    for (const plot of plots) {
+      let label = '状态待同步';
+      if (plot.productId && plot.ripeTime > 0) label = plot.ripeTime <= now ? '待收获' : '生长中';
+      else if (plot.productId) label = '成熟时间待同步';
+      else if (plot.state === 'building') label = '施工中';
+      else if (plot.state === 'idle') label = '空闲';
+      counts.set(label, (counts.get(label) || 0) + 1);
+    }
+    const summary = el('div', 'factory-status-summary');
+    summary.appendChild(el('small', 'dim', '上次读取'));
+    for (const label of ['待收获', '空闲', '生长中', '施工中', '成熟时间待同步', '状态待同步']) {
+      if (counts.has(label)) summary.appendChild(el('span', null, label + ' · ' + counts.get(label) + ' 块'));
+    }
+    section.querySelector('[data-slot="card-header"]').appendChild(summary);
+    fbox.appendChild(section);
   }
   // 空位：没盖的（待建）与正在盖的（施工中）。计划器只会建「待建」那些，
   // 施工中的只能等它盖完由竣工步骤收尾，所以两种状态要分开说，不然看不出差在哪。

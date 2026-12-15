@@ -169,6 +169,7 @@ test('海面依次展示工厂、农田、空位，活动工坊并入工厂表�
   const headings = descendants(env.node('world-factories')).filter(node => node.tagName === 'h2');
   assert.deepEqual(headings.map(node => node.textContent), ['工厂', '农田', '空位']);
   assert.equal(env.tables.length, 3);
+  assert.ok(descendants(env.node('world-factories')).some(node => node.textContent === '空闲 · 3 块'));
   assert.deepEqual(env.node('world-factories').children.map(card => card.dataset.slot), ['card', 'card', 'card']);
   assert.deepEqual(env.tables[0].headers, ['建筑', '类型', '等级', '当前产物', '自动生产', '游戏排队']);
   assert.equal(env.tables[0].rows.length, 2);
