@@ -101,6 +101,17 @@ const merchantActivityFields = [
     configField('merchant.upgradeMaxLevel','自动升级最高船级','number',{ parent: 'merchant.autoUpgrade',when:d=>d.merchant?.autoUpgrade,help:'默认2级。达到后不继续自动升级。'}),
     configField('merchant.upgradeDailyDiamondLimit','商船升级每日钻石上限','number',{ parent: 'merchant.autoUpgrade',unit:'钻石',when:d=>d.merchant?.autoUpgrade,help:'默认300，0禁止。与全局钻石预算和钻石保留量同时生效；未知结果保留占用，重连也不重复扣款。'}),
 ];
+for (const [index, [section, keys]] of Object.entries({
+  '参与与领奖': ['schedule.tradeTasks','schedule.merchantRewards'],
+  '交易与情报': ['schedule.merchantTrade','merchant.autoShareIntel','merchant.quoteMaxAgeSeconds','merchant.monitorSeconds','merchant.estimateDiscountPercent','merchant.minExpectedProfit','merchant.refreshWaitSeconds','merchant.firstDepartureMode','merchant.firstDepartureTime','merchant.firstDepartureWaitMinutes'],
+  '指针与行军加速': ['merchant.autoSpeedUp','merchant.speedUpMode','merchant.refreshWindowMinutes','merchant.dailyPointerLimit','merchant.autoBuyPointers','merchant.pointerDailyDiamondLimit','merchant.speedUpMaxPerLeg','merchant.speedUpMinProfit','merchant.keepPointers'],
+  '利润与清仓': ['merchant.profitLimit','merchant.liquidationMinutes','merchant.maxLossPercent'],
+  '商船升级与钻石预算': ['merchant.autoUpgrade','merchant.upgradeCoinValuePerDiamond','merchant.upgradeMinReturnPercent','merchant.upgradeMaxLevel','merchant.upgradeDailyDiamondLimit'],
+}).entries()) {
+  for (const field of merchantActivityFields) if (keys.includes(field.key)) {
+    field.section = section; field.sectionOrder = index; field.sectionOpen = index === 0;
+  }
+}
 for (const field of merchantActivityFields) activityOwnedSettings.add(field.key);
 const guildShipActivityFields = [
     configField('guildShip.enabled','开启自动挂机'),configField('guildShip.crew','自动成为船员'),configField('guildShip.captain','自动成为船长'),
@@ -116,6 +127,16 @@ const guildShipActivityFields = [
     configField('guildShip.redStartEnabled','指定红船申请船长时间'),
     configField('guildShip.redStartTime','红船申请船长时间','time',{ parent: 'guildShip.redStartEnabled',when:d=>d.guildShip.redStartEnabled,help:'北京时间。只控制申请船长的最早时间，满员或准备结束后由游戏服务器开船。'}),
 ];
+for (const [index, [section, keys]] of Object.entries({
+  '船员与船长': ['guildShip.crew','guildShip.captain','guildShip.mode'],
+  '奖励筛选': ['guildShip.coinFilter','guildShip.minCoinsSmall','guildShip.minCoinsMedium','guildShip.minCoinsLarge','guildShip.rewardFilter','guildShip.rewardItems'],
+  '物料与备料': ['guildShip.disabledMaterials','guildShip.produceMissing'],
+  '申请船长时间': ['guildShip.redStartEnabled','guildShip.redStartTime'],
+}).entries()) {
+  for (const field of guildShipActivityFields) if (keys.includes(field.key)) {
+    field.section = section; field.sectionOrder = index; field.sectionOpen = index === 0;
+  }
+}
 for (const field of guildShipActivityFields) activityOwnedSettings.add(field.key);
 const weeklyActivityFields = [
   configField('weeklyActivity.enabled','活动总开关','switch',{help:'总挂机运行时，已选分项按服务器当日主题独立执行，即使对应普通自动化开关关闭也可参与。普通任务始终按自身开关运行；积分达标只停止本活动。各分项沿用对应模块已选的对象和资源使用设置，不修改保存配置。停止总挂机会同时暂停军备竞赛。'}),

@@ -163,7 +163,7 @@ export function activitiesPage() {
     <div className="activity-toolbar"><div className="activity-filters" role="group" aria-label="筛选活动"><Button id="activities-filter-all" type="button" variant="outline" size="sm" aria-pressed="true">全部活动</Button><Button id="activities-filter-active" type="button" variant="outline" size="sm" aria-pressed="false">开放中</Button></div><Button id="activities-refresh" className="ml-auto" variant="outline" size="sm">刷新活动</Button></div>
     <div id="activities-status" className="dim" role="status" />
     <div className="activity-shell">
-      <div id="activity-tabs" className="activity-tabs" role="tablist" aria-label="选择活动" />
+      <div className="activity-selector"><select id="activity-mobile-select" className="config-select activity-mobile-select" aria-label="选择活动"><option value="">正在读取活动</option></select><div id="activity-tabs" className="activity-tabs" role="tablist" aria-label="选择活动" /></div>
       <section id="activity-panel" role="tabpanel" tabIndex={0} hidden>
         <Card><CardHeader><div className="activity-heading"><CardTitle id="activity-title" /><span id="activity-state" className="activity-lifecycle" /><span id="activity-kind" /></div><p id="activity-end" className="dim" /></CardHeader>
           <CardContent className="activity-content">

@@ -15,7 +15,7 @@ const viewVersions = new Map();
 let trialTaskVersion = 0;
 async function refreshProgression(only) {
   const account=current;
-  const views=progressionViews.filter(v=>(!only||only===v.id)&&!$('tab-'+v.tab).classList.contains('hidden'));
+  const views=progressionViews.filter(v=>(!only||only===v.id)&&!$('tab-'+v.tab).classList.contains('hidden')&&(v.id!=='pirate-board'||!$('activity-pirates').hidden));
   await Promise.all(views.map(async view=>{
     const box=$(view.boxId||view.id+'-view'),version=(viewVersions.get(view.id)||0)+1;
     viewVersions.set(view.id,version);

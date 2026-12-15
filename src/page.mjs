@@ -2582,7 +2582,7 @@ function activateConsolePage(button, resource = selectedResource, settingKey, ar
       renderHostingControl();
       window.scrollTo(0, 0);
     }
-    refreshProgression();
+    if (target !== 'activities') refreshProgression();
     if (button.dataset.tab === 'overview') {refreshOverview();refreshLoop();}
     if(isResource&&resource==='inventory')refreshManualWorld();
     if (target === 'automation') void refreshLoop();
@@ -2602,7 +2602,7 @@ function activateConsolePage(button, resource = selectedResource, settingKey, ar
       void refreshLoop();
     }
     if(target==='giftcodes')void refreshGiftCodes();
-    if (target === 'activities') refreshActivities();
+    if (target === 'activities') return refreshActivities();
     if (button.dataset.tab === 'stages') {refreshStages();void refreshSavedLineups();}
 }
 $('home-root').addEventListener('role-journal', () => {
@@ -2632,6 +2632,8 @@ $('island-root').addEventListener('overview-area', event => {
 });
 $('home-root').addEventListener('home-setting', event => {
   if (event.detail.account !== current) return;
+  const activityTarget = activitySettingTarget(event.detail.key);
+  if (activityTarget) { void openActivitySetting(activityTarget,current); return; }
   activateConsolePage(document.querySelector('#tabs [data-tab="settings"]'), selectedResource, event.detail.key);
 });
 document.querySelectorAll('#tabs [data-tab]').forEach(button => { button.onclick = () => activateConsolePage(button); });

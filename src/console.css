@@ -833,3 +833,12 @@ summary.plan-material-label::after { width:12px; height:12px }
 .activity-filters button[aria-pressed=true] { background:var(--primary); color:var(--primary-foreground); border-color:var(--primary) }
 .activity-lifecycle { font-size:12px; color:var(--muted-foreground); font-weight:400 }
 .activity-empty { padding:12px; color:var(--muted-foreground) }
+
+.activity-policy-summary { display:grid; gap:5px; padding:12px; border-radius:12px; background:var(--muted); color:var(--muted-foreground); font-size:13px; line-height:1.65; overflow-wrap:anywhere }
+.activity-form-section { min-width:0; border-top:1px solid var(--border); padding-top:8px }
+.activity-form-section > summary { padding:8px 0; color:var(--foreground); font-weight:600; cursor:pointer }
+.activity-form-section .config-row { font-size:13px }
+
+.activity-selector { min-width:0 }
+.activity-mobile-select { display:none; width:100%; min-height:44px }
+@container main (max-width:639px) { .activity-mobile-select { display:block } .activity-selector > .activity-tabs { display:none } }

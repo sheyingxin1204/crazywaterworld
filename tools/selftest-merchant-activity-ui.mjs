@@ -1078,7 +1078,8 @@ await test('海商王全部参数沿用类型和约束，父项关闭隐藏后�
     speedUpMode: 'refresh', firstDepartureMode: 'time', pointerDailyDiamondLimit: 300 }));
   await f.api.refresh(); f.api.selectSea();
   const fields = merchantActivityFields.filter(field => field.key !== 'merchant.firstDepartureWaitMinutes');
-  assert.deepEqual(f.seaControls().map(control => control.dataset.seaMerchantSetting), fields.map(field => field.key));
+  assert.deepEqual(f.seaControls().map(control => control.dataset.seaMerchantSetting).sort(), fields.map(field => field.key).sort());
+  assert.equal(new Set(f.seaControls().map(control => control.dataset.seaMerchantSetting)).size, fields.length, '分组后字段仍各有唯一入口');
   for (const field of fields) {
     const input = f.seaInput(field.key);
     const [group, key] = field.key.split('.');

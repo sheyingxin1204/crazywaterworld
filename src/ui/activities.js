@@ -9,6 +9,7 @@ let activityGroupSignature = '';
 let discoveryVersion = 0;
 const activitySelections = new Map();
 const activityFilters = new Map();
+const activityFormSections = new Map();
 const pendingActivities = new Set();
 const activityTaskEdits = new Map();
 const expandedActivityGroups = new Map();
@@ -195,6 +196,21 @@ function renderActivityTabs(provisional = false) {
     activitySelections.set(current, selectedActivity);
     const view = activityFilters.get(current);
     if (view) view.selections[view.value] = selectedActivity;
+  }
+  const picker = $('activity-mobile-select');
+  if (picker) {
+    clear(picker);
+    const choices = new Map();
+    for (const row of rows) {
+      const state = activityLifecycle(row);
+      if (!choices.has(state)) {
+        const group = el('optgroup'); group.label = state === 'active' ? '开放中' : activityStates[state];
+        choices.set(state, group); picker.append(group);
+      }
+      const option = el('option', '', row.name);
+      option.value = row.id; choices.get(state).append(option);
+    }
+    picker.value = selectedActivity || ''; picker.disabled = !current || !rows.length;
   }
   const active = el('div', 'activity-current-tabs');
   tabs.appendChild(active);
@@ -580,6 +596,68 @@ async function saveActivityAutomation(key, value) {
   }
 }
 
+function activitySettingTarget(key) {
+  if (merchantActivityFields.some(field => field.key === key)) return { kind:'merchant', attribute:'data-sea-merchant-setting', key };
+  if (guildShipActivityFields.some(field => field.key === key)) return { kind:'guildShip', attribute:'data-guild-ship-setting', key };
+  if (key.startsWith('heroRaid.')) return { kind:'heroRaid', attribute:'data-hero-raid-setting', key:key.slice(9) };
+  const order = { 'weekOrder.enabled':'enabled', 'schedule.weekOrderSubmit':'autoSubmit', 'weekOrder.allowDiamonds':'allowDiamonds', 'schedule.weekOrderFinal':'autoFinal' };
+  if (Object.hasOwn(order,key)) return { kind:'weekOrder', attribute:'data-merchant-setting', key:order[key] };
+  return null;
+}
+
+async function openActivitySetting(target, account) {
+  const reading = activateConsolePage(document.querySelector('#tabs [data-tab="activities"]'));
+  const selectionVersion = discoveryVersion;
+  await reading;
+  if (current !== account || $('tab-activities').classList.contains('hidden') || discoveryVersion !== selectionVersion) return;
+  const row = activityRows().find(row => target.kind === 'merchant' ? isSeaMerchantActivity(row)
+    : target.kind === 'guildShip' ? isGuildShipActivity(row) : target.kind === 'heroRaid' ? isHeroRaidActivity(row) : row.weekType === 5);
+  if (!row) return;
+  selectActivity(row.id);
+  const control = $('activities-list').querySelector('[' + target.attribute + '="' + target.key + '"]');
+  if (!control) return;
+  for (let parent = control.parentElement; parent && parent !== $('activities-list'); parent = parent.parentElement) {
+    if (parent.classList.contains('activity-form-section')) parent.open = true;
+  }
+  control.scrollIntoView({ block:'center' }); control.focus({ preventScroll:true });
+}
+
+function activityPolicySummary(kind, settings) {
+  const summary = el('div', 'activity-policy-summary');
+  const selected = values => values.filter(([, value]) => value).map(([label]) => label).join('、') || '未选择';
+  let lines;
+  if (kind === 'sea-merchant') {
+    const p = settings.merchant;
+    lines = [
+      '已选动作：' + selected([['自动走商', settings.schedule.merchantTrade], ['共享情报', p.autoShareIntel],
+        ['联盟任务领奖', settings.schedule.tradeTasks], ['战令与利润领奖', settings.schedule.merchantRewards]]),
+      p.autoSpeedUp ? '指针使用已勾选 · 每日上限 ' + p.dailyPointerLimit + ' 根 · 保留 ' + p.keepPointers + ' 根' : '指针使用关闭',
+      p.autoBuyPointers ? '购买指针已勾选 · 每日钻石预算 ' + p.pointerDailyDiamondLimit : '购买指针关闭',
+      p.autoUpgrade ? '商船升级已勾选 · 每日钻石预算 ' + p.upgradeDailyDiamondLimit : '商船升级关闭',
+    ];
+  } else if (kind === 'guild-ship') {
+    const p = settings.guildShip;
+    lines = [
+      '已选角色：' + selected([['船员', p.crew], ['船长', p.captain]]),
+      '禁止消耗物料 ' + p.disabledMaterials.length + ' 项 · 红船备料' + (p.produceMissing ? '已勾选，需工厂生产配合' : '关闭'),
+      '加入商船按实际需求交付库存物料。',
+    ];
+  } else if (kind === 'hero-raid') {
+    lines = [
+      '已选动作：' + selected([['挑战', settings.challenge], ['提交订单', settings.orders], ['转盘抽奖', settings.lottery], ['达标领奖', settings.rewards]]),
+      '订单使用库存物料，转盘抽奖使用英雄副本抽卡券。',
+    ];
+  } else if (kind === 'week-order') {
+    lines = [
+      '自动交付' + (settings.autoSubmit ? '已勾选，将提交库存物料' : '关闭') + ' · 最终奖励领取' + (settings.autoFinal ? '已勾选' : '关闭'),
+      settings.allowDiamonds ? '钻石补料已勾选，仍需满足全局权限、保留量及预算。' : '钻石补料关闭',
+    ];
+  } else return null;
+  summary.setAttribute('aria-label', '活动动作与消耗摘要');
+  for (const text of lines) summary.append(el('p', '', text));
+  return summary;
+}
+
 function renderMerchantSettings(box) {
   const account = current;
   if (merchantSettingsOwner !== account || !merchantSettingsData) {
@@ -605,6 +683,7 @@ function renderMerchantSettings(box) {
     };
     row.append(toggle, el('span', null, label));
     section.appendChild(row);
+    if (key === 'enabled') section.append(activityPolicySummary('week-order', settings));
   }
   section.appendChild(el('p', 'dim', '钻石补料受全局钻石开关、每日预算和保留量限制。'));
   const status = el('p', 'dim', savingMerchantSettings.has(account) ? '正在保存…' : merchantSettingsStatus);
@@ -710,6 +789,7 @@ function renderHeroRaidSettings(box) {
       row.append(control, el('span', null, label));
     }
     section.appendChild(row);
+    if (key === 'enabled') section.append(activityPolicySummary('hero-raid', settings));
     if (help) {
       const description = el('p', 'dim', help);
       description.id = 'hero-raid-help-' + key;
@@ -799,7 +879,21 @@ function renderActivitySettingsFields(box, { data, fields, saving, statusText, p
   const account = current;
   const settings = data.settings;
   const section = el('div', 'activity-settings');
-  const activeFields = new Map();
+  const activeFields = new Map(), groups = new Map();
+  const expanded = activityFormSections.get(account) || new Map();
+  activityFormSections.set(account, expanded);
+  for (const field of [...fields].sort((left, right) => (left.sectionOrder ?? 0) - (right.sectionOrder ?? 0))) {
+    if (!field.section || groups.has(field.section)) continue;
+    const group = el('details', 'activity-form-section');
+    group.dataset.activitySettingsSection = field.section;
+    group.append(el('summary', '', field.section));
+    const key = prefix + ':' + field.section;
+    group.open = expanded.get(key) ?? !!field.sectionOpen;
+    group.ontoggle = () => {
+      expanded.set(key, group.open); activityFormSections.set(account, expanded);
+    };
+    groups.set(field.section, group);
+  }
   for (const field of fields) {
     const [group, key] = field.key.split('.');
     const value = settings[group][key];
@@ -870,8 +964,12 @@ function renderActivitySettingsFields(box, { data, fields, saving, statusText, p
       controlBox.appendChild(numberLine);
     } else controlBox.appendChild(control);
     row.append(name, controlBox);
-    section.appendChild(row);
+    (groups.get(field.section) || section).appendChild(row);
+    if (field.key === 'merchant.enabled' || field.key === 'guildShip.enabled') {
+      section.append(activityPolicySummary(prefix, settings));
+    }
   }
+  for (const group of groups.values()) if (group.children.length > 1) section.append(group);
   section.appendChild(el('p', 'dim', note));
   const status = el('p', 'dim', saving ? '正在保存…' : statusText);
   status.setAttribute('role', 'status');
@@ -1033,6 +1131,7 @@ async function refreshActivities() {
     setConsoleValue('activities', 'activitiesData', null);
     setConsoleValue('activities', 'selectedActivity', activitySelections.get(account) || null);
     clear($('activity-tabs'));
+    clear($('activity-mobile-select')); $('activity-mobile-select').disabled = true;
     $('activity-panel').hidden = true;
     for (const id of ['activities-list', 'activities-order', 'pirate-board-view']) clear($(id));
     setConsoleValue('activities', 'merchantSettingsOwner', account);
@@ -1158,3 +1257,4 @@ async function refreshActivities() {
 $('activities-refresh').onclick = refreshActivities;
 $('activities-filter-all').onclick = () => filterActivities('all');
 $('activities-filter-active').onclick = () => filterActivities('active');
+$('activity-mobile-select').onchange = () => selectActivity($('activity-mobile-select').value);
