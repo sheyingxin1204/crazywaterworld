@@ -25,6 +25,15 @@ export function wechatFailure(error, stage) {
   else if (networkCodes.has(error?.code) || networkCodes.has(error?.cause?.code) || /网络请求|连接失败|连接中断/.test(text)) { code = 'NETWORK'; detail = '网络连接失败'; }
   const fromMessage = /^微信授权请求失败（HTTP (\d{3})）$/.exec(text);
   const httpStatus = numeric(error?.httpStatus) ?? (fromMessage ? Number(fromMessage[1]) : undefined);
+  if (stage === 'callback' && httpStatus === 403) {
+    const redirected = error?.afterRedirect === true;
+    code = redirected ? 'REDIRECT_FORBIDDEN' : 'FORBIDDEN';
+    detail = redirected ? '授权服务拒绝了跳转后的请求' : '授权服务拒绝了首次回调请求';
+    return {
+      diagnostic: { stage, code, httpStatus },
+      message: `微信扫码已确认，但${detail}（HTTP 403）。扫码无需安装证书。请稍后刷新二维码，若持续失败请联系服务方。诊断码 WX_CALLBACK_${code}。`,
+    };
+  }
   const statusCode = numeric(error?.statusCode) ?? numeric(error?.responseCode) ?? numeric(error?.code);
   const diagnostic = { stage, code, ...(httpStatus >= 100 && httpStatus <= 599 ? { httpStatus } : {}), ...(statusCode !== undefined ? { statusCode } : {}) };
   const numbers = [diagnostic.httpStatus && 'HTTP ' + diagnostic.httpStatus, diagnostic.statusCode !== undefined && '状态码 ' + diagnostic.statusCode].filter(Boolean);

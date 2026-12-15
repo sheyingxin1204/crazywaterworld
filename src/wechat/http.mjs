@@ -132,7 +132,13 @@ export function createWechatHttp({ fetcher = fetch, now = Date.now } = {}) {
           if (next.origin !== url.origin) throw Error('微信授权服务不允许跨域跳转');
           url = next; continue;
         }
-        if (!response.ok) { void response.body?.cancel?.().catch(() => {}); throw Error('微信授权请求失败（HTTP ' + response.status + '）'); }
+        if (!response.ok) {
+          void response.body?.cancel?.().catch(() => {});
+          const error = Error('微信授权请求失败（HTTP ' + response.status + '）');
+          error.httpStatus = response.status;
+          error.afterRedirect = hop > 0;
+          throw error;
+        }
         const length = Number(response.headers.get('content-length'));
         if (Number.isFinite(length) && length > maxBytes) { void response.body?.cancel?.().catch(() => {}); throw Error('微信授权响应过大'); }
         const chunks = []; let total = 0;

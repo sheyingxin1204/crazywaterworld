@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createWechatQrSession } from '../src/wechat/qr-session.mjs';
 import { createWechatHttp } from '../src/wechat/http.mjs';
+import { wechatFailure } from '../src/wechat/diagnostics.mjs';
 import { fetchWechatLoginBuffer, validateLoginBuffer, WECHAT_BUFFER_URL } from '../src/wechat/login-buffer.mjs';
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42Y42Y=', 'base64');
@@ -268,6 +269,32 @@ await test('轮询与取票据各自单飞，调用者中断不接受晚到结�
   await assert.rejects(waiting, { name: 'AbortError' });
   late.resolve(new Response("window.wx_errcode=405;window.wx_code='late-code';")); await turn();
   await assert.rejects(aborted.getLoginBuffer(), { name: 'AbortError' });
+});
+
+await test('回调 403 区分首次和同站跳转，拒绝后不重试或输出敏感内容', async () => {
+  for (const redirect of [false, true]) {
+    let calls = 0;
+    const f = fixture({ callback: () => {
+      calls++;
+      if (redirect && calls === 1) return new Response(null, { status: 302,
+        headers: { location: '/pc_yyb/pcyyb_oauth?next=fixture-private' } });
+      return new Response('fixture-secret', { status: 403, headers: { 'set-cookie': 'secret=fixture-cookie' } });
+    } });
+    const session = await createWechatQrSession({ fetcher: f.fetcher });
+    try {
+      await session.poll();
+      await assert.rejects(session.getLoginBuffer(), error => {
+        const failure = wechatFailure(error, 'callback');
+        assert.equal(failure.diagnostic.code, redirect ? 'REDIRECT_FORBIDDEN' : 'FORBIDDEN');
+        assert.equal(failure.diagnostic.httpStatus, 403);
+        assert.doesNotMatch(JSON.stringify(failure), /fixture-|https:|openid|accesstoken/);
+        return true;
+      });
+      await assert.rejects(session.getLoginBuffer(), /重新获取/);
+      assert.equal(calls, redirect ? 2 : 1);
+      assert.equal(session.identityKey, null);
+    } finally { session.close(); }
+  }
 });
 
 await test('授权回调失败不重复消费code，取票据临时失败只重试取票据', async () => {
