@@ -481,7 +481,7 @@ summary.plan-material-label::after { width:12px; height:12px }
 .account-export-option>span { display:grid; gap:4px; min-width:0; overflow-wrap:anywhere }
 .account-export-option strong { font-weight:500 }
 .account-export-option .dim { font-size:12px; font-weight:400 }
-#account-add-dialog[open] { grid-template-rows:auto minmax(0,1fr); gap:20px; overflow:hidden }
+#account-add-dialog[open] { grid-template-rows:auto minmax(0,1fr) auto; gap:20px; overflow:hidden }
 .account-dialog-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:20px }
 .account-dialog-heading>[data-slot=dialog-header] { min-width:0; padding-top:4px }
 .account-dialog-heading h2 { margin:0; overflow-wrap:anywhere }
@@ -489,7 +489,16 @@ summary.plan-material-label::after { width:12px; height:12px }
 .account-add-body { min-height:0; min-width:0; overflow:auto; overscroll-behavior:contain }
 #account-add-feedback:not(:empty) { margin:0 0 16px }
 .account-add-footer:not(:has(button:not([hidden]))) { display:none }
-.account-channel-grid { display:grid; grid-template-columns:1fr 1fr; gap:12px }
+.account-channel-intro { margin:0 0 16px; line-height:1.7 }
+.account-platform-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px }
+.account-platform { display:grid; align-content:start; gap:10px; min-width:0 }
+.account-platform h3 { margin:0; font-size:17px }
+.account-platform>p { font-size:12px; line-height:1.7 }
+.account-platform>.account-channel { width:100% }
+.account-platform-wechat { grid-column:1 / -1 }
+.account-channel-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
+#account-add-dialog .phone-roles { max-height:min(40dvh,340px); overflow:auto; overscroll-behavior:contain }
+@media(max-width:520px) { .account-platform-grid { grid-template-columns:minmax(0,1fr); gap:20px } }
 .account-channel { height:auto; min-height:104px; padding:20px; justify-content:flex-start; align-items:flex-start; gap:14px; text-align:left; white-space:normal }
 .account-channel>svg { width:22px; height:22px; flex:none; margin-top:1px }
 .account-channel>span { display:grid; gap:6px; min-width:0 }

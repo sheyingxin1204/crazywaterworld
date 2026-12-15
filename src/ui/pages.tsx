@@ -311,12 +311,31 @@ export function accountPage() {
       <div className="account-dialog-heading"><DialogHeader><p id="account-add-step" className="dim" role="status">选择登录渠道</p><DialogTitle id="account-add-title" className="leading-snug">添加账号</DialogTitle></DialogHeader><Button id="account-add-close" type="button" size="icon-sm" variant="ghost" aria-label="关闭添加账号"><X aria-hidden="true" /></Button></div>
       <div className="account-add-body">
         <p id="account-add-feedback" className="phone-feedback" role="status" aria-live="polite" aria-atomic="true" />
-        <div id="account-add-channels" className="account-channel-grid">
-          <Button type="button" variant="outline" className="account-channel h-auto pointer-coarse:h-auto items-start justify-start gap-3.5 p-5 has-[>svg]:px-5 whitespace-normal text-left" data-login-channel="wechat-qr"><QrCode className="size-[22px]" aria-hidden="true" /><span><strong>微信扫码</strong><span>手机微信授权，选择游戏角色</span></span></Button>
-          <Button type="button" variant="outline" className="account-channel h-auto pointer-coarse:h-auto items-start justify-start gap-3.5 p-5 has-[>svg]:px-5 whitespace-normal text-left" data-login-channel="alipay"><QrCode className="size-[22px]" aria-hidden="true" /><span><strong>支付宝</strong><span>扫码登录，选择游戏角色</span></span></Button>
-          <Button type="button" variant="outline" className="account-channel h-auto pointer-coarse:h-auto items-start justify-start gap-3.5 p-5 has-[>svg]:px-5 whitespace-normal text-left" data-login-channel="phone"><Smartphone className="size-[22px]" aria-hidden="true" /><span><strong>益世界 APP</strong><span>账号密码或短信验证码</span></span></Button>
-          <Button type="button" variant="outline" className="account-channel h-auto pointer-coarse:h-auto items-start justify-start gap-3.5 p-5 has-[>svg]:px-5 whitespace-normal text-left" data-login-channel="wechat"><MessageCircle className="size-[22px]" aria-hidden="true" /><span><strong>微信小游戏</strong><span>从电脑微信读取登录信息</span></span></Button>
-          <Button type="button" variant="outline" className="account-channel h-auto pointer-coarse:h-auto items-start justify-start gap-3.5 p-5 has-[>svg]:px-5 whitespace-normal text-left" data-login-channel="douyin"><Music2 className="size-[22px]" aria-hidden="true" /><span><strong>电脑抖音采集</strong><span>从电脑抖音读取登录信息</span></span></Button>
+        <div id="account-add-channels">
+          <p className="account-channel-intro dim">选择与你的游戏账号一致的平台。登录时可能使同账号的游戏客户端下线，请先核对登录方式和区服。</p>
+          <div className="account-platform-grid">
+            <section className="account-platform account-platform-wechat" aria-labelledby="account-platform-wechat">
+              <h3 id="account-platform-wechat">微信小游戏</h3>
+              <p className="dim">手机扫码无需安装证书。电脑采集会临时使用本机证书和代理，开始前另行确认。</p>
+              <div className="account-channel-grid">
+                <Button type="button" variant="outline" className="account-channel h-auto pointer-coarse:h-auto items-start justify-start gap-3.5 p-5 has-[>svg]:px-5 whitespace-normal text-left" data-login-channel="wechat-qr"><QrCode className="size-[22px]" aria-hidden="true" /><span><strong>手机微信扫码</strong><span>手机确认授权，再选择区服和角色</span></span></Button>
+                <Button type="button" variant="outline" className="account-channel h-auto pointer-coarse:h-auto items-start justify-start gap-3.5 p-5 has-[>svg]:px-5 whitespace-normal text-left" data-login-channel="wechat"><MessageCircle className="size-[22px]" aria-hidden="true" /><span><strong>电脑微信采集</strong><span>已在这台电脑的微信中打开游戏</span></span></Button>
+              </div>
+            </section>
+            <section className="account-platform" aria-labelledby="account-platform-alipay">
+              <h3 id="account-platform-alipay">支付宝小游戏</h3>
+              <Button type="button" variant="outline" className="account-channel h-auto pointer-coarse:h-auto items-start justify-start gap-3.5 p-5 has-[>svg]:px-5 whitespace-normal text-left" data-login-channel="alipay"><QrCode className="size-[22px]" aria-hidden="true" /><span><strong>支付宝扫码</strong><span>手机支付宝扫一扫，再选择游戏角色</span></span></Button>
+            </section>
+            <section className="account-platform" aria-labelledby="account-platform-app">
+              <h3 id="account-platform-app">益世界 APP</h3>
+              <Button type="button" variant="outline" className="account-channel h-auto pointer-coarse:h-auto items-start justify-start gap-3.5 p-5 has-[>svg]:px-5 whitespace-normal text-left" data-login-channel="phone"><Smartphone className="size-[22px]" aria-hidden="true" /><span><strong>账号或短信登录</strong><span>使用 APP 账号密码或绑定手机号</span></span></Button>
+            </section>
+            <section className="account-platform" aria-labelledby="account-platform-douyin">
+              <h3 id="account-platform-douyin">抖音小游戏</h3>
+              <p className="dim">需在本机抖音打开游戏。采集会临时使用本机证书和代理，开始前另行确认。</p>
+              <Button type="button" variant="outline" className="account-channel h-auto pointer-coarse:h-auto items-start justify-start gap-3.5 p-5 has-[>svg]:px-5 whitespace-normal text-left" data-login-channel="douyin"><Music2 className="size-[22px]" aria-hidden="true" /><span><strong>电脑抖音采集</strong><span>从这台电脑的抖音读取游戏登录信息</span></span></Button>
+            </section>
+          </div>
         </div>
         <section id="account-add-alipay" hidden>
           <div id="alipay-flow" className="alipay-flow">

@@ -16,7 +16,7 @@ function accountAddChanged(channel, phase, { busy = false, account = null } = {}
 function renderAccountAdd() {
   const state = accountAddState;
   if (!state) return;
-  const names = { 'wechat-qr': '微信扫码登录', alipay: '支付宝扫码登录', phone: 'APP 账号登录', wechat: '电脑微信登录', douyin: '电脑抖音采集' };
+  const names = { 'wechat-qr': '微信扫码登录', alipay: '支付宝扫码登录', phone: 'APP 账号登录', wechat: '电脑微信采集', douyin: '电脑抖音采集' };
   const channel = state.channel;
   const capture = ['wechat', 'douyin'].includes(channel);
   const completed = state.phase === 'saved';
