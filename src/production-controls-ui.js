@@ -95,7 +95,7 @@ function renderProductionStrategies(){
   if(control?.configurationNote)row.append(el('p','dim',control.configurationNote));
   const selected=controls.filter(item=>children.includes(item.key)&&item.enabled).map(item=>item.key==='building.collect'?'自动领取产出':item.label);
   if(selected.length)row.append(el('p','dim','已选细项：'+selected.join('、')+'。关闭模块会保留这些选择。'));
-  if(key==='farm.enabled')row.append(el('p','dim','作物、种子与时段参数见原农田策略；缺少数据时不推断播种条件已满足。'));
+  if(key==='farm.enabled')row.append(el('p','dim','作物顺序、备货水位和收割选项见原农田策略。'));
   root.append(row);
  }
 }
