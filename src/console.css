@@ -1041,3 +1041,44 @@ summary.plan-material-label::after { width:12px; height:12px }
  #resident-order-dialog { padding:14px; }
  .resident-dialog-footer > div > button { flex:1; }
 }
+/* 生产条件与单次道具确认。 */
+#production-conditions { min-width:0; scroll-margin-top:calc(var(--header-h) + 12px); }
+#production-condition-read { margin-bottom:12px; line-height:1.6; }
+.production-policy { display:grid; gap:8px; padding:12px; border-radius:12px; background:var(--tide,var(--muted)); }
+.production-policy-links { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
+.production-policy-links button,#production-state-refresh,[data-production-speed-until] { min-height:44px; min-width:44px; }
+#production-condition-body { display:grid; gap:12px; min-width:0; }
+#production-condition-body h3 { margin:0; }
+.production-condition-list > summary { min-height:44px; padding-block:10px; cursor:pointer; }
+.production-condition-list > :is(ol,ul) { max-height:320px; overflow:auto; padding-left:24px; }
+.production-condition-list li { margin-block:10px; overflow-wrap:anywhere; }
+.production-condition-list small { display:block; margin-top:4px; }
+#production-speed-dialog { width:min(680px,calc(100vw - 24px)); max-width:calc(100vw - 24px); max-height:calc(100dvh - 24px); padding:18px; border:1px solid var(--border); border-radius:18px; background:var(--background); color:var(--foreground); }
+#production-speed-dialog[open] { display:grid; grid-template-rows:auto minmax(0,1fr) auto; gap:12px; overflow:hidden; }
+#production-speed-dialog [hidden] { display:none !important; }
+.production-speed-heading { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; max-height:40dvh; overflow:auto; }
+.production-speed-heading h2 { margin:0; font:700 23px/1.4 Georgia,"Noto Serif SC","SimSun",serif; }
+#production-speed-context { margin-top:6px; line-height:1.6; overflow-wrap:anywhere; }
+#production-speed-notice { grid-column:1 / -1; color:var(--ocean,var(--foreground)); line-height:1.6; }
+.production-speed-body { min-height:0; overflow:auto; overscroll-behavior:contain; display:grid; gap:12px; overflow-wrap:anywhere; }
+.production-speed-facts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.production-speed-facts > div { display:grid; gap:4px; min-width:0; }
+.production-speed-facts dt { font-size:13px; color:var(--muted-foreground); }
+.production-speed-facts dd { margin:0; line-height:1.5; font-variant-numeric:tabular-nums; }
+.production-speed-body summary { min-height:44px; padding-block:8px; cursor:pointer; }
+#production-speed-diagnostic { white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; }
+.production-speed-footer { border-top:1px solid var(--border); padding-top:12px; display:grid; gap:10px; }
+#production-speed-footer-scope { font-size:13px; line-height:1.5; overflow-wrap:anywhere; }
+.production-speed-footer > div { display:grid; grid-template-columns:minmax(72px,1fr) minmax(0,2fr); gap:8px; }
+#production-speed-dialog button { min-height:44px; min-width:44px; white-space:normal; height:auto; }
+@media(max-width:768px) { #production-speed-dialog { padding:14px; } .production-speed-facts { grid-template-columns:minmax(0,1fr); } }
+[data-production-speed-until] { white-space:normal; max-width:100%; }
+.base-facility-plan { display:grid; gap:8px; }
+.base-facility-plan ul { padding-left:20px; }
+.base-facility-plan li { margin-block:6px; overflow-wrap:anywhere; }
+.base-facility-plan > button { min-height:44px; justify-self:start; }
+#production-strategy-status { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin-block:12px; }
+#production-strategy-status > p { grid-column:1 / -1; }
+.production-strategy-row { display:grid; align-content:start; gap:6px; padding:12px; border:1px solid var(--border); border-radius:12px; min-width:0; overflow-wrap:anywhere; }
+@media(max-width:768px) { #production-strategy-status { grid-template-columns:minmax(0,1fr); } }
+#production-state-refresh, #production-condition-read { scroll-margin-top:calc(var(--header-h) + 12px); }

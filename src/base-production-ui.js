@@ -89,13 +89,16 @@ function renderBaseProductionSummary(data, recipes) {
   $('base-production-note').textContent = '工厂 '+(data.factories?.length ?? '待同步')+' · 农田 '+(data.farms?.length ?? '待同步')+' · 居民订单 '+(data.orders?.length ?? '待同步')+'。按设施统计，同一设施可匹配多个状态。收取时间为预计，完成结果以游戏回读为准。';
   applyBaseProductionFilter();
   if (baseDetailTarget) paintBaseProductionDetail(data);
+  productionControlsUpdated();
 }
 function resetBaseProductionView() {
+  resetProductionControls();
   patchConsoleSlice('baseProduction', { baseProductionOwner: null, baseProductionFilter: 'all' });
   closeBaseProductionDetail(false);
   clear($('base-summary'));$('base-summary').baseProductionSnapshot=null;$('base-production-note').textContent='';$('base-production-empty').hidden=true;
 }
 function baseProductionReadFailed() {
+  productionControlsReadFailed();
   if(!baseDetailTarget || baseDetailTarget.account!==current || !$('base-production-dialog').open)return;
   const data=$('base-summary').baseProductionSnapshot?.data;
   $('base-production-time').textContent='刷新失败，仍显示上次快照'+(Number.isFinite(data?.serverNow)?'（'+when(data.serverNow)+'）':'')+'。请先核对控制台连接。';
@@ -141,24 +144,32 @@ function paintBaseProductionDetail(data) {
   const account=accounts.find(row=>row.id===target.account);
   $('base-production-scope').textContent=(account?.label || account?.lastSeen?.nickname || account?.title || '当前账号')+' · '+(account?.lastSeen?.worldName || account?.loginWorldName || '区服待同步');
   $('base-production-time').textContent='数据快照 '+(Number.isFinite(data.serverNow)?when(data.serverNow):'时间未提供')+' · 预计时间依据服务器时钟，完成结果需回读确认';
-  const signature=JSON.stringify([facility,data.stock,data.recipes]);
+  const relatedPlan=(data.plan??[]).filter(step=>step.body?.buildingId===target.id);
+  const signature=JSON.stringify([facility,data.stock,data.recipes,relatedPlan]);
   if(signature===baseDetailSignature) return;
   baseDetailSignature=signature;
   const body=$('base-production-body'),top=body.scrollTop;clear(body);
   const states=baseFacilityStates(target.kind,facility,recipes,data.stock),labels=baseProductionFilters.filter(([key])=>states.includes(key)).map(([,label])=>label);
   const status=el('p','base-production-status','等级 '+(facility.level ?? '待同步')+' · '+labels.join('、'));
   status.dataset.baseFacilityStatus='';status.dataset.level=String(facility.level ?? '待同步');body.appendChild(status);
+  body.appendChild(el('p','dim','设置来源：高级配置 → 基地 → '+(target.kind==='factory'?'工厂':'农田')+'；调整自动策略不会立即执行。'));
   if(target.kind==='factory') {
     body.appendChild(el('p','dim','游戏原生自动生产：'+(facility.autoEnabled==null?'未同步':facility.autoEnabled?'已开启':'未开启')+(facility.auto?' · '+facility.auto:'')));
+    const knownCapacity=Number.isSafeInteger(facility.capacity)&&facility.capacity>0;body.appendChild(el('p','dim','游戏队列：'+(Array.isArray(facility.jobs)&&facility.queueKnown!==false?facility.jobs.length:'未同步')+' / '+(knownCapacity?facility.capacity:'容量未提供')+(knownCapacity&&facility.jobs?.length>=facility.capacity?'，队列已满，新任务需等待空位':'')));
     body.append(factoryProductionQueue(facility,recipes,data.accelerators),factoryPlannedProduction(facility,recipes));
     if(states.includes('needs')) body.appendChild(el('p','base-production-condition','计划中的部分产物按一批配方对照当前库存仍有缺口。上游产出与预留尚需核对，可到排产入口查看。'));
     if(states.includes('unknown')) body.appendChild(el('p','base-production-condition','队列、产物或配方未完整同步，不能据此判断条件已满足或已完成。'));
   } else {
     body.appendChild(el('p',null,facility.productName || facility.productId || '尚未播种'));
     if(facility.productId && facility.ripeTime>0) body.appendChild(worldProductionTimer(facility.ripeTime,'预计已成熟，等待游戏确认','生长中 · 剩余 '));
+    if(facility.state==='idle'&&!facility.productId)body.appendChild(el('p','base-production-condition','当前未播种。自动播种还需满足原作物、种子与地块设置；本次条件记录见施工与条件。'));
+    if(facility.status)body.appendChild(el('p','dim','游戏状态：'+facility.status));
     if(facility.state==='unbuilt')body.appendChild(el('p','base-production-condition','农田尚未建成，需先核对建筑条件。'));
     if(facility.state==='building')body.appendChild(el('p','dim','当前仍在施工，播种条件尚未满足。'));
   }
+  const plan=el('section','base-facility-plan');plan.append(el('h3','','本次对应规划'),el('p','dim','按真实设施标识匹配原规划候选；列出不代表已执行，仍受原开关和游戏条件约束。'));
+  if(relatedPlan.length){const list=el('ul');for(const step of relatedPlan)list.append(el('li','',step.label||'原规划未提供动作名称'));plan.append(list);}else plan.append(el('p','dim','本次未列出该设施的候选动作，逐设施原因未提供。'));
+  const reasons=smallButton('查看本次整体条件');reasons.onclick=()=>{if(target.account!==current)return;closeBaseProductionDetail(false);$('production-conditions').scrollIntoView({block:'start'});$('production-state-refresh').focus({preventScroll:true});};plan.append(reasons);body.append(plan);
   body.appendChild(baseMaterialDetails(facility,target.kind,data,recipes));
   body.scrollTop=top;
 }

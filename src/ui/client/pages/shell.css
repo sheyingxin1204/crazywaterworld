@@ -982,3 +982,16 @@ body[data-island]
   .connection {
   padding-top: 62px;
 }
+body[data-page="manual"] .island-related {
+  grid-column: 1 / -1;
+  width: 100%;
+  max-width: 100%;
+  margin-left: 0;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+body[data-page="manual"] .island-related :where(button, a) {
+  flex: none;
+  min-height: 44px;
+  white-space: nowrap;
+}

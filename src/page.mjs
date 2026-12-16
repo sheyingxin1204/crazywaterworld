@@ -19,6 +19,7 @@ const giftCodeScript=readFileSync(new URL('./gift-codes-ui.js',import.meta.url),
 const inventoryScript=readFileSync(new URL('./inventory-ui.js',import.meta.url),'utf8');
 const productionPlanningScript = readFileSync(new URL('./production-planning-ui.js', import.meta.url), 'utf8');
 const residentOrdersScript = readFileSync(new URL('./resident-orders-ui.js', import.meta.url), 'utf8');
+const productionControlsScript = readFileSync(new URL('./production-controls-ui.js', import.meta.url), 'utf8');
 const baseProductionScript = readFileSync(new URL('./base-production-ui.js', import.meta.url), 'utf8');
 const worldMapScript=readFileSync(new URL('./world-map-ui.js',import.meta.url),'utf8');
 const siliconOverviewScript = readFileSync(new URL('./silicon-overview-ui.js', import.meta.url), 'utf8');
@@ -1529,14 +1530,15 @@ function worldProductionTimer(finishTime, readyText, activeText = '剩余 ') {
 }
 
 const pendingProductionSpeeds = new Set();
+${productionControlsScript}
 function updateProductionSpeedButton(button, now) {
   const { productionSpeedUntil, speedStock, speedKey } = button.dataset;
   const minutes = Math.max(0, Math.ceil((Number(productionSpeedUntil) - now) / 60));
   const cost = Math.min(minutes, Number(speedStock));
-  const pending = pendingProductionSpeeds.has(speedKey);
+  const pending = pendingProductionSpeeds.has(speedKey),blocked=productionSpeedReason(button);
   button.hidden = !minutes;
-  button.disabled = !cost || pending || snapshot.paused || disconnected.has(current);
-  button.textContent = pending ? '加速中…' : cost > 0 ? '加速 ×' + cost
+  button.disabled = !cost || pending || !!blocked || snapshot.paused || disconnected.has(current);
+  button.textContent = pending ? '加速中…' : blocked ? blocked : cost > 0 ? '道具加速 ×' + cost
     : speedStock === '' ? '库存未同步' : '加速器不足';
   button.setAttribute('aria-label', button.title + '，' + button.textContent);
   button.dataset.speedCost = String(cost);
@@ -1549,27 +1551,17 @@ function productionSpeedButton(target, stock, label) {
   button.title = '使用加速器加速' + label + '，每个缩短 1 分钟';
   button.dataset.productionSpeedUntil = String(target.finishTime);
   button.dataset.speedStock = Number.isSafeInteger(stock) && stock >= 0 ? String(stock) : '';
-  button.dataset.speedKey = key;
+  button.dataset.speedKey = key;button.dataset.speedOwner=account;button.dataset.productionTarget=JSON.stringify(target);
   const now = () => (Date.now() + orderClockOffset) / 1000;
   updateProductionSpeedButton(button, now());
-  button.onclick = async () => {
-    if (current !== account || !account) return;
-    updateProductionSpeedButton(button, now());
-    if (button.disabled) return;
-    const maxUse = Number(button.dataset.speedCost);
-    pendingProductionSpeeds.add(key);
-    updateProductionSpeedButton(button, now());
-    try {
-      const result = await call('/api/world/production-speed', { method: 'POST',
-        body: JSON.stringify({ ...target, maxUse, confirm: true }) });
-      if (current === account) $('hint').textContent = result.label;
-    } catch (error) {
-      if (current === account) reportError(error, '手动生产加速');
-    } finally {
-      try { if (current === account) await refreshManualWorld(true); }
-      finally { pendingProductionSpeeds.delete(key); updateWorldProductionTimers(); }
-    }
+  const run=async(maxUse)=>{
+    if(current!==account||!account||pendingProductionSpeeds.has(key)||snapshot.paused||disconnected.has(account))return {sent:false};
+    pendingProductionSpeeds.add(key);updateWorldProductionTimers();
+    try{const result=await call('/api/world/production-speed',{method:'POST',body:JSON.stringify({...target,maxUse,confirm:true})});if(current===account)$('hint').textContent=result.label;return {received:true,result};}
+    catch(error){if(current===account)reportError(error,'手动生产加速');return {received:false,message:error.message,code:error.code};}
+    finally{try{if(current===account)await refreshManualWorld(true);}finally{pendingProductionSpeeds.delete(key);updateWorldProductionTimers();}}
   };
+  button.onclick=()=>{if(current!==account||!account)return;updateProductionSpeedButton(button,now());if(!button.disabled)return openProductionSpeedConfirm(target,stock,label,button,run);};
   return button;
 }
 
@@ -1582,11 +1574,12 @@ function updateWorldProductionTimers() {
   for (const button of document.querySelectorAll('[data-production-speed-until]')) updateProductionSpeedButton(button, now);
   for (const badge of document.querySelectorAll('[data-factory-active-until]')) {
     if (Number(badge.dataset.factoryActiveUntil) <= now) {
-      badge.textContent = '待收取';
+      badge.textContent = '到时待确认';
       delete badge.dataset.factoryActiveUntil;
     }
   }
   updateBaseProductionStates();
+  syncProductionSpeed();
 }
 
 const factoryFinishClock = new Intl.DateTimeFormat('zh-CN', {
@@ -1606,7 +1599,9 @@ function factoryProductionQueue(factory, recipes, accelerators) {
   const jobs = known ? factory.jobs : [];
   const queue = el('div', 'factory-queue');
   queue.setAttribute('aria-label', (factory.displayName || factory.buildingId) + '游戏生产格');
-  const capacity = Number.isInteger(factory.capacity) && factory.capacity > 0 ? factory.capacity : 6;
+  const capacityKnown=Number.isSafeInteger(factory.capacity)&&factory.capacity>0,capacity=capacityKnown?factory.capacity:jobs.length;
+  if(!capacityKnown)section.appendChild(el('p','dim',known?'产线容量未提供，仅显示本次返回的生产格。':'生产队列与产线容量尚未同步。'));
+  if(!capacityKnown&&known&&!jobs.length)section.appendChild(el('p','dim','本次队列没有任务，空闲格数未提供。'));
   let waiting = 0;
   for (let index = 0; index < capacity; index++) {
     const job = jobs[index];
@@ -1619,7 +1614,7 @@ function factoryProductionQueue(factory, recipes, accelerators) {
       let badge;
       if (timed) {
         const running = job.finishTime > (Date.now() + orderClockOffset) / 1000;
-        badge = chip('ready', running ? '生产中' : '待收取');
+        badge = chip('ready', running ? '生产中' : '到时待确认');
         if (running) badge.dataset.factoryActiveUntil = String(job.finishTime);
       } else {
         badge = chip('waiting', '排队 #' + (++waiting));
@@ -1630,7 +1625,7 @@ function factoryProductionQueue(factory, recipes, accelerators) {
       slot.appendChild(product);
       if (timed) {
         const time = el('div', 'factory-finish');
-        time.append(el('span', 'dim', '完成时间'), el('span', null, factoryFinishClock.format(job.finishTime * 1000)));
+        time.append(el('span', 'dim', '预计完成时间'), el('span', null, factoryFinishClock.format(job.finishTime * 1000)));
         slot.appendChild(time);
         if (badge.dataset.factoryActiveUntil && job.productId && Number.isSafeInteger(job.index)) {
           slot.appendChild(productionSpeedButton({ kind: 'factory', buildingId: factory.buildingId, index: job.index,
@@ -1694,13 +1689,13 @@ function factoryCurrentProduction(factory, recipes) {
   for (const job of active) {
     const product = el('div', 'factory-current-product');
     product.append(factoryProduct(job, recipes),
-      worldProductionTimer(job.finishTime, '已完成 · 待收取'));
+      worldProductionTimer(job.finishTime, '到时待确认'));
     current.appendChild(product);
   }
   if (!active.length) {
     const completed = factory.jobs.find(job => job.finishTime > 0 && job.finishTime <= now);
     if (completed) current.appendChild(factoryProduct(completed, recipes));
-    const status = completed ? '已完成 · 待收取' : factory.jobs.length ? '等待开工' : '空闲';
+    const status = completed ? '到时待确认' : factory.jobs.length ? '等待开工' : '空闲';
     current.appendChild(el('span', 'dim', status));
   }
   return current;
@@ -1848,7 +1843,7 @@ function renderWorld(data) {
     const farmTable = table(['农田', '等级', '当前作物', '状态与计时'], plots.map((plot) => {
       let status = plot.status || '未同步';
       if (plot.productId && plot.ripeTime > 0) {
-        status = worldProductionTimer(plot.ripeTime, '已成熟', '生长中 · 剩余 ');
+        status = worldProductionTimer(plot.ripeTime, '预计已成熟 · 待确认', '生长中 · 剩余 ');
         if (plot.state === 'growing' && plot.ripeTime > (Date.now() + orderClockOffset) / 1000) {
           const controls = el('div', 'production-speed-controls');
           controls.append(status, productionSpeedButton({ kind: 'farm', buildingId: plot.plot,

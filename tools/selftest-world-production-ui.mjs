@@ -11,6 +11,7 @@ const script = [...PAGE.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)]
 const start = script.indexOf('function worldProductionTime(');
 const end = script.indexOf('let worldVersion =', start);
 assert(start >= 0 && end > start, '页面应包含工厂和农田的实际展示代码');
+const viewSource=script.slice(start,script.indexOf('const pendingProductionSpeeds',start))+'const pendingProductionSpeeds=new Set();\n'+script.slice(script.indexOf('function updateProductionSpeedButton(',start),end);
 const refreshEnd = script.indexOf("$('inventory-refresh').onclick=", end);
 assert(refreshEnd > end, '页面应包含账号切换时的海面刷新逻辑');
 
@@ -113,6 +114,8 @@ function fixture() {
     }, iconEl = () => el('img');
     const renderInventory = () => {}, inventoryReadFailed=()=>{}, residentOrdersUpdated=()=>{}, residentOrdersPaintActions=()=>{},resetResidentOrders=()=>{},residentOrdersReadFailed=()=>{}, fmt = value => String(value);
     const smallButton=text=>el('button','',text);
+    const productionSpeedReason=()=>'',syncProductionSpeed=()=>{},productionControlsUpdated=()=>{},productionControlsReadFailed=()=>{},resetProductionControls=()=>{};
+    const openProductionSpeedConfirm=(target,stock,label,button,run)=>run(Number(button.dataset.speedCost));
     const resetInventory = () => {};
     const call = (...args) => env.call ? env.call(...args) : new Promise(() => {});
     const snapshot = { paused: false }, disconnected = new Set();
@@ -122,7 +125,7 @@ function fixture() {
     env.orderState = orderState;
     ${productionPlanningScript}
     ${baseProductionScript}
-    ${script.slice(start, end)}
+    ${viewSource}
     ${script.slice(end, refreshEnd)}
     env.render = renderWorld;
     env.updateTimers = updateWorldProductionTimers;
@@ -367,7 +370,7 @@ test('当前产物区分等待开工、已完成和空闲，缺少队列显示�
   const now = env.now / 1000 + 5;
   const cases = [
     { value: factory([{ index: 5, productId: '饼干', name: '饼干', finishTime: null }]), current: /待开工/, next: '饼干 ×1' },
-    { value: factory([{ index: 5, productId: '面包', name: '面包', finishTime: now - 1 }]), current: /面包.*已完成.*待收取/, next: '—' },
+    { value: factory([{ index: 5, productId: '面包', name: '面包', finishTime: now - 1 }]), current: /面包.*到时.*待确认/, next: '—' },
     { value: factory(), current: /空闲/, next: '—' },
     { value: factory([], { queueKnown: false }), current: /未同步/, next: '未同步' },
   ];
@@ -395,9 +398,14 @@ test('生产格容量变化或缺失时仍完整显示全部已排产项目', ()
     productionButton(env).onclick();
     const text = detailRow(productionButton(env)).textContent;
     for (const job of jobs) assert(text.includes(job.name), job.name);
-    assert.equal(descendants(detailRow(productionButton(env))).filter(node => node.classList.contains('factory-slot')).length, 6);
-    assert.match(text, /另外返回 1 项.*物品6/);
+    assert.equal(descendants(detailRow(productionButton(env))).filter(node => node.classList.contains('factory-slot')).length, capacity===null?7:6);
+    if(capacity===6)assert.match(text, /另外返回 1 项.*物品6/);
+    else assert.match(text,/产线容量未提供/);
   }
+});
+
+test('容量未知时不虚构空闲格，已返回队列和未同步队列分别说明',()=>{
+  for(const queueKnown of [true,false]){const env=fixture();env.render(worldData(env,{factories:[factory([],{capacity:null,queueKnown})]}));productionButton(env).onclick();const detail=detailRow(productionButton(env));assert.equal(descendants(detail).filter(node=>node.classList.contains('factory-slot')).length,0);assert.match(detail.textContent,queueKnown?/空闲格数未提供/:/生产队列与产线容量尚未同步/);}
 });
 
 test('倒计时使用服务器时间偏移，时间推进后更新工厂和农田状态', () => {
@@ -417,8 +425,8 @@ test('倒计时使用服务器时间偏移，时间推进后更新工厂和农�
   env.now += 6000;
   env.updateTimers();
   for (const timer of timers) assert.equal(timer.textContent, timer.dataset.productionReadyText);
-  assert.match(env.tables[1].node.textContent, /已成熟/);
-  assert.match(detailRow(productionButton(env)).textContent, /待收取/);
+  assert.match(env.tables[1].node.textContent, /预计已成熟.*待确认/);
+  assert.match(detailRow(productionButton(env)).textContent, /到时待确认/);
 });
 
 test('未同步队列和缺少成熟时间明确显示未知状态', () => {
@@ -448,10 +456,10 @@ test('未同步队列和缺少成熟时间明确显示未知状态', () => {
   productionButton(env).onclick();
   const speeds = () => env.document.querySelectorAll('[data-production-speed-until]');
   const [bread, biscuit, farm] = speeds();
-  assert.deepEqual(speeds().map(button => button.textContent), ['加速 ×2', '加速 ×2', '加速 ×2']);
+  assert.deepEqual(speeds().map(button => button.textContent), ['道具加速 ×2', '道具加速 ×2', '道具加速 ×2']);
   env.now += 6000;
   env.updateTimers();
-  assert.equal(bread.textContent, '加速 ×1');
+  assert.equal(bread.textContent, '道具加速 ×1');
   const writes = [];
   let reply;
   env.call = (url, options) => {

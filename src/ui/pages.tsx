@@ -194,6 +194,7 @@ export function manualPage() {
       <button type="button" data-base-jump="world-factory-section">生产队列</button>
       <button type="button" data-base-jump="world-farm-section">农田</button>
       <button type="button" data-base-jump="world-slot-section">建筑空位</button>
+      <button type="button" data-base-jump="production-conditions">施工与条件</button>
       <button type="button" data-base-jump="world-orders">居民订单</button>
       <button type="button" data-base-jump="production-plan-refresh">智能排产</button>
       <button type="button" data-base-jump="growth-overview">养成与收藏</button>
@@ -208,6 +209,15 @@ export function manualPage() {
     </dialog>
     <div id="world-view" className="dim" role="status" aria-label="海面" />
     <div id="world-factories" />
+    <div id="production-conditions"><Panel title="建筑与生产条件" help="只读显示原状态与原规划候选，缺少的时间和条件不作推算。" titleAfter={<Button id="production-state-refresh" variant="outline">重新读取生产状态</Button>}>
+      <p id="production-condition-read" className="dim" tabIndex={-1}>尚未读取当前角色的生产状态。</p><div className="production-policy"><p>本页手动加速使用背包加速器，每个缩短 1 分钟，确认后单次执行。</p><p>自动道具加速沿用建筑、工厂、农田各自的原开关和限制。广告加速使用独立设置，不属于本页道具按钮。</p></div>
+      <div id="production-strategy-status" aria-label="已保存的建筑与生产策略" /><div className="production-policy-links"><Button data-production-setting="building.enabled" variant="outline">调整建筑策略</Button><Button data-production-setting="factory.enabled" variant="outline">调整工厂策略</Button><Button data-production-setting="farm.enabled" variant="outline">调整农田策略</Button><Button data-production-setting="schedule.adSpeedUpProduce" variant="outline">广告加速设置</Button></div><div id="production-condition-body" />
+    </Panel></div>
+    <dialog id="production-speed-dialog" aria-labelledby="production-speed-title" aria-describedby="production-speed-context production-speed-notice">
+      <div className="production-speed-heading"><div><h2 id="production-speed-title">确认使用加速器</h2><p id="production-speed-context" /></div><Button id="production-speed-close" variant="ghost" size="icon" aria-label="关闭加速确认"><X aria-hidden="true" /></Button><p id="production-speed-notice" role="status" /></div>
+      <div className="production-speed-body"><dl className="production-speed-facts">{[['target','加速对象'],['finish','原预计完成时间'],['remaining','当前预计剩余'],['stock','确认时背包加速器'],['cap','本次确认上限'],['use','当前最多使用'],['actual','本次实际使用']].map(([key,label])=><div key={key}><dt>{label}</dt><dd id={'production-speed-'+key} /></div>)}</dl><p>本次使用道具加速，不花钻石，不走广告入口；不改变挂机和自动策略。</p><p id="production-speed-effect" /><details><summary>查看目标标识</summary><pre id="production-speed-diagnostic" /></details></div>
+      <div className="production-speed-footer"><p id="production-speed-footer-scope" /><div><Button id="production-speed-cancel" variant="outline">返回</Button><Button id="production-speed-confirm">确认</Button></div></div>
+    </dialog>
     <div id="growth-overview" />
     <div className="world-orders-panel"><Panel title="居民订单" help="提交前核对当前角色、订单和材料。库存、预留、可用量与缺口见材料明细；未提供的数量不当作零。" titleAfter={<Button id="resident-orders-refresh" variant="outline">刷新订单数据</Button>}>
       <p id="resident-orders-read" className="dim" role="status">读取当前角色后显示订单与材料。</p><div id="world-orders" />
