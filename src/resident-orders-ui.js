@@ -47,7 +47,7 @@ function residentOrdersSyncDialog(){
  if(scope.account!==current||consoleStore.getState().view.page!=='manual'){closeResidentOrder(false);return;}
  if(scope.running){$('resident-order-notice').textContent='正在处理本次订单请求并回读。关闭此窗口不会取消已提交的操作。';$('resident-order-confirm').disabled=true;return;}
  if(scope.finished){$('resident-order-title').textContent='订单请求反馈';$('resident-order-confirm').hidden=true;$('resident-order-cancel').textContent='返回列表';const outcome=scope.outcome;
-  $('resident-order-notice').textContent=outcome?.received?'已收到请求响应。'+(residentOrdersStale?'回读失败，请返回列表重新读取。':'已重新读取，请返回列表核对最新订单。'):outcome?.rejected?'本次操作被拒绝：'+outcome.message+'。请返回列表核对。':'请求未取得明确结果，已尝试回读。请返回列表核对，不要重复提交。';return;}
+  $('resident-order-notice').textContent=outcome?.received?'已收到请求响应。'+(residentOrdersStale?'回读失败，请返回列表重新读取。':'已重新读取，请返回列表核对最新订单。'):outcome?.message?'接口返回错误：'+outcome.message+'。已尝试回读，结果仍须核对。':'请求未取得明确结果，已尝试回读。请返回列表核对，不要重复提交。';return;}
  const invalid=residentOrderInvalid(scope);scope.invalid ||= invalid;
  $('resident-order-notice').textContent=scope.invalid||(scope.action==='view'?'只读材料快照，不占用或锁定库存。':'仅操作当前这一单，不改变自动交付开关。提交前仍由原接口核对。');
  $('resident-order-confirm').disabled=!!scope.invalid;

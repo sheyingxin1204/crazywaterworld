@@ -1491,7 +1491,7 @@ function residentOrderButton(order) {
     if(button.disabled||pendingResidentOrders.has(key)||current!==account||snapshot.paused||disconnected.has(account))return;
     pendingResidentOrders.add(key);residentOrdersPaintActions();
     try{const result=await call('/api/world/order/submit',{method:'POST',body:JSON.stringify({confirm:true,index:order.index,orderKey:order.orderKey})});return {received:true,label:result.label};}
-    catch(error){if(current===account)reportError(error,'提交居民订单');return {received:false,rejected:error.status>=400&&error.status<500,message:error.message};}
+    catch(error){if(current===account)reportError(error,'提交居民订单');return {received:false,message:error.message};}
     finally{try{if(current===account)await refreshManualWorld(true);}finally{pendingResidentOrders.delete(key);if(current===account)residentOrdersPaintActions();}}
   };
   button.onclick=()=>{if(!button.disabled&&current===account)openResidentOrder(order,'submit',button,submit);};
@@ -1506,7 +1506,7 @@ function residentOrderActions(order){
   openResidentOrder(order,'reroll',button,async()=>{
    if(current!==account||snapshot.paused||disconnected.has(account)||pendingResidentOrders.has(key))throw Error('账号或订单状态已变化，请刷新后再试');
    pendingResidentOrders.add(key);residentOrdersPaintActions();
-   try{const result=await call('/api/world/order/reroll',{method:'POST',body:JSON.stringify({confirm:true,index:order.index,orderKey:order.orderKey})});return {received:true,label:result.label};}catch(error){if(current===account)reportError(error,'刷新居民订单');return {received:false,rejected:error.status>=400&&error.status<500,message:error.message};}
+   try{const result=await call('/api/world/order/reroll',{method:'POST',body:JSON.stringify({confirm:true,index:order.index,orderKey:order.orderKey})});return {received:true,label:result.label};}catch(error){if(current===account)reportError(error,'刷新居民订单');return {received:false,message:error.message};}
    finally{try{if(current===account)await refreshManualWorld(true);}finally{pendingResidentOrders.delete(key);if(current===account)residentOrdersPaintActions();}}
   });
  };root.append(button);return root;
