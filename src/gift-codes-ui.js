@@ -304,6 +304,7 @@ $('gift-batch-add').onclick=()=>{
   $('gift-batch-input').value='';$('gift-batch-expiry').value='';$('gift-batch-error').textContent='';
   $('gift-batch-dialog').showModal();$('gift-batch-input').focus();
 };
+$('gift-batch-input').oninput=()=>{ $('gift-batch-error').textContent=''; };
 $('gift-batch-cancel').onclick=()=>{if(!giftBatchSaving)$('gift-batch-dialog').close();};
 $('gift-batch-dialog').oncancel=event=>{event.preventDefault();if(!giftBatchSaving)$('gift-batch-dialog').close();};
 $('gift-batch-save').onclick=async()=>{

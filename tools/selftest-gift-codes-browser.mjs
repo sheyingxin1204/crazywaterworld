@@ -43,16 +43,19 @@ try{
   }
   const executablePath=[process.env.CW_BROWSER_TEST_EXECUTABLE,chromium.executablePath(),'C:/Program Files/Google/Chrome/Application/chrome.exe','C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(file=>file&&fs.existsSync(file));
   browser=await chromium.launch({executablePath,headless:true});
-  for(const width of [1440,360]){
+  for(const width of [1440,360,320]){
     const state={codes:['FIRST','SECOND'],accounts:ids.map((id,index)=>({id,title:index?'兑换验收乙':'兑换验收甲',paused:false,running:false,connected:true,counts:{},total:0,available:index?1:2,autoRedeem:false}))};
+    const manualWrites=[];
+    const channels=Array.from({length:24},(_,index)=>({id:'channel-'+index,name:'测试礼包渠道 '+index,url:'https://example.invalid/source/'+index,enabled:true}));
     const context=await browser.newContext({viewport:{width,height:900},isMobile:width<600,hasTouch:width<600,acceptDownloads:true});
     const page=await context.newPage();page.setDefaultTimeout(12000);page.on('pageerror',error=>errors.push(error.message));
     await page.route('**/api/**',async route=>{
       const request=route.request(),url=new URL(request.url()),account=url.searchParams.get('account')||'gift-a';
       const reply=json=>route.fulfill({json});
       if(url.pathname==='/api/gift-codes/accounts')return reply({accounts:state.accounts});
-      if(url.pathname==='/api/gift-codes/initial')return reply({tryCodes:state.codes,available:state.codes.length,total:state.codes.length,channels:[],
+      if(url.pathname==='/api/gift-codes/initial')return reply({tryCodes:state.codes,available:state.codes.length,total:state.codes.length,channels,
         displayRows:[...state.codes.map(code=>({code,eligible:true,expiresAt:null})),{code:'DONE',eligible:false,expiresAt:'2026-01-01'}]});
+      if(url.pathname==='/api/gift-codes/manual'){manualWrites.push(request.postDataJSON());return reply({saved:2});}
       if(url.pathname==='/api/gift-codes/redeem'){
         const body=request.postDataJSON();redeems.push(body);
         state.accounts[0].running=true;state.accounts[0].total=2;state.accounts[0].counts={queued:1,sending:1};state.accounts[0].available=0;
@@ -70,6 +73,35 @@ try{
     await page.goto(base);
     await page.locator('#tabs .harbor-more').click();await page.locator('#home-menu .menu-giftcodes').click();
     await page.locator('#gift-account-list .gift-account').nth(1).waitFor();
+    if(width===320)await page.setViewportSize({width,height:480});
+    const channelList=page.locator('#gift-channel-list-dialog');
+    await page.locator('#gift-channel-show').click();
+    assert.equal(await channelList.locator('#gift-channel-list tr').count(),24);
+    await page.locator('#gift-channel-add').click();
+    const channelEditor=page.locator('#gift-channel-dialog');
+    await channelEditor.waitFor();
+    await page.locator('#gift-channel-name').fill('测试渠道草稿');
+    assert(await page.locator('#gift-channel-cancel').evaluate(node=>node.getBoundingClientRect().bottom<=innerHeight));
+    await channelEditor.screenshot({path:path.join(output,'channel-'+width+'.png'),animations:'disabled'});
+    await page.keyboard.press('Escape');
+    assert(await channelList.isVisible());
+    assert.equal(await channelEditor.isVisible(),false);
+    await page.locator('#gift-channel-close').click();
+    await page.locator('#gift-batch-add').click();
+    await page.locator('#gift-batch-save').click();
+    await page.locator('#gift-batch-error').getByText('请至少输入一条礼包码').waitFor();
+    await page.locator('#gift-batch-input').fill('ALPHA\nALPHA\n BETA ');
+    assert.equal(await page.locator('#gift-batch-error').innerText(),'');
+    assert(await page.locator('#gift-batch-cancel').evaluate(node=>node.getBoundingClientRect().bottom<=innerHeight));
+    await page.locator('#gift-batch-dialog').screenshot({path:path.join(output,'batch-'+width+'.png'),animations:'disabled'});
+    await page.locator('#gift-batch-cancel').click();
+    assert.deepEqual(manualWrites,[]);
+    await page.locator('#gift-batch-add').click();
+    await page.locator('#gift-batch-input').fill('ALPHA\nALPHA\n BETA ');
+    await page.locator('#gift-batch-save').click();
+    await page.locator('#gift-batch-dialog').waitFor({state:'hidden'});
+    assert.deepEqual(manualWrites,[{confirm:true,codes:['ALPHA','BETA'],expiresAt:null}]);
+    if(width===320)await page.setViewportSize({width,height:900});
     const before=redeems.length;
     await page.locator('#gift-select-all').click();
     await page.locator('#gift-target-summary').getByText('本次范围 2 个账号 · 预计 3 次兑换').waitFor();
