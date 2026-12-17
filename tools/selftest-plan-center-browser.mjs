@@ -53,7 +53,39 @@ try{for(const width of [1440,768,360,320]){
   await page.evaluate(id=>document.getElementById('home-root').dispatchEvent(new CustomEvent('home-setting',{detail:{account:id,key:'treasure.maxProgress'}})),a);await page.locator('#config-field-treasure-maxProgress').fill('');await page.locator('#tabs [data-tab=automation]').click();await center.getByRole('status').filter({hasText:'高级配置存在未保存'}).waitFor();const invalidDraft=await page.evaluate(()=>JSON.stringify(configEditor.draft));assert(await center.getByRole('button',{name:/^只领免费奖励/}).isDisabled());assert.equal(await page.evaluate(()=>JSON.stringify(configEditor.draft)),invalidDraft);assert.equal(posts(),0,'无效高级草稿不被新方案覆盖');await page.evaluate(id=>document.getElementById('home-root').dispatchEvent(new CustomEvent('home-setting',{detail:{account:id,key:'treasure.maxProgress'}})),a);await page.locator('#config-field-treasure-maxProgress').fill('90');await page.locator('#config-state').filter({hasText:'配置已同步'}).waitFor();await page.locator('#tabs [data-tab=automation]').click();await ready();
   await center.getByRole('button',{name:/^只领免费奖励/}).click();await review.waitFor();assert.match(await review.locator('.plan-dialog-heading').innerText(),/方案甲船长.*海岛1001服.*基准版本 1/);assert.match(await review.innerText(),/自动升级建筑/);assert.match(await review.innerText(),/钥匙/);await review.locator('.plan-dialog-body').evaluate(node=>{node.scrollTop=node.scrollHeight;});await fit(review);await page.screenshot({path:path.join(output,'review-'+width+'.png'),animations:'disabled'});if(width===320){await page.setViewportSize({width,height:480});await fit(review,480);await page.screenshot({path:path.join(output,'review-short-'+width+'.png'),animations:'disabled'});await page.setViewportSize({width,height:720});}assert.equal(posts(),0);await review.getByRole('button',{name:'返回修改',exact:true}).click();assert.equal(posts(),0);assert.deepEqual(loadAutomationSettings(a),baseline);await page.screenshot({path:path.join(output,'center-'+width+'.png'),animations:'disabled'});
   runningView=true;await page.evaluate(()=>refreshLoop());await showPreview();await review.getByRole('button',{name:'确认并更新运行计划',exact:true}).waitFor();activeWrite=gate();nextWrite=activeWrite;await review.getByRole('button',{name:'确认并更新运行计划',exact:true}).evaluate(node=>{node.click();node.click();});await activeWrite.entered.promise;assert.equal(posts(),1);await page.evaluate(id=>selectLoadedAccount(id),b);await ready();assert.match(await center.locator('.plan-identity').innerText(),/方案乙船长.*海岛2002服/);activeWrite.release.resolve();await activeWrite.done.promise;activeWrite=null;assert.deepEqual(loadAutomationSettings(b),other);assert.equal(loadAutomationSettings(a).settings.dailies.claimGift,true);assert.equal(loadAutomationSettings(a).settings.schedule.seasonChest,false);assert.equal(loadAutomationSettings(a).settings.resources.diamondThreshold,77);assert.deepEqual(loadAutomationSettings(a).settings.factory.demandPriority,baseline.settings.factory.demandPriority);assert.equal(app.sessions.get(a).loop.running,false);assert.equal(connections,0);
-  runningView=false;await page.evaluate(id=>selectLoadedAccount(id),a);await ready();await showAll();await center.getByLabel('筛选任务',{exact:true}).selectOption('全部');await task('dailies.claimGift').getByRole('switch').click();assert.equal(await taskDialog.count(),0,'任务开关只改草稿，不自动弹详情');await showPreview();const readBefore=reads(),postBefore=posts();dropAfter=true;await review.getByRole('button',{name:'仅保存计划',exact:true}).click();await center.getByRole('status').filter({hasText:'已回读确认'}).waitFor();assert.equal(posts(),postBefore+1,'响应丢失后不重复保存');assert(reads()>readBefore,'结果未知先回读');assert.equal(loadAutomationSettings(a).settings.dailies.claimGift,false);
+  runningView=false;await page.evaluate(id=>selectLoadedAccount(id),a);await ready();await showAll();await center.getByLabel('筛选任务',{exact:true}).selectOption('全部');await task('dailies.claimGift').getByRole('switch').click();assert.equal(await taskDialog.count(),0,'任务开关只改草稿，不自动弹详情');await showPreview();const readBefore=reads(),postBefore=posts();
+  const disconnectDuringSave=gate();
+  nextWrite=disconnectDuringSave;
+  dropAfter=true;
+  const connection=page.locator('#console-offline');
+  const roleStatus=page.locator('#account-picker-status');
+  await roleStatus.waitFor({state:'visible'});
+  await review.getByRole('button',{name:'仅保存计划',exact:true}).click();
+  await disconnectDuringSave.entered.promise;
+  try{
+   failRead=true;
+   await page.context().setOffline(true);
+   await page.evaluate(()=>refreshAccountStatuses());
+   await connection.filter({hasText:'当前运行状态未知'}).waitFor();
+   assert(await roleStatus.isHidden(),'失联不继续展示缓存的角色连接状态');
+   disconnectDuringSave.release.resolve();
+   await review.getByRole('status').filter({hasText:/回读失败|Failed to fetch/}).waitFor();
+   assert.equal(posts(),postBefore+1,'断网时不重发写入');
+   assert(await review.getByRole('button',{name:'仅保存计划',exact:true}).isDisabled());
+   await page.screenshot({path:path.join(output,'offline-save-'+width+'.png'),animations:'disabled'});
+  }finally{
+   disconnectDuringSave.release.resolve();
+   failRead=false;
+   await page.context().setOffline(false);
+  }
+  await page.evaluate(()=>refreshAccountStatuses());
+  await connection.waitFor({state:'hidden'});
+  await roleStatus.waitFor({state:'visible'});
+  await review.getByRole('button',{name:'重新核对保存值',exact:true}).click();
+  await center.getByRole('status').filter({hasText:'已回读确认'}).waitFor();
+  assert.equal(posts(),postBefore+1,'重连只回读，不重发保存');
+  assert(reads()>readBefore,'结果未知先回读');
+  assert.equal(loadAutomationSettings(a).settings.dailies.claimGift,false);
   await center.getByRole('button',{name:/^自己挑选/}).click();await ready();await showAll();await task('dailies.claimGift').getByRole('switch').click();await showPreview();const current=loadAutomationSettings(a);freezeRevision=current.revision;const secondWindow=await browser.newPage({viewport:{width,height:720},isMobile:width<600,hasTouch:width<600});
   try{
    await secondWindow.goto(base);
