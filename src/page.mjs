@@ -44,7 +44,7 @@ export const PAGE = `<!doctype html>
 <meta charset="utf-8">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect fill='%23102d39' width='40' height='40' rx='8'/%3E%3Cpath fill='%23ffbd77' d='m20 3 4 13 13 4-13 4-4 13-4-13-13-4 13-4z'/%3E%3C/svg%3E">
 <title>疯狂水世界</title>
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#fcf8f0">
 <meta name="format-detection" content="telephone=no">
 <meta name="cw-settings-format" content='${JSON.stringify({format:SETTINGS_FORMAT,version:SETTINGS_SCHEMA_VERSION})}'>

@@ -1133,3 +1133,10 @@ summary.plan-material-label::after { width:12px; height:12px }
   .gift-channel-actions { flex-wrap:wrap; }
   .gift-channel-table :is(th,td):last-child { min-width:100px; }
 }
+
+@media (max-height:380px) {
+  :is(#gift-batch-dialog,#gift-channel-dialog)[open] {
+    gap:8px;
+    max-height:calc(100dvh - 16px);
+  }
+}

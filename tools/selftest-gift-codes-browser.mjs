@@ -91,11 +91,28 @@ try{
     await page.locator('#gift-batch-save').click();
     await page.locator('#gift-batch-error').getByText('请至少输入一条礼包码').waitFor();
     await page.locator('#gift-batch-input').fill('ALPHA\nALPHA\n BETA ');
+    if(width===320){
+      assert.match(await page.locator('meta[name=viewport]').getAttribute('content'), /interactive-widget=resizes-content/);
+      await page.setViewportSize({width,height:300});
+      assert(await page.locator('#gift-batch-input').evaluate(node=>node===document.activeElement));
+      const expiry=page.locator('#gift-batch-expiry');
+      await expiry.evaluate(node=>node.scrollIntoView({block:'center'}));
+      assert(await expiry.evaluate(node=>{
+        const rect=node.getBoundingClientRect(), body=node.closest('.gift-batch-fields').getBoundingClientRect();
+        return rect.top>=body.top&&rect.bottom<=body.bottom+1;
+      }), '输入导致可见高度缩小时，正文仍能滚到日期字段');
+      for(const id of ['gift-batch-save','gift-batch-cancel']){
+        assert(await page.locator('#'+id).evaluate(node=>{const rect=node.getBoundingClientRect();return rect.top>=0&&rect.bottom<=innerHeight;}));
+      }
+      await page.screenshot({path:path.join(output,'batch-input-320x300.png'),animations:'disabled'});
+    }
+
     assert.equal(await page.locator('#gift-batch-error').innerText(),'');
     assert(await page.locator('#gift-batch-cancel').evaluate(node=>node.getBoundingClientRect().bottom<=innerHeight));
     await page.locator('#gift-batch-dialog').screenshot({path:path.join(output,'batch-'+width+'.png'),animations:'disabled'});
     await page.locator('#gift-batch-cancel').click();
     assert.deepEqual(manualWrites,[]);
+    if(width===320)await page.setViewportSize({width,height:480});
     await page.locator('#gift-batch-add').click();
     await page.locator('#gift-batch-input').fill('ALPHA\nALPHA\n BETA ');
     await page.locator('#gift-batch-save').click();
