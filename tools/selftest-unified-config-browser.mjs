@@ -165,6 +165,8 @@ try {
     assert.match(await overview.innerText(), /上次确认的配置：总开关开启 · 常规自动参加 · 已选 2 支舰队/);
     assert.equal(loadAutomationSettings('config-a').settings.treasure.follow, false);
     await page.locator('#config-state').filter({ hasText: '请修正配置' }).waitFor();
+    const originalInvalidDraft = await page.evaluate(() => JSON.stringify(configEditor.draft));
+    const originalRuntime = await page.evaluate(() => JSON.stringify(window.cwConsoleStore.getState().accountsById['config-a'].status));
     const beforeFreePlan = loadAutomationSettings('config-a');
     let planWrites = 0;
     const countPlanWrites = request => {
@@ -179,6 +181,9 @@ try {
     assert.equal(planWrites, 0, '切换到方案页没有覆盖未保存的巨轮草稿');
     await page.locator('#tabs [data-tab=settings]').click(); await group('treasure');
     assert.equal(await page.locator('#config-field-treasure-follow').getAttribute('aria-checked'), 'true');
+    assert.equal(await page.evaluate(() => JSON.stringify(configEditor.draft)), originalInvalidDraft, '原无效草稿的名单、数值和开关完整保留');
+    assert.equal(await page.evaluate(() => JSON.stringify(window.cwConsoleStore.getState().accountsById['config-a'].status)), originalRuntime, '查看方案并返回不改变运行状态');
+    assert.deepEqual(loadAutomationSettings('config-a'), beforeFreePlan);
     page.off('request', countPlanWrites);
     await overview.getByRole('button', { name: '跟随名单为空，请添加玩家，去设置' }).click();
     assert.equal(await page.locator('#config-field-treasure-followPlayerIds').isVisible(), true, '定位会展开跟随名单');
