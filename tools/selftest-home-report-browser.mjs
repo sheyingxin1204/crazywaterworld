@@ -20,14 +20,17 @@ try{
    const now=Math.floor(Date.now()/1000),leaves=loop.controls.filter(control=>control.group!=='总控制'&&!/^(控制项|分组控制)/.test(control.observation?.text||'')).slice(0,14);
    assert.equal(leaves.length,14);
    const original=leaves.map((control,index)=>({...control,label:'报告任务'+index,enabled:index!==0,blockedBy:[],configurationNote:undefined,observation:{state:index===0?'pending':index<3?'error':index===12?'ok':index===13?undefined:'waiting',text:index===0?'赠送回执待确认':'记录 '+index,checkedAt:index===13?null:now}}));
-   let controls=structuredClone(original),noAccounts=false;
+   let controls=structuredClone(original),noAccounts=false,holdAlphaLoop=false;
+   let markAlphaLoopRequested,releaseAlphaLoop;
    const writes=[],errors=[];let streams=0;app.server.on('request',request=>{if(request.url.startsWith('/api/events'))streams++;});
    browser=await chromium.launch({executablePath,headless:true});const page=await browser.newPage({viewport:{width,height:720},isMobile:width<600,hasTouch:width<600});page.setDefaultTimeout(12000);page.on('pageerror',error=>errors.push(error.message));
    await page.route('**/api/**',async route=>{
     const request=route.request(),url=new URL(request.url()),id=url.searchParams.get('account')||'report-a';if(request.method()==='POST')writes.push({path:url.pathname,account:id});
-    if(url.pathname==='/api/accounts'){await route.fulfill({json:{activeId:noAccounts?null:'report-a',accounts:noAccounts?[]:accounts.map(account=>({...describeAccount(account),status:{connected:false,paused:true,looping:false,state:'IDLE'}}))}});return;}
-    if(url.pathname==='/api/loop'){await route.fulfill({json:{...loop,running:false,controls:id==='report-b'?[{...original[3],key:'report.b',label:'乙账号独有任务'}]:[...controls,{...controls[3]}]}});return;}
-    if(url.pathname==='/api/overview'){const account=accounts.find(account=>account.id===id);await route.fulfill({json:{player:account?.lastSeen,account:describeAccount(account),status:{connected:false,paused:true},resources:[]}});return;}
+    if(url.pathname==='/api/accounts'){await route.fulfill({json:{activeId:noAccounts?null:'report-a',accounts:noAccounts?[]:accounts.map(account=>({...describeAccount(account),status:{connected:true,paused:account.id==='report-b',looping:account.id==='report-a',state:'IDLE'}}))}});return;}
+    if(url.pathname==='/api/loop'){
+     if(id==='report-a'&&holdAlphaLoop){holdAlphaLoop=false;await new Promise(resolve=>{releaseAlphaLoop=resolve;markAlphaLoopRequested();});}
+     await route.fulfill({json:{...loop,running:id==='report-a',controls:id==='report-b'?[{...original[3],key:'report.b',label:'乙账号独有任务'}]:[...controls,{...controls[3]}]}});return;}
+    if(url.pathname==='/api/overview'){const account=accounts.find(account=>account.id===id);await route.fulfill({json:{player:account?.lastSeen,account:describeAccount(account),status:{connected:true,paused:id==='report-b',looping:id==='report-a'},resources:[]}});return;}
     await route.continue();
    });
    const report=page.getByRole('region',{name:'托管报告',exact:true});
@@ -57,7 +60,17 @@ try{
    controls[0].observation={state:'waiting',text:'已核对，无待确认记录',checkedAt:now+2};await page.evaluate(()=>refreshLoop());assert.equal(await report.locator('.report-pending').count(),0);assert.equal(await report.locator('.report-row').count(),0);assert.match(await report.locator('.report-blank').innerText(),/此分类暂无任务/);
    const yesterday=now-86400;controls=original.map(control=>({...control,observation:{state:'ok',text:'上一日的最近成功记录',checkedAt:yesterday}}));await page.evaluate(()=>refreshLoop());await report.locator('.report-filters button').filter({hasText:/^最近成功 /}).click();
    assert.equal(await report.locator('.report-title h2').innerText(),'最近运行情况');const day=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(yesterday*1000);assert((await report.innerText()).includes(day),'最近检查显示记录所属的完整日期');assert(!(await report.innerText()).includes('今日已完成'));
-   await report.locator('.report-row').first().click();const oldKey=await report.locator('.report-row[aria-pressed=true]').getAttribute('data-report-key');await page.evaluate(()=>selectLoadedAccount('report-b'));await report.getByText('乙账号独有任务',{exact:true}).first().waitFor();assert.match(await report.locator('.report-filters [aria-pressed=true]').innerText(),/^全部 /);assert.equal(await report.locator('.report-row').count(),1);assert(!(await report.innerText()).includes('上一日的最近成功记录'));
+   await report.locator('.report-row').first().click();const oldKey=await report.locator('.report-row[aria-pressed=true]').getAttribute('data-report-key');const alphaLoopRequested = new Promise(resolve => { markAlphaLoopRequested = resolve; });
+   holdAlphaLoop = true;
+   const delayedAlphaRefresh = page.evaluate(()=>refreshLoop());
+   await alphaLoopRequested;
+   await page.evaluate(()=>selectLoadedAccount('report-b'));await report.getByText('乙账号独有任务',{exact:true}).first().waitFor();assert.match(await report.locator('.report-filters [aria-pressed=true]').innerText(),/^全部 /);assert.equal(await report.locator('.report-row').count(),1);assert(!(await report.innerText()).includes('上一日的最近成功记录'));
+   const pausedReport = await report.innerText();
+   const pausedAction = await page.locator('#account-pause').innerText();
+   releaseAlphaLoop();
+   await delayedAlphaRefresh;
+   assert.equal(await report.innerText(), pausedReport, '甲的迟到报告不会改写乙');
+   assert.equal(await page.locator('#account-pause').innerText(), pausedAction, '甲的迟到运行状态不会改写乙的操作按钮');
    await page.evaluate(()=>selectLoadedAccount('report-a'));await report.locator('.report-row').first().waitFor();assert.match(await report.locator('.report-filters [aria-pressed=true]').innerText(),/^最近成功 /);assert.equal(await taskRow(oldKey).getAttribute('aria-pressed'),'true');
    const nextWidth=width>850?320:1440;await page.setViewportSize({width:nextWidth,height:720});await page.waitForFunction(narrow=>{const detail=document.getElementById('report-detail');return detail&&!!detail.closest('.report-body')===narrow;},nextWidth<=850);assert.equal(await page.locator('#report-detail').count(),1);assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    noAccounts=true;await page.reload();await page.getByRole('heading',{name:'添加第一个游戏账号',exact:true}).waitFor();assert.equal(await page.locator('.report').count(),0);assert.equal(writes.length,0,'查看、筛选、往返、切号和无账号均不写入');assert.deepEqual(errors,[]);assert.equal(connections,0);
