@@ -18,6 +18,13 @@ function setSiliconSnapshot(patch) {
   if (typeof patchConsoleSlice === 'function') patchConsoleSlice('silicon', patch);
   else applySiliconSnapshot({ siliconOwner, siliconData, siliconLoading, siliconReceivedAt, siliconLastAttempt, ...patch });
 }
+function siliconRole(accountId) {
+  return typeof accounts === 'undefined' ? null : accounts.find(account => account.id === accountId);
+}
+function siliconActionIdentity(accountId) {
+  const seen = siliconRole(accountId)?.lastSeen;
+  return JSON.stringify([seen?.worldId ?? null, seen?.playerId ?? null]);
+}
 const siliconNumber = value => Number.isSafeInteger(value) && value >= 0 ? fmt(value) : '未同步';
 const siliconQuoteExpired = quote => !Number.isFinite(quote.expiresAt) || Date.now() >= quote.expiresAt;
 const siliconConnected = () => !!current && snapshot.connected && !snapshot.paused && !disconnected.has(current);
@@ -52,6 +59,7 @@ function resetSiliconOverview() {
 }
 function siliconAccountChanged() {
   if (siliconOwner !== null && (siliconOwner !== current || !siliconConnected())) resetSiliconOverview();
+  if (siliconAction && siliconAction.identity !== siliconActionIdentity(current)) resetSiliconOverview();
   updateSiliconControls();
   if (!siliconConnected()) $('silicon-status').textContent = !current ? '请选择账号查看硅矿' : snapshot.paused ? '账号已暂停，连接后可读取硅矿' : '连接账号后读取硅矿';
   else if (!siliconData && !siliconLoading) $('silicon-status').textContent = siliconAutoRefresh ? '等待读取硅矿' : '自动刷新已关闭，请手动刷新';
@@ -93,14 +101,14 @@ function closeSiliconAction() {
 async function openSiliconAction(intent) {
   if (!siliconConnected() || siliconAction || siliconLoading || siliconStale()) return;
   hideSiliconPopover();
-  const action = { account: current, intent, phase: 'preview', quote: null, fleetId: null };
+  const action = { account: current, identity: siliconActionIdentity(current), intent, phase: 'preview', quote: null, fleetId: null };
   siliconAction = action; updateSiliconControls();
   $('silicon-action-title').textContent = intent.kind === 'dispatch' ? '派遣舰队采矿' : '撤回采矿舰队';
   clear($('silicon-action-body')).append(el('p', 'dim', '正在核对矿位、舰队和费用…'));
   $('silicon-action-confirm').disabled = true; $('silicon-action-dialog').showModal(); $('silicon-action-cancel').focus();
   try {
     const quote = await call('/api/silicon/preview?account=' + encodeURIComponent(action.account), { method: 'POST', body: JSON.stringify(intent) });
-    if (siliconAction !== action || current !== action.account || !siliconConnected()) return;
+    if (siliconAction !== action || current !== action.account || !siliconConnected() || action.identity !== siliconActionIdentity(current)) return;
     if (quote.kind !== intent.kind || quote.gridId !== intent.gridId || quote.index !== (intent.index ?? null)
       || (intent.kind === 'retreat' && quote.fleets.some(fleet => fleet.id !== intent.fleetId))) {
       throw Error('矿位或舰队已变化，请取消后重新选择');
@@ -108,7 +116,9 @@ async function openSiliconAction(intent) {
     action.phase = 'ready'; action.quote = quote;
     const root = clear($('silicon-action-body'));
     const summary = el('div', 'silicon-action-summary');
-    summary.append(el('p', '', quote.mineName + (quote.index !== null ? ' · ' + (quote.index + 1) + '号矿位' : '')),
+    const role = siliconRole(action.account);
+    summary.append(el('p', 'dim', '操作角色 ' + (role?.label || '当前角色') + ' · ' + (role?.lastSeen?.worldName || '区服未同步')),
+      el('p', '', quote.mineName + (quote.index !== null ? ' · ' + (quote.index + 1) + '号矿位' : '')),
       el('p', 'silicon-action-cost', intent.kind === 'dispatch' ? '本次消耗 ' + siliconNumber(quote.cost) + ' 汽油 · 库存 ' + siliconNumber(quote.fuel) : '撤回不消耗汽油或钻石'));
     root.append(summary);
     if (quote.reason) root.append(el('p', 'warn', quote.reason));
@@ -138,6 +148,7 @@ async function openSiliconAction(intent) {
 async function submitSiliconAction() {
   const action = siliconAction;
   if (!action || action.phase !== 'ready' || !action.quote?.token || !action.fleetId || !siliconConnected() || action.account !== current) return;
+  if (action.identity !== siliconActionIdentity(current)) { resetSiliconOverview(); return; }
   if (siliconQuoteExpired(action.quote)) { $('silicon-action-confirm').disabled = true; return; }
   action.phase = 'sending'; $('silicon-action-confirm').disabled = true; $('silicon-action-dialog').close(); updateSiliconControls();
   siliconFeedback('正在' + (action.intent.kind === 'dispatch' ? '派遣舰队采矿' : '撤回舰队') + '，等待服务器确认…');
@@ -182,7 +193,12 @@ function showSiliconPopover(mine, index, anchor) {
     siliconFacts(detail, [['玩家', player.nickname], ['战力', siliconNumber(player.power)],
       ['联盟', player.guildName || (player.guildIdx ? '联盟 #' + player.guildIdx + '（名称未同步）' : '无联盟'), player.guildDefaultName ? '当前按游戏主城默认名显示' : ''],
       ['本次占矿已采', player.rewardTimes + ' 次']]);
-    if (player.fleetId) detail.append(el('p', 'dim', player.fleetId.replace('远征船', '号舰队') + ' · ' + (player.rewardTimes > 0 ? '已满足首奖撤回条件' : '首奖后可撤回')), siliconRetreatButton(player.fleetId));
+    if (player.fleetId) {
+      const fleet = siliconData.fleets.find(row => row.id === player.fleetId);
+      const retreat = fleet?.retreatAllowed === true ? '已满足首奖撤回条件'
+        : fleet?.retreatAllowed === false ? '首奖后可撤回' : '撤回状态待同步';
+      detail.append(el('p', 'dim', player.fleetId.replace('远征船', '号舰队') + ' · ' + retreat), siliconRetreatButton(player.fleetId));
+    }
   } else {
     detail.append(el('p', 'dim', mine.personal ? '个人矿位，不参与抢占。' : '当前无人占领，可选择舰队采集。'));
     detail.append(siliconActionButton('派遣采集', { kind: 'dispatch', gridId: mine.gridId, index }, !siliconData.reward ? '奖励额度未同步' : siliconData.reward.remaining <= 0 ? '本周期奖励额度已用完' : ''));

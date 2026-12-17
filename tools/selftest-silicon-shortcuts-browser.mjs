@@ -38,6 +38,7 @@ try {
     const openDispatch = async index => { const slot = orange.locator('.silicon-slot').nth(index); if (width <= 600) await slot.tap(); else await slot.click(); await page.locator('#silicon-slot-popover').getByRole('button', { name: '派遣采集', exact: true }).click(); };
     await openDispatch(1);
     await page.waitForFunction(() => siliconAction?.phase === 'ready');
+    assert.match(await dialog.textContent(), /操作角色 硅矿快捷操作验收/);
     assert.match(await dialog.textContent(), /500 汽油/); assert.match(await dialog.textContent(), /手动派遣后仍会按配置调度/);
     assert.equal(await dialog.locator('input[value="1远征船"]').isDisabled(), true);
     assert.equal(await dialog.locator('input[value="2远征船"]').isDisabled(), false);
@@ -124,6 +125,17 @@ try {
       assert.equal(f.client.writes.length, beforeInvalid, '确认目标不一致时不能派遣');
       await page.locator('#silicon-action-cancel').click();
       await page.unroute('**/api/silicon/preview?*', wrongMine);
+      await openDispatch(2); await page.waitForFunction(() => siliconAction?.phase === 'ready');
+      await page.evaluate(async () => {
+        const role = accounts.find(account => account.id === current);
+        const original = role.lastSeen;
+        role.lastSeen = { ...original, worldId: '910099' };
+        await submitSiliconAction();
+        role.lastSeen = original;
+        await refreshSiliconOverview();
+      });
+      assert.equal(await dialog.isVisible(), false);
+      assert.equal(f.client.writes.length, beforeInvalid, '同一账号换区服后不能沿用旧报价');
       let entered, release; const started = new Promise(resolve => { entered = resolve; }), gate = new Promise(resolve => { release = resolve; });
       await page.route('**/api/silicon/preview?*', async route => { const response = await route.fetch(); entered(); await gate; await route.fulfill({ response }); });
       await openDispatch(2); await started;
