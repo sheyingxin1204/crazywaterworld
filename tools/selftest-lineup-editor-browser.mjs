@@ -670,6 +670,29 @@ try {
       assert.equal(await recipe.isVisible(), false);
     }
   }
+  for(const screen of [desktop,mobile]){
+    const target=screen.page;
+    const challengeBefore=challengePayloads.length;
+    await target.locator('.harbor-more').click();
+    await target.locator('#home-menu .menu-stages').click();
+    let stageFixture={running:true,stage:12,maxFailures:3,wins:1,failures:0};
+    await target.route('**/api/stages?*',route=>route.fulfill({json:stageFixture}));
+    await target.evaluate(()=>refreshStages());
+    assert(await target.locator('#stage-start').isDisabled());
+    assert(await target.locator('#stage-stop').isEnabled());
+    stageFixture={running:false,stage:13,maxFailures:3,wins:2,failures:0,reason:'已达本次目标'};
+    await target.evaluate(()=>refreshStages());
+    assert(await target.locator('#stage-start').isEnabled());
+    assert(await target.locator('#stage-stop').isDisabled());
+    await target.route('**/api/trials?*',route=>route.fulfill({json:[{raidId:1,name:'尚未开放的试炼',reason:'达到45级后解锁',next:null,task:{running:false}}]}));
+    await target.evaluate(()=>refreshProgression('trial'));
+    const locked=target.locator('#trial-view .progression-row');
+    await locked.getByText('达到45级后解锁',{exact:true}).waitFor();
+    assert(await locked.getByRole('button',{name:/开始连续挑战/}).isDisabled());
+    assert.equal(await locked.getByRole('button',{name:/挑战一次/}).count(),0);
+    await target.screenshot({path:path.join(output,'challenge-locked-'+(screen===desktop?'desktop':'mobile')+'.png'),animations:'disabled'});
+    assert.equal(challengePayloads.length,challengeBefore,'状态刷新和未解锁页面不发起挑战');
+  }
   assert.deepEqual(gameWrites, []); assert.deepEqual(pageErrors, []);
   assert.deepEqual(recommendationRequests, [], '阵容页不再请求推荐阵容');
   console.log('阵容浏览器验收通过，截图目录 ' + output);
