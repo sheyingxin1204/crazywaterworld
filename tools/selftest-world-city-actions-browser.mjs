@@ -389,6 +389,7 @@ try {
     await cancelWar.click();
     await page.locator('#modal').waitFor({state:'visible'});
     await page.screenshot({path:path.join(screenshotDirectory,'confirmation-'+width+'.png'),animations:'disabled'});
+    assert.equal(await page.locator('#m-ok').innerText(),'确认取消宣战');
     const beforeRefreshFailure = posts.length;
     const failOverview = route => route.fulfill({ status: 503, json: { error: '验收模拟断线' } });
     await page.route('**/api/world/overview?*', failOverview);

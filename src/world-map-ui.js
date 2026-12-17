@@ -296,7 +296,7 @@ function openWorldCityConfirmation(view, quote, key, label, lines, buildingId) {
  text[0].dataset.cityConfirm='true';
  const account=accounts.find(row=>row.id===view.account);
  text.push(el('p','dim','操作角色 '+(account?.label||'当前角色')+' · '+(account?.lastSeen?.worldName||'区服未同步')));
- openConfirm(label+' · '+view.point.name,text,()=>submitWorldCityAction(view,quote,key,buildingId),'确定');
+ openConfirm(label+' · '+view.point.name,text,()=>submitWorldCityAction(view,quote,key,buildingId),'确认'+label);
 }
 function cityCommandButton(view,quote,key,label,lines,danger=false){
  const button=smallButton(label);
