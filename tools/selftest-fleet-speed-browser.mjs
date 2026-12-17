@@ -28,6 +28,9 @@ try{
   for(const [name,viewport] of [['desktop',{width:1440,height:1000}],['mobile',{width:390,height:844}]]){
     const before=loadAutomationSettings('speed-browser');
     Object.assign(before.settings.cityWar,{fleetStrategies:{},defenceFleetIds:['2远征船'],targetMode:'alliance',targetPriority:'fewestAllied',cityRefs:[],defenceTargetMode:'alliance',defenceTargetPriority:'fewestAllied',defenceCityRefs:[]});
+    Object.assign(before.settings.treasure,{follow:true,followNames:['隔离跟随对象'],fleetIds:['2远征船']});
+    Object.assign(before.settings.silicon.fleets[0],{enabled:true,tiers:[]});
+    before.settings.resourceFields.fleetIds=[];
     before.settings.resources.allowDiamonds=false;
     before.settings.resources.diamondDailyLimit=2000;
     Object.assign(before.settings.fleetSpeed.fleets[0],{repair:true,march:true,repairDailyDiamonds:0,marchDailyDiamonds:0});
@@ -37,6 +40,25 @@ try{
     page.on('request',request=>{if(request.method()==='POST'&&new URL(request.url()).pathname==='/api/settings')settingsWrites++;});
     page.on('pageerror',error=>errors.push(error.message));await page.goto(base);
     await page.locator('#tabs [data-tab=settings]').click();await page.locator('[data-config-tab=world]').click();await page.locator('[data-config-group=cityWar]').click();
+    await page.locator('#config-state').filter({hasText:'配置已同步'}).waitFor();
+    const beforeTour=loadAutomationSettings('speed-browser');
+    const tourWrites=[];
+    const observeTour=request=>{if(request.method()==='POST')tourWrites.push(new URL(request.url()).pathname);};
+    page.on('request',observeTour);
+    for(const group of ['treasure','silicon','resourceFields','cityWar','treasure','cityWar']){
+      await page.locator('[data-config-group="'+group+'"]').click();
+      await page.locator('#config-group-'+group).waitFor({state:'visible'});
+      if(group==='treasure'){
+        assert.match(await page.locator('#config-field-treasure-fleetIds summary').textContent(),/远征舰队 2 队/);
+        assert.equal(await page.locator('#config-field-treasure-followNames').inputValue(),'隔离跟随对象');
+      }
+      if(group==='silicon')assert.match(await page.locator('#config-field-silicon-fleets-0-tiers summary').textContent(),/未选择等级，暂停派遣/);
+      if(group==='resourceFields')assert.match(await page.locator('#config-field-resourceFields-fleetIds summary').textContent(),/空选不派遣/);
+      assert.equal(await page.getByRole('dialog').count(),0,'配置切换不会打开执行确认');
+    }
+    page.off('request',observeTour);
+    assert.deepEqual(tourWrites,[]);
+    assert.deepEqual(loadAutomationSettings('speed-browser'),beforeTour,'逐队和跨模块导航不修改已保存策略');
     const city=page.locator('#config-group-cityWar');
     assert.match(await city.locator('.config-section-intro').first().innerText(), /城战接续会派遣舰队，维修消耗汽油，加速可能消耗钻石/);
     const globals=page.locator('#config-section-cityWar-targetMode');
