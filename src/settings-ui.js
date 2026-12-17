@@ -504,9 +504,9 @@ const configGroups = [
   { id: 'heroes', title: '英雄养成', category: 'heroes', fields: [
     configField('heroes.enabled', '养成总开关'), configField('loop.heroes', '加入自动挂机'),
     configField('heroes.heroIds', '指定英雄', 'multi', { catalog: 'heroes', empty: '留空则暂停培养，不影响技能展示领奖', help: '可搜索并选择多个英雄。升级、升星等培养操作只处理名单中已拥有的英雄；技能展示领奖覆盖所有已拥有的英雄。' }),
-    configField('heroes.level', '自动升级'), configField('heroes.star', '自动升星'),
-    configField('heroes.skill', '技能升级'), configField('heroes.skillAdvance', '技能进阶'),
-    configField('heroes.exclusiveLevel', '专武升级'), configField('heroes.exclusiveStar', '专武升星'),
+    configField('heroes.level', '自动升级', 'switch', { section: '等级与升星' }), configField('heroes.star', '自动升星', 'switch', { section: '等级与升星' }),
+    configField('heroes.skill', '技能升级', 'switch', { section: '技能' }), configField('heroes.skillAdvance', '技能进阶', 'switch', { section: '技能' }),
+    configField('heroes.exclusiveLevel', '专武升级', 'switch', { section: '专武' }), configField('heroes.exclusiveStar', '专武升星', 'switch', { section: '专武' }),
     configField('heroes.showSkillReward', '领取技能展示奖励', 'switch', { help: '领取所有已拥有英雄的技能展示奖励，不受指定英雄名单限制；已领取的英雄自动跳过。' }),
     configField('heroes.universal', '英雄升星允许使用万能碎片', 'switch', { section: '高级设置', startCollapsed: true }),
     configField('heroes.keepExp', '保留英雄经验', 'number', { section: '高级设置' }),
@@ -526,10 +526,10 @@ const configGroups = [
     configField('antique.suit', '自动激活/升级套装', 'switch', { help: '普通套装需集齐本套装藏品；红色套装至少激活 2 件。升级消耗金币和对应颜色藏品经验。' }),
     configField('antique.suitQualities', '套装品质', 'multi', { parent: 'antique.suit', catalog: 'antiqueQualities', empty: '未选择，不升级套装', when: d => d.antique.suit }),
   ] },
-  { id: 'hero-recruit', title: '英雄招募', category: 'heroes', fields: [
+  { id: 'hero-recruit', title: '英雄招募', category: 'heroes', description: '免费招募按游戏冷却检查，冷却结束后仍须等待实际招募结果。广告招募使用广告次数。券招募消耗已有招募券，三项可独立设置。', fields: [
     configField('schedule.heroAdRecruit','英雄广告招募','switch',{help:'每天3次，不消耗招募券或钻石。无免广告权益时按设置的等待时间领取。'}),
   ] },
-  { id: 'appointments', title: '英雄任命', category: 'heroes', fields: [
+  { id: 'appointments', title: '英雄任命', category: 'heroes', description: '保存优先级后，自动委任开启时才会按顺序分配英雄。调整顺序不会当场委任。', fields: [
     configField('appointments.priorities', '委任优先级', 'sortableOrder', {
       wide: true, catalog: 'appointmentPriorities', help: '越靠上的效果越优先分配英雄。',
     }),
