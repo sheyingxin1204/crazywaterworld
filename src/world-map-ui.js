@@ -625,15 +625,19 @@ async function refreshWorldMap(){
  }
  finally{if(serial===worldMapSerial){worldMapOverviewRead=null;setConsoleValue('worldMap', 'worldMapLoading', false);worldMapLastAttempt=Date.now();$('world-map-refresh').disabled=false;}}
 }
+function worldMapVisible(){
+ const area=document.body?.dataset?.area;
+ return !document.hidden && !$('tab-overview').classList.contains('hidden') && (!area || area==='world-map-fleets');
+}
 function maybeRefreshWorldMap(){
- if(document.hidden||$('tab-overview').classList.contains('hidden'))return;
+ if(!worldMapVisible())return;
  if(!current||snapshot.paused||disconnected.has(current)){if(worldMapData)resetWorldMap();return;}
  if(worldMapOwner&&worldMapOwner!==current)resetWorldMap();
  if(!worldMapAutoRefresh)return;
  if(!worldMapLoading&&Date.now()-worldMapLastAttempt>=worldMapRefreshEvery*1000)void refreshWorldMap();
 }
 function updateWorldMapMotion(){
- if(!worldMapData||document.hidden||$('tab-overview').classList.contains('hidden'))return;
+ if(!worldMapData||!worldMapVisible())return;
  if(!worldMapDrag&&!mapStale())for(const record of worldMapMovingNodes){
   const p=mapMotionPosition(record.point,mapServerNow()),transform='translate('+(p.x-record.x)+' '+(p.y-record.y)+')';record.node.setAttribute('transform',transform);for(const label of record.labels)label.setAttribute('transform',transform);record.title.textContent=record.point.name+' · '+mapJourney(record.point.motion);
   if(record.point.key===mapDetailDialog.dataset.anchorKey)placeWorldMapPopup();

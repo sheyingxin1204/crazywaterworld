@@ -175,7 +175,7 @@ try {
     page.setDefaultTimeout(8000);
     const errors = [], posts = [], defenderReads = [], tokens = new Map();
     let previewGate, writeGate, sequence = 0, member = false, enemyWar = true, rallied = false, recruited = false;
-    let expireNextQuote = false, defending = true, mapScenario = 1;
+    let expireNextQuote = false, defending = true, mapScenario = 1, mapReads = 0;
     const ownFleets = [
       { buildingId:'1远征船', name:'远征舰队 1 队', status:'行军中' },
       { buildingId:'2远征船', name:'远征舰队 2 队', status:'空闲' },
@@ -191,10 +191,10 @@ try {
       x: motion.start.x, y: motion.start.y, motion, detail: '行军至 要塞E6 · 耐久 1,900/2,200' };
     let speedFleets = ownFleets.map(f => ({id:f.buildingId,name:f.name,state:'主城空闲',durability:2200,maxDura:2200}));
     page.on('pageerror', error => errors.push(error.message));
-    await page.route('**/api/world/overview?*', route => route.fulfill({ json: { checkedAt: Date.now() / 1000, scenario: mapScenario,
+    await page.route('**/api/world/overview?*', route => { mapReads++; return route.fulfill({ json: { checkedAt: Date.now() / 1000, scenario: mapScenario,
       width: 1000, height: 500, regions: [], owners: [], points: [...points, ...nearbyFleets, traffic], routes: [],
       fleets: speedFleets ?? ownFleets.map(f => ({ id:f.buildingId, name:f.name, state:f.status })),
-      cityWars: [], treasures: [], layers: {}, notes: ['情报未同步'] } }));
+      cityWars: [], treasures: [], layers: {}, notes: ['情报未同步'] } }); });
     await page.route('**/api/overview?*', async route => {
       await route.fulfill({ json: { player: { nickname: '地图测试', level: 36 }, resources: [], status: { connected: true, paused: false } } });
     });
@@ -276,7 +276,7 @@ try {
 
     if (mobile) await pan.tap();
     await page.locator('#world-map-reset').click();
-    assert.equal(await map.getAttribute('viewBox'), startingView);
+    assert.equal(await zoom.inputValue(),'1');
     assert.equal(posts.length, 0, '缩放与移动模式不发起操作');
 
     await checkFleetSummary(page, mobile, speedFleets);
@@ -596,6 +596,24 @@ try {
     assert.equal(await detail.getByRole('article').count(), 1);
     await closeCity();
     member = false;
+    for(const area of ['resource-fields-overview','silicon-overview','overview-task-groups']){
+      await page.evaluate(area => {
+        document.getElementById('island-root').dispatchEvent(new CustomEvent('overview-area',{detail:area}));
+      },area);
+      await page.waitForFunction(() => !callsInFlight);
+      const oldReads = mapReads;
+      await page.evaluate(() => { worldMapLastAttempt=0; maybeRefreshWorldMap(); maybeRefreshWorldMap(); });
+      await page.waitForFunction(() => !callsInFlight);
+      assert.equal(mapReads,oldReads,'其他总览分区不请求世界地图');
+    }
+    await page.evaluate(() => {
+      document.getElementById('island-root').dispatchEvent(new CustomEvent('overview-area',{detail:'world-map-fleets'}));
+    });
+    await page.waitForFunction(() => !callsInFlight);
+    const visibleReads = mapReads;
+    await page.evaluate(() => { worldMapLastAttempt=0; maybeRefreshWorldMap(); maybeRefreshWorldMap(); });
+    await page.waitForFunction(() => !callsInFlight);
+    assert.equal(mapReads,visibleReads+1,'地图恢复可见时只发送一次读取');
     await marker(12).focus(); await page.keyboard.press('Enter'); await cancelWar.waitFor();
     await page.keyboard.press('Escape'); await detail.waitFor({ state:'hidden' });
     assert(await marker(12).evaluate(node=>document.activeElement===node),'Esc 关闭后回到键盘触发的城池');

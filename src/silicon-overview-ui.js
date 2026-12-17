@@ -28,7 +28,8 @@ function siliconActionIdentity(accountId) {
 const siliconNumber = value => Number.isSafeInteger(value) && value >= 0 ? fmt(value) : '未同步';
 const siliconQuoteExpired = quote => !Number.isFinite(quote.expiresAt) || Date.now() >= quote.expiresAt;
 const siliconConnected = () => !!current && snapshot.connected && !snapshot.paused && !disconnected.has(current);
-const siliconVisible = () => !document.hidden && !$('tab-overview').classList.contains('hidden');
+const siliconVisible = () => !document.hidden && !$('tab-overview').classList.contains('hidden')
+  && (!document.body?.dataset?.area || document.body.dataset.area === 'silicon-overview');
 const siliconStaleAfter = () => Math.max(90000, siliconAutoRefresh ? siliconRefreshSeconds * 3000 : 0);
 const siliconStale = () => siliconReceivedAt && Date.now() - siliconReceivedAt > siliconStaleAfter();
 

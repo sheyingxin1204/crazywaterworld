@@ -3,7 +3,8 @@ let resourceFieldsReceivedAt = 0, resourceFieldsLastAttempt = 0, resourceFieldsA
 const resourceFieldsNumber = value => Number.isFinite(value) && value >= 0 ? fmt(value) : '未同步';
 const resourceFieldQuoteExpired = quote => !Number.isFinite(quote?.expiresAt) || Date.now() >= quote.expiresAt;
 const resourceFieldsConnected = () => !!current && snapshot.connected && !snapshot.paused && !disconnected.has(current);
-const resourceFieldsVisible = () => !document.hidden && !$('tab-overview').classList.contains('hidden');
+const resourceFieldsVisible = () => !document.hidden && !$('tab-overview').classList.contains('hidden')
+  && (!document.body?.dataset?.area || document.body.dataset.area === 'resource-fields-overview');
 const resourceFieldsStale = () => !resourceFieldsReceivedAt || Date.now() - resourceFieldsReceivedAt > 120000;
 const resourceFieldName = id => id === '公会科技点' ? '科技点' : id;
 const resourceFieldBuildings = new Map([['公会科技点', '工厂'], ['种子', '绿洲'], ['汽油', '油罐']]);
