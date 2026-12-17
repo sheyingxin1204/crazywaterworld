@@ -643,6 +643,18 @@ try {
     await page.keyboard.press('Escape');
     await detail.waitFor({state:'hidden'});
     assert(await denseMarker.evaluate(node=>node===document.activeElement));
+    await zoom.focus();
+    await zoom.press('End');
+    assert.equal(await zoom.inputValue(),'8');
+    const touchTarget=marker(1054);
+    await touchTarget.scrollIntoViewIfNeeded();
+    if(mobile)await touchTarget.tap();else await touchTarget.click();
+    await detail.waitFor({state:'visible'});
+    assert.equal(await detail.getAttribute('data-city'),'city-1054','实际点击打开对应同名城池');
+    assert.equal(posts.length,6);
+    await page.screenshot({path:path.join(screenshotDirectory,'dense-detail-'+width+'.png'),animations:'disabled'});
+    await closeCity();
+    await page.locator('#world-map-reset').click();
     await openCity(12); await cancelWar.click();
     await page.evaluate(id => selectLoadedAccount(id), second);
     await page.locator('#modal').waitFor({ state: 'hidden' });
