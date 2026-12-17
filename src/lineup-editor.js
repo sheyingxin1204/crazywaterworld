@@ -278,7 +278,12 @@ function renderSavedLineups(account) {
   create.disabled = capture.disabled = state.saving || !state.saved;
   create.onclick = () => openSavedLineupEditor(account);
   capture.onclick = () => captureSavedLineup(account);
-  toolbar.append(create, capture); host.append(toolbar);
+  const search = el('input');
+  search.type = 'search';
+  search.placeholder = '按名称查找阵容';
+  search.setAttribute('aria-label', '按名称查找阵容');
+  search.value = state.presetQuery || '';
+  toolbar.append(create, capture, search); host.append(toolbar);
   const status = el('p', state.error ? 'warn' : 'dim', state.message || (state.saved ? '' : '正在读取已保存阵容…'));
   status.setAttribute('role', 'status');
   if (status.textContent) host.append(status);
@@ -320,6 +325,22 @@ function renderSavedLineups(account) {
     actions.append(view, edit, remove); row.append(info, actions); list.append(row);
   }
   if (state.saved && !state.saved.presets.length) list.append(el('p', 'dim', '保存一套阵容后，可在主线和各试炼中选择。'));
+  const empty = el('p', 'dim', '没有匹配的阵容。');
+  empty.setAttribute('role', 'status');
+  list.append(empty);
+  const filter = () => {
+    state.presetQuery = search.value;
+    const query = search.value.normalize('NFKC').trim().toLowerCase();
+    let matched = 0;
+    for (const row of list.querySelectorAll('[data-lineup-preset]')) {
+      const name = row.querySelector('strong').textContent.normalize('NFKC').toLowerCase();
+      row.hidden = !name.includes(query);
+      if (!row.hidden) matched++;
+    }
+    empty.hidden = !query || matched > 0;
+  };
+  search.oninput = filter;
+  filter();
   host.append(list);
   if (focusLabel) {
     const target = [...host.querySelectorAll('[aria-label]')].find(item => item.getAttribute('aria-label') === focusLabel);

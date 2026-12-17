@@ -611,10 +611,10 @@ try {
       await view.locator('.crafting-materials-inline').getByText('缺 3').waitFor();
     } else {
       await view.getByRole('button', { name: '查看缺少的 1 种材料' }).click();
-      const recipe = view.getByRole('dialog', { name: '训练护甲配方材料' });
+      const recipe = screen.page.getByRole('dialog', { name: '配方材料', exact: true });
       await recipe.getByText('缺 3').waitFor();
       await recipe.screenshot({ path: path.join(output, 'crafting-materials-mobile.png'), animations: 'disabled' });
-      await recipe.getByRole('button', { name: '返回配方' }).click();
+      await recipe.getByRole('button', { name: '返回', exact: true }).click();
       assert.equal(await recipe.isVisible(), false);
     }
   }

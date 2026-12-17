@@ -169,3 +169,7 @@ dialog.lineup-dialog[data-lineup-mode="editor"] { width:min(1000px,calc(100vw - 
 @media (prefers-reduced-motion:reduce) {
   .lineup-editor * { scroll-behavior:auto }
 }
+
+.saved-lineup-row[hidden] { display:none }
+#saved-lineup-view input[type=search] { min-height:44px; max-width:100% }
+.saved-lineup-row button { min-height:44px }
