@@ -1,6 +1,6 @@
 // 自动化中心：独立端口与账号，仅使用隔离设置接口，禁止真实游戏连接或启停。
 import assert from 'node:assert/strict';import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {chromium} from 'playwright-core';
-const temp=fs.realpathSync(os.tmpdir()),directory=fs.mkdtempSync(path.join(temp,'cw-plan-center-'));process.env.CW_DATA_DIR=directory;process.env.CW_CONFIG_PACK=path.join(directory,'config.json');process.env.CW_RESOURCE_AUTO_UPDATE='0';fs.writeFileSync(process.env.CW_CONFIG_PACK,'[]');
+const temp=fs.realpathSync(os.tmpdir()),directory=fs.mkdtempSync(path.join(temp,'cw-plan-center-'));process.env.CW_DATA_DIR=directory;process.env.CW_CONFIG_PACK=path.join(directory,'config.json');process.env.CW_RESOURCE_AUTO_UPDATE='0';fs.writeFileSync(process.env.CW_CONFIG_PACK,JSON.stringify([[1,'BuildingUnlockCfg',{data:[{buildingType:'远征船',buildingId:'1远征船'}]}]]));
 const {saveStore}=await import('../src/accounts.mjs');const {defaultSettings,saveAutomationSettings,loadAutomationSettings}=await import('../src/automation-settings.mjs');const {createConsole}=await import('../src/server.mjs');const {GameClient}=await import('../src/client.mjs');let connections=0;GameClient.prototype.connect=async()=>{connections++;throw Error('禁止真实游戏连接');};
 const executablePath=[process.env.CW_BROWSER_TEST_EXECUTABLE,chromium.executablePath(),'C:/Program Files/Google/Chrome/Application/chrome.exe','C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(file=>file&&fs.existsSync(file));assert(executablePath);
 const output=path.resolve('output/plan-center');fs.mkdirSync(output,{recursive:true});const deferred=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});return {promise,resolve};};const gate=()=>({entered:deferred(),release:deferred(),done:deferred()});
@@ -56,6 +56,40 @@ try{for(const width of [1440,768,360,320]){
   runningView=false;await page.evaluate(id=>selectLoadedAccount(id),a);await ready();await showAll();await center.getByLabel('筛选任务',{exact:true}).selectOption('全部');await task('dailies.claimGift').getByRole('switch').click();assert.equal(await taskDialog.count(),0,'任务开关只改草稿，不自动弹详情');await showPreview();const readBefore=reads(),postBefore=posts();dropAfter=true;await review.getByRole('button',{name:'仅保存计划',exact:true}).click();await center.getByRole('status').filter({hasText:'已回读确认'}).waitFor();assert.equal(posts(),postBefore+1,'响应丢失后不重复保存');assert(reads()>readBefore,'结果未知先回读');assert.equal(loadAutomationSettings(a).settings.dailies.claimGift,false);
   await center.getByRole('button',{name:/^自己挑选/}).click();await ready();await showAll();await task('dailies.claimGift').getByRole('switch').click();await showPreview();const current=loadAutomationSettings(a);freezeRevision=current.revision;const external=structuredClone(current.settings);external.resources.diamondThreshold=888;saveAutomationSettings(a,external,{revision:current.revision});await review.getByRole('button',{name:'仅保存计划',exact:true}).click();await review.getByText(/已回读版本/).waitFor();assert(await review.getByRole('button',{name:'仅保存计划',exact:true}).isDisabled());assert.equal(loadAutomationSettings(a).settings.dailies.claimGift,false);await review.getByRole('button',{name:'基于最新值重建预览',exact:true}).click();freezeRevision=undefined;await page.evaluate(()=>refreshLoop());await page.waitForFunction(()=>!document.querySelector('.plan-dialog .plan-primary')?.disabled);await review.getByRole('button',{name:'仅保存计划',exact:true}).click();await center.getByRole('status').filter({hasText:'配置已保存。未改变挂机状态。'}).waitFor();assert.equal(loadAutomationSettings(a).settings.dailies.claimGift,true);assert.equal(loadAutomationSettings(a).settings.resources.diamondThreshold,888,'重新比较保留其他窗口更新的参数');
   await showAll();await task('dailies.claimGift').getByRole('switch').click();await showPreview();failRead=true;abortBefore=true;const beforeFailure=posts();await review.getByRole('button',{name:'仅保存计划',exact:true}).click();await review.getByRole('status').filter({hasText:'模拟回读失败'}).waitFor();assert.equal(posts(),beforeFailure+1);assert(await review.getByRole('button',{name:'仅保存计划',exact:true}).isDisabled());const downloaded=page.waitForEvent('download');await review.getByRole('button',{name:'下载草稿',exact:true}).click();const file=await downloaded,document=JSON.parse(fs.readFileSync(await file.path(),'utf8'));assert.equal(document.format,'crazywaterworld-automation');assert.equal(document.settings.dailies.claimGift,false);assert.equal(document.settings.resources.diamondThreshold,888);assert(!JSON.stringify(document).includes('fixture.invalid'));failRead=false;await review.getByRole('button',{name:'重新核对保存值',exact:true}).click();await review.getByRole('button',{name:'基于最新值重建预览',exact:true}).waitFor();await review.getByRole('button',{name:'基于最新值重建预览',exact:true}).click();await page.evaluate(()=>refreshLoop());await review.getByRole('button',{name:'返回修改',exact:true}).click();
-  await page.evaluate(()=>window.cwConsoleVersion.reject('模拟控制台已更新'));await page.locator('#console-version-warning').waitFor();const staleDownload=page.waitForEvent('download');await page.locator('#console-version-download').click();const staleFile=await staleDownload,staleDoc=JSON.parse(fs.readFileSync(await staleFile.path(),'utf8'));assert.equal(staleDoc.settings.dailies.claimGift,false,'全局过期提示也导出本页计划草稿');await page.locator('#console-version-dismiss').click();assert.deepEqual(loadAutomationSettings(b),other);assert(!writes.some(write=>['/api/loop/start','/api/loop/stop','/api/connect','/api/accounts/pause'].includes(write.path)));assert.equal(connections,0);assert.deepEqual(errors,[]);assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));console.log('通过：'+width+'px 三方案、动作总控计数、详情返回、预览取消、仅保存、回读冲突与过期草稿保护');
+  await page.evaluate(()=>window.cwConsoleVersion.reject('模拟控制台已更新'));await page.locator('#console-version-warning').waitFor();const staleDownload=page.waitForEvent('download');await page.locator('#console-version-download').click();const staleFile=await staleDownload,staleDoc=JSON.parse(fs.readFileSync(await staleFile.path(),'utf8'));assert.equal(staleDoc.settings.dailies.claimGift,false,'全局过期提示也导出本页计划草稿');await page.locator('#console-version-dismiss').click();
+  const beforePausedFixture=loadAutomationSettings(a);
+  const paidPlan=structuredClone(baseline.settings);
+  Object.assign(paidPlan.treasure,{enabled:true,autoJoin:true,fleetIds:['1远征船'],followNames:['隔离跟随船长']});
+  saveAutomationSettings(a,paidPlan,{revision:beforePausedFixture.revision});
+  const pausedBaseline=loadAutomationSettings(a);
+  await page.reload();
+  await page.locator('#tabs [data-tab=automation]').click();await ready();
+  const writesBeforePausedPlan=writes.length;
+  await center.getByRole('button',{name:/^只领免费奖励/}).click();await review.waitFor();
+  assert.match(await review.innerText(),/巨轮/);
+  assert.match(await review.innerText(),/购买/);
+  assert.match(await review.innerText(),/钥匙/);
+  assert.match(await review.innerText(),/自动升级建筑/);
+  await review.getByRole('button',{name:'返回修改',exact:true}).click();
+  assert.deepEqual(loadAutomationSettings(a),pausedBaseline);
+  assert.equal(writes.length,writesBeforePausedPlan);
+  await showPreview();
+  const pausedResponse=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/settings'&&response.request().method()==='POST');
+  await review.getByRole('button',{name:'仅保存计划',exact:true}).click();
+  const result=await pausedResponse;assert(result.ok(),await result.text());
+  await center.getByRole('status').filter({hasText:'配置已保存。未改变挂机状态。'}).waitFor();
+  assert.deepEqual(writes.slice(writesBeforePausedPlan).map(write=>[write.path,write.account]),[['/api/settings',a]]);
+  const pausedPlan=loadAutomationSettings(a).settings;
+  assert.equal(pausedPlan.building.upgrade,false);
+  assert.equal(pausedPlan.treasure.enabled,false);
+  assert.equal(pausedPlan.treasure.autoJoin,pausedBaseline.settings.treasure.autoJoin);
+  assert.deepEqual(pausedPlan.treasure.fleetIds,pausedBaseline.settings.treasure.fleetIds);
+  assert.equal(pausedPlan.schedule.shop,false);
+  assert.equal(pausedPlan.schedule.seasonChest,false);
+  assert.equal(pausedPlan.dailies.claimGift,true);
+  assert.deepEqual(pausedPlan.treasure.followNames,pausedBaseline.settings.treasure.followNames);
+  assert.equal(pausedPlan.resources.diamondThreshold,pausedBaseline.settings.resources.diamondThreshold);
+  assert.equal(app.sessions.get(a).loop.running,false);
+  assert.deepEqual(loadAutomationSettings(b),other);assert(!writes.some(write=>['/api/loop/start','/api/loop/stop','/api/connect','/api/accounts/pause'].includes(write.path)));assert.equal(connections,0);assert.deepEqual(errors,[]);assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));console.log('通过：'+width+'px 三方案、动作总控计数、详情返回、预览取消、仅保存、回读冲突与过期草稿保护');
  }finally{activeWrite?.release.resolve();await browser?.close();app.server.closeAllConnections();await app.close();}
 }}finally{assert.equal(path.dirname(directory),temp);fs.rmSync(directory,{recursive:true,force:true});}
