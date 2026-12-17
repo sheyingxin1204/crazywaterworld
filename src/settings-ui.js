@@ -1582,7 +1582,13 @@ function configRenderField(spec) {
   } else if (spec.kind === 'players') {
     control = configPlayerPicker(spec, id); box.append(control);
   } else if (spec.kind === 'multi') {
-    control = configMultiselect(spec, id); box.append(control);
+    if (spec.key === 'heroes.heroIds') {
+      const order = configSortableOrder({ ...spec, label: '已选英雄顺序' }, id + '-order', () => control.refresh());
+      control = configMultiselect(spec, id, { write(values) { configSet(spec.key, values); order.refresh(); } });
+      box.append(control, order);
+    } else {
+      control = configMultiselect(spec, id); box.append(control);
+    }
   } else if (spec.kind === 'cityWarRoles') {
     control = configCityWarRoles(spec, id); box.append(control);
   } else if (spec.kind === 'sortableOrder') {
@@ -1608,7 +1614,7 @@ function configRenderField(spec) {
   return row;
 }
 
-function configSortableOrder(spec, id) {
+function configSortableOrder(spec, id, onMove) {
   const root = el('div', 'config-dispatch-order'); root.id = id;
   root.setAttribute('role', 'group'); root.setAttribute('aria-label', spec.label);
   const hint = el('p', 'config-help', '拖动左侧手柄调整顺序，也可使用上移、下移按钮。');
@@ -1634,7 +1640,7 @@ function configSortableOrder(spec, id) {
     const values = [...configGet(spec.key)], from = values.indexOf(value);
     if (from < 0 || to < 0 || to >= values.length || from === to) return;
     values.splice(from, 1); values.splice(to, 0, value);
-    configSet(spec.key, values); paint(value);
+    configSet(spec.key, values); paint(value); onMove?.();
     status.textContent = (labels.get(value) || value) + '已移至第' + (to + 1) + '位';
   };
   const startDrag = (event, value, row, handle) => {
@@ -1694,7 +1700,7 @@ function configSortableOrder(spec, id) {
       if (value === focusValue) handle.focus({ preventScroll: true });
     });
   }
-  root.append(hint, list, status); paint();
+  root.append(hint, list, status); root.refresh = () => paint(); paint();
   return root;
 }
 
