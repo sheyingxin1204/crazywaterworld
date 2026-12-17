@@ -885,7 +885,9 @@ function configRenderRadarSummary() {
   const draft = configEditor.draft?.radar, saved = configEditor.baseline?.radar;
   if (!root?.isConnected || !draft || !saved) return;
   const changed = JSON.stringify(draft) !== JSON.stringify(saved);
-  const signature = JSON.stringify([draft, saved, configEditor.saving, configEditor.saveError?.fields, configEditor.saveError?.message]);
+  const runtime = configEditor.runtime?.controls?.find(control => control.key === 'radar.enabled');
+  const observation = runtime?.observation;
+  const signature = JSON.stringify([draft, saved, configEditor.saving, configEditor.saveError?.fields, configEditor.saveError?.message, observation, runtime?.stale]);
   if (root.radarSignature === signature) return;
   root.radarSignature = signature; clear(root);
   let state = '已保存的配置';
@@ -914,6 +916,13 @@ function configRenderRadarSummary() {
     const row = el('div'); row.append(el('dt', '', label), el('dd', '', value)); grid.append(row);
   }
   root.append(grid, el('p', 'dim', '角色达到 30 级且普通月卡有效时，游戏会自动完成新情报。其他情况按所选设置处理。'));
+  if (observation?.checkedAt && observation.text) {
+    const time = new Date(observation.checkedAt * 1000).toLocaleTimeString('zh-CN', {timeZone:'Asia/Shanghai',hour12:false});
+    root.append(el('p', 'dim', (runtime.stale ? '旧检查记录 · ' : '最近检查 · ') + time + ' · ' + observation.text));
+  } else {
+    root.append(el('p','dim','尚无情报检查记录。实际可用次数和舰队状态在执行前核对。'));
+  }
+
 }
 
 function configRenderTreasureSummary() {
