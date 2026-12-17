@@ -30,7 +30,7 @@ function result(id){
       {machineId:'factory:one',machineName:'同名食品厂',itemId:'seed',productName:'种子',quantity:2,startAt:now+20,finishAt:now+90,timingLabel:'配置估算'},
       {kind:'existing',machineId:'farm:one',machineName:'农田一',itemId:'water',productName:'水',quantity:1,startAt:now,finishAt:now+10,timingLabel:'游戏队列'}]};
 }
-function world(stock){return {serverNow:Math.floor(Date.now()/1000),factories:[{buildingId:'1食品厂',displayName:'共享配方食品厂',type:'食品厂',typeName:'食品厂',level:3,capacity:3,queueKnown:true,autoEnabled:false,jobs:[{index:0,productId:'bread',name:'面包',finishTime:Math.floor(Date.now()/1000)+120}],plannedJobs:[]}],farms:[],buildings:[],orders:[],stock:[{id:'wheat',name:'小麦',num:stock,category:'农产品',sources:['农田']},{id:'seed',name:'种子',num:2,category:'原料'}],recipes,accelerators:0,notes:[],plan:[],text:'',resFields:{fields:[],rows:[],totals:[]}};}
+function world(stock){return {serverNow:Math.floor(Date.now()/1000),factories:[{buildingId:'1食品厂',displayName:'共享配方食品厂',type:'食品厂',typeName:'食品厂',level:3,capacity:3,queueKnown:true,autoEnabled:false,jobs:[{index:0,productId:'bread',name:'面包',finishTime:Math.floor(Date.now()/1000)+120}],plannedJobs:[]}],farms:[],buildings:[],orders:[{index:1,workerName:'排产验收居民',requirements:[{id:'wheat',name:'小麦',num:3}],decision:{status:'reserved',reason:'其他订单已占用小麦 1',shortages:[{id:'wheat',name:'小麦',required:3,owned:stock,available:0,allocated:1,missing:3}]},manualDecision:{status:'missing',reason:'材料不足'}}],stock:[{id:'wheat',name:'小麦',num:stock,category:'农产品',sources:['农田']},{id:'seed',name:'种子',num:2,category:'原料'}],recipes,accelerators:0,notes:[],plan:[],text:'',resFields:{fields:[],rows:[],totals:[]}};}
 try{
   for(const width of [1440,768,360,320]){
     saveStore({activeId:'plan-a',accounts});const app=createConsole({port:0,protocol:{},resourceUpdates:false});let browser,releaseLate;
@@ -77,6 +77,24 @@ try{
         assert(Math.abs(await nav.locator('.plan-material-level').evaluate(node=>node.scrollTop)-beforeList)<=1,'恢复弹窗配方列表位置');
         await page.locator('#base-production-close').click();
       }
+      await page.locator('[data-resident-details="1"]').click();
+      const resident=page.locator('#resident-order-dialog');
+      await resident.waitFor({state:'visible'});
+      const wheatMaterial=resident.locator('[data-resident-material="wheat"]');
+      assert.deepEqual(await wheatMaterial.locator('dd').allTextContents(),['3','1','0','1','3','未提供']);
+      await page.locator('#resident-order-cancel').click();
+      await page.locator('.harbor-more').click();
+      await page.locator('#home-menu .menu-inventory').click();
+      await page.locator('#inventory-query').fill('小麦');
+      await page.locator('#inventory-tab-production').click();
+      const inventoryWheat=page.locator('[data-inventory-id="wheat"]');
+      await inventoryWheat.waitFor({state:'visible'});
+      assert.equal(await inventoryWheat.locator('.inventory-amount').innerText(),'1');
+      await page.locator('#inventory-tab-all').click();
+      assert.equal(await inventoryWheat.locator('.inventory-amount').innerText(),'1');
+      const returnBase=page.locator('#tabs [data-tab=manual]');
+      if(await returnBase.isVisible())await returnBase.click();
+      else{await page.locator('.harbor-more').click();await page.locator('#home-menu .menu-manual').click();}
       await page.locator('#production-plan-refresh').scrollIntoViewIfNeeded();
       await page.evaluate(()=>{$('production-plan-refresh').onclick();$('production-plan-refresh').onclick();});
       await page.locator('.production-plan-summary').filter({hasText:'参与排产的需求预计备齐'}).waitFor();
