@@ -107,7 +107,7 @@ function quickContentEntries(nav) {
       const signature = context + '|' + title;
       if (title.length < 2 || seen.has(signature)) continue;
       seen.add(signature);
-      entries.push({ label: title, context, icon, keywords: [resource ? '杂项' : '', title === '自动领取产出' ? '收取建筑产出' : ''].join(' '), open: () => {
+      entries.push({ label: title, context, icon, keywords: [resource ? '杂项' : '', title === '自动领取产出' ? '收取建筑产出' : '', title.startsWith('预览制作 1 件：') ? title.replace('预览制作 1 件：', '制作一件') : ''].join(' '), open: () => {
         openPage();
         if (groupId) {
           configActivate(config.dataset.configPanel);

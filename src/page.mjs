@@ -9,6 +9,7 @@ const componentCss = readFileSync(new URL('./ui/dist/theme.css', import.meta.url
 const settingsHistoryScript = readFileSync(new URL('./settings-history-ui.js', import.meta.url), 'utf8');
 const automationOverviewScript = readFileSync(new URL('./automation-overview-ui.js', import.meta.url), 'utf8');
 const consoleCss = readFileSync(new URL('./console.css', import.meta.url), 'utf8');
+const equipmentCraftingScript = readFileSync(new URL('./equipment-crafting-ui.js', import.meta.url), 'utf8');
 const progressionScript = readFileSync(new URL('./ui/progression.js', import.meta.url), 'utf8');
 const lineupScript = readFileSync(new URL('./lineup-editor.js', import.meta.url), 'utf8');
 const lineupCss = readFileSync(new URL('./lineup-editor.css', import.meta.url), 'utf8');
@@ -2553,6 +2554,7 @@ ${accountPickerScript}
 // ---- 启动 ------------------------------------------------------------------
 ${lineupScript}
 ${progressionScript}
+${equipmentCraftingScript}
 ${helpTipsScript}
 ${mapMotionPosition.toString()}
 ${worldMapScript}

@@ -25,6 +25,7 @@ async function refreshProgression(only) {
     if(!same||!account||unavailable){
       clear(box);delete box.progressSnapshot;delete box.dataset.readFailed;
       if(view.id==='pirate-manual')setManualPirateChoices(null);
+      if(view.id==='hero-plan'||view.id==='crafting')heroEquipmentReadReset(view.id);
     }
     box.dataset.owner=account||'';
     if(!account||unavailable){
@@ -36,6 +37,7 @@ async function refreshProgression(only) {
     try {
       const data=await call(view.path);
       if(!valid())return;
+      if(view.id==='hero-plan'||view.id==='crafting'){heroEquipmentReadSuccess(view.id,box,data,account);return;}
       if(view.id==='guild'||view.id==='guild-tech'){
         delete box.dataset.readFailed;box.querySelector('.guild-read-failure')?.remove();
         for(const button of box.querySelectorAll('[data-guild-read-disabled]')){delete button.dataset.guildReadDisabled;button.disabled=false;}
@@ -53,7 +55,8 @@ async function refreshProgression(only) {
       box.progressSnapshot=signature;
     }catch(error){if(valid()){
       reportError(error);
-      if(view.id==='pirate-manual'){delete box.progressSnapshot;setManualPirateChoices(null);box.textContent='读取失败，请刷新重试';}
+      if(view.id==='hero-plan'||view.id==='crafting')heroEquipmentReadFailed(view.id,box);
+      else if(view.id==='pirate-manual'){delete box.progressSnapshot;setManualPirateChoices(null);box.textContent='读取失败，请刷新重试';}
       else if(!box.progressSnapshot)box.textContent='读取失败，详情见运行日志';
       else if(view.id==='guild'||view.id==='guild-tech'){
         box.dataset.readFailed='true';
@@ -727,97 +730,6 @@ function renderGuildTech(box, data, account) {
   }
   for (const [type, group] of previousGroups) if (!types.includes(type)) group.remove();
 }
-
-function craftingCosts(costs) {
-  return table(['材料', { label: '需要', num: true }, { label: '库存', num: true }, '备料', '来源'], costs.map(c => {
-    const missing = c.need - c.have;
-    return [c.name, { text: fmt(c.need), num: true }, { text: fmt(c.have), num: true },
-      el('span', missing > 0 ? 'warn' : 'ok', missing > 0 ? '缺 ' + fmt(missing) : '已备齐'),
-      c.sources.join('、') || '—'];
-  }));
-}
-
-function renderHeroPlan(box, data) {
-  const heroes = data.settings.heroes;
-  const names = new Map((data.catalog?.heroes || []).map(item => [item.value, item.label]));
-  const targets = (heroes.heroIds || []).map(id => names.get(String(id)) || id);
-  const switches = el('div', 'order-state-tags');
-  for (const [label, enabled] of [['养成总开关', heroes.enabled], ['加入挂机', data.settings.loop.heroes]]) {
-    switches.append(chip(enabled ? 'ready' : 'unknown', label + (enabled ? '已开启' : '已关闭')));
-  }
-  box.append(switches, el('p', '', targets.length ? '指定英雄：' + targets.join('、') : '未指定英雄，暂停培养。'),
-    el('p', 'dim', '万能碎片：' + (heroes.universal ? '允许用于升星' : '禁止用于升星') + ' · 保留英雄经验：' + fmt(heroes.keepExp)));
-}
-
-function renderCrafting(box, data, account) {
-  const { state, job, recipes, buildingId } = data;
-  const labels = { locked: '尚未开放', unbuilt: '待建', building: '建造中', idle: '空闲', making: '制作中', ready: '成品待领' };
-  box.appendChild(el('strong', null, '装备厂 · ' + labels[state]));
-  if (data.reason) box.appendChild(el('p', 'dim', data.reason));
-  if (state === 'locked' || state === 'unbuilt' || state === 'building') {
-    if (data.buildFinishTime) box.appendChild(el('p', null, '建造完成时间 · ' + when(data.buildFinishTime * 1000)));
-    if (state !== 'building' && data.buildCosts.length) {
-      box.appendChild(craftingCosts(data.buildCosts));
-      if (state === 'unbuilt') {
-        const link = el('a', '', '查看建筑与空位建造设置');
-        link.href = '#config-group-building';
-        box.appendChild(link);
-      }
-    }
-    return;
-  }
-
-  const base = '/api/equipment/crafting';
-  if (job) {
-    const detail = el('div');
-    const product = job.equipId && job.equipName && job.equipName !== job.equipId ? job.equipName : job.name;
-    detail.appendChild(el('strong', null, product));
-    if (job.equipId && job.star != null) detail.appendChild(el('span', 'dim', ' · ' + fmt(job.star) + ' 星'));
-    if (job.finishTime) detail.appendChild(el('p', 'dim', '制作完成时间 · ' + when(job.finishTime * 1000)));
-    box.appendChild(detail);
-    if (state === 'ready') box.appendChild(progressionAction('领取成品', base + '/collect',
-      { buildingId, previewKey: job.previewKey }, account, job.previewKey ? '' : data.reason || '请刷新并确认当前成品', 'crafting'));
-  }
-  if (!recipes.length) {
-    box.appendChild(el('p', 'dim', '当前没有可查看的制作配方。'));
-    return;
-  }
-
-  const bar = el('div', 'bar');
-  const select = choice(bar, '制作配方', recipes.map(r => ({
-    value: String(r.makeId), text: r.name + (r.canStart ? ' · 可制造' : ''),
-  })));
-  const available = recipes.find(r => r.canStart);
-  const previous = selectedCraftingRecipe.get(account);
-  if (recipes.some(recipe => String(recipe.makeId) === previous)) select.value = previous;
-  else if (available) select.value = String(available.makeId);
-  const preview = el('div', 'progression-view');
-  const draw = () => {
-    const recipe = recipes.find(r => String(r.makeId) === select.value);
-    clear(preview).appendChild(el('p', null, recipe.type + ' · 基础工时 ' + fmt(recipe.seconds / 60) + ' 分钟'));
-    const materials = el('div', 'crafting-materials-inline');
-    materials.appendChild(craftingCosts(recipe.costs));
-    const shortages = recipe.costs.filter(cost => cost.need > cost.have);
-    const inspect = smallButton(shortages.length ? '查看缺少的 ' + shortages.length + ' 种材料' : '查看配方材料');
-    inspect.classList.add('crafting-materials-trigger');
-    inspect.setAttribute('aria-haspopup', 'dialog');
-    const dialog = el('dialog', 'crafting-materials-dialog');
-    dialog.setAttribute('aria-label', recipe.name + '配方材料');
-    const close = smallButton('返回配方');
-    close.onclick = () => dialog.close();
-    dialog.append(el('h3', '', recipe.name + '配方材料'), craftingCosts(recipe.costs), close);
-    inspect.onclick = () => dialog.showModal();
-    preview.append(materials, inspect, dialog);
-    if (recipe.reason && recipe.reason !== data.reason) preview.appendChild(el('p', 'dim', recipe.reason));
-    if (state === 'idle') preview.appendChild(progressionAction('制作一件' + recipe.name, base + '/start',
-      { buildingId, makeId: recipe.makeId, previewKey: recipe.previewKey }, account,
-      recipe.canStart && recipe.previewKey ? '' : recipe.reason || '当前无法制造', 'crafting'));
-  };
-  select.onchange = () => { selectedCraftingRecipe.set(account, select.value); draw(); };
-  draw();
-  box.append(bar, preview);
-}
-
 
 function pirateSection(box, title) {
   const section = el('section', 'pirate-section');

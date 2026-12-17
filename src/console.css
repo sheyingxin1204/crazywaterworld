@@ -839,14 +839,6 @@ summary.plan-material-label::after { width:12px; height:12px }
 #world-factories [data-slot="card-header"]:has(.factory-status-summary) { flex-wrap:wrap }
 #world-factories .factory-status-summary { flex-basis:100%; margin:0; align-items:center }
 #world-factories .factory-status-summary span { white-space:nowrap }
-#crafting-view .crafting-materials-trigger { display:none }
-@media (max-width:640px) {
-  #crafting-view .crafting-materials-inline { display:none }
-  #crafting-view .crafting-materials-trigger { display:inline-flex }
-  .crafting-materials-dialog[open] { position:fixed; inset:auto 0 0; width:100%; max-width:100%; max-height:80dvh; overflow:auto; margin:0; padding:18px; border-radius:16px 16px 0 0 }
-  .crafting-materials-dialog h3 { margin-bottom:12px }
-}
-
 .guild-mutual-gift-summary { padding:10px 12px; border-radius:10px; background:var(--muted); color:var(--foreground); line-height:1.6; overflow-wrap:anywhere }
 
 .activity-filters { display:flex; flex-wrap:wrap; gap:6px }
@@ -1082,3 +1074,52 @@ summary.plan-material-label::after { width:12px; height:12px }
 .production-strategy-row { display:grid; align-content:start; gap:6px; padding:12px; border:1px solid var(--border); border-radius:12px; min-width:0; overflow-wrap:anywhere; }
 @media(max-width:768px) { #production-strategy-status { grid-template-columns:minmax(0,1fr); } }
 #production-state-refresh, #production-condition-read { scroll-margin-top:calc(var(--header-h) + 12px); }
+/* 英雄页：单次制作在前，保存计划只读；不以配置推断当前出战或制作结果。 */
+.heroes-workspace { display:grid; grid-template-columns:minmax(0,1fr); gap:20px; align-items:start; }
+.heroes-crafting,.heroes-plan { min-width:0; }
+#crafting-read-state,#hero-plan-read { line-height:1.65; overflow-wrap:anywhere; margin-bottom:12px; }
+.crafting-summary { display:flex; align-items:center; flex-wrap:wrap; gap:8px 16px; }
+.crafting-summary > strong { font-size:18px; }
+.crafting-reason,.crafting-prior-result { padding:10px 12px; border-radius:10px; background:var(--tide,var(--muted)); line-height:1.65; }
+.crafting-prior-result { background:var(--warning-muted,var(--muted)); }
+.crafting-job { display:grid; gap:6px; border-block:1px solid var(--border); padding-block:12px; }
+.crafting-recipe-bar { display:grid; gap:8px; min-width:0; }
+#crafting-recipe-select { width:100%; min-width:0; min-height:44px; }
+#crafting-view .crafting-materials-trigger { display:inline-flex; min-height:44px; }
+#crafting-view .crafting-materials-inline { max-height:340px; overflow:auto; overscroll-behavior:contain; min-width:0; }
+.crafting-cost-table { min-width:0; }
+.crafting-cost-table td { white-space:normal; overflow-wrap:anywhere; }
+.crafting-cost-table th:first-child { width:24%; }
+[data-crafting-action] { min-height:44px; max-width:100%; white-space:normal; height:auto; }
+.hero-plan-targets { max-height:240px; overflow:auto; padding-left:24px; }
+.hero-plan-targets li { margin-block:8px; overflow-wrap:anywhere; }
+.hero-plan-controls { display:flex; flex-wrap:wrap; gap:8px; }
+.hero-plan-controls button,.hero-forge-plan button { min-height:44px; min-width:44px; }
+.hero-forge-plan { min-width:0; }
+.hero-forge-plan summary { min-height:44px; padding-block:10px; cursor:pointer; }
+.hero-forge-plan p { margin-block:10px; overflow-wrap:anywhere; }
+#crafting-detail-dialog { width:min(800px,calc(100vw - 24px)); max-width:calc(100vw - 24px); max-height:calc(100dvh - 24px); padding:18px; border:1px solid var(--border); border-radius:18px; background:var(--background); color:var(--foreground); }
+#crafting-detail-dialog[open] { display:grid; grid-template-rows:auto minmax(0,1fr) auto; gap:12px; overflow:hidden; }
+#crafting-detail-dialog [hidden] { display:none !important; }
+.crafting-dialog-heading { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; max-height:40dvh; overflow:auto; }
+.crafting-dialog-heading h2 { margin:0; font:700 23px/1.4 Georgia,"Noto Serif SC","SimSun",serif; overflow-wrap:anywhere; }
+#crafting-detail-context { margin-top:6px; line-height:1.6; overflow-wrap:anywhere; }
+#crafting-detail-notice { grid-column:1 / -1; color:var(--ocean,var(--foreground)); line-height:1.6; }
+#crafting-detail-body { min-height:0; overflow:auto; overscroll-behavior:contain; display:grid; gap:12px; overflow-wrap:anywhere; }
+.crafting-dialog-footer { border-top:1px solid var(--border); padding-top:12px; display:grid; gap:10px; }
+#crafting-detail-footer-scope { font-size:13px; line-height:1.5; overflow-wrap:anywhere; }
+.crafting-dialog-footer > div { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:8px; }
+#crafting-detail-dialog button { min-height:44px; min-width:44px; white-space:normal; height:auto; }
+#crafting-refresh { min-height:44px; scroll-margin-top:calc(var(--header-h) + 12px); }
+@media(min-width:1100px) { .heroes-workspace { grid-template-columns:minmax(0,1fr) minmax(280px,31%); } .heroes-plan { position:sticky; top:calc(var(--header-h) + 12px); } }
+@media(max-width:768px) { #crafting-view .crafting-materials-inline { display:none; } #crafting-detail-dialog { padding:14px; } .crafting-dialog-footer > div > button { flex:1; } }
+.heroes-crafting { overflow-wrap:anywhere; }
+#crafting-view { grid-template-columns:minmax(0,1fr); }
+#crafting-view > * { min-width:0; }
+#crafting-detail-body { align-content:start; grid-auto-rows:max-content; }
+.crafting-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.crafting-rules > summary { min-height:44px; padding-block:10px; cursor:pointer; }
+.crafting-rules > p { line-height:1.6; margin-top:8px; }
+#crafting-view > a.inline-link { display:inline-flex; align-items:center; min-height:44px; }
+#crafting-view > .crafting-cost-table { max-height:340px; overflow:auto; }
+#crafting-detail-target { font-size:15px; font-weight:600; line-height:1.6; overflow-wrap:anywhere; margin-top:6px; }

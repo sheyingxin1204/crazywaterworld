@@ -982,7 +982,7 @@ body[data-island]
   .connection {
   padding-top: 62px;
 }
-body[data-page="manual"] .island-related {
+body:is([data-page="manual"], [data-page="heroes"]) .island-related {
   grid-column: 1 / -1;
   width: 100%;
   max-width: 100%;
@@ -990,7 +990,9 @@ body[data-page="manual"] .island-related {
   flex-wrap: nowrap;
   overflow-x: auto;
 }
-body[data-page="manual"] .island-related :where(button, a) {
+body:is([data-page="manual"], [data-page="heroes"])
+  .island-related
+  :where(button, a) {
   flex: none;
   min-height: 44px;
   white-space: nowrap;

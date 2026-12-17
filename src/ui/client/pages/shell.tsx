@@ -482,8 +482,8 @@ function PageTitle({ current, account }: { current: Page; account: string }) {
                 <ArrowRight aria-hidden="true" />
               </a>
             )}
-            {current === "manual" &&
-              quickGroups.manual?.map(([key, label]) => (
+            {(current === "manual" || current === "heroes") &&
+              quickGroups[current]?.map(([key, label]) => (
                 <a
                   className="island-config-link"
                   href={`#config-group-${key}`}
@@ -495,16 +495,19 @@ function PageTitle({ current, account }: { current: Page; account: string }) {
           </nav>
         )}
       </div>
-      {account && current !== "manual" && quickGroups[current] && (
-        <nav className="playbook" aria-label="自动化设置快捷入口">
-          <span>自动化设置</span>
-          {quickGroups[current]?.map(([key, label]) => (
-            <a href={`#config-group-${key}`} key={key}>
-              {label}
-            </a>
-          ))}
-        </nav>
-      )}
+      {account &&
+        current !== "manual" &&
+        current !== "heroes" &&
+        quickGroups[current] && (
+          <nav className="playbook" aria-label="自动化设置快捷入口">
+            <span>自动化设置</span>
+            {quickGroups[current]?.map(([key, label]) => (
+              <a href={`#config-group-${key}`} key={key}>
+                {label}
+              </a>
+            ))}
+          </nav>
+        )}
       {!account && current !== "account" && (
         <button
           className="island-empty"

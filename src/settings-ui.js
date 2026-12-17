@@ -1034,6 +1034,7 @@ function configActivateGroup(id, focus = false, writeHash = true, forcePreview =
   const changed = configEditor.selectedGroups[group.category] !== id;
   configEditor.selectedGroups = { ...configEditor.selectedGroups, [group.category]: id };
   const panel = $('config-panel-' + group.category);
+  if (!panel) return; // 切号载入期间旧分组仍可能被导航命中，等待本次表单重绘。
   const family = baseFamilies.find(item => item.groups.includes(id));
   if (family) {
     familyGroups.set(family.id, id);

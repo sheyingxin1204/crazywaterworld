@@ -274,9 +274,10 @@ export function inventoryPage() {
 }
 
 export function heroesPage() {
-  return renderToStaticMarkup(<div className="grid gap-3">
-    <Panel title="当前养成计划"><div id="hero-plan-view" className="progression-view" aria-live="polite" /></Panel>
-    <Panel title="装备制造"><div className="bar"><Button id="crafting-refresh" variant="outline">刷新装备厂</Button></div><div id="crafting-view" className="progression-view" aria-live="polite" /></Panel>
+  return renderToStaticMarkup(<div className="heroes-workspace">
+    <section className="heroes-crafting"><Panel title="装备制造" titleAfter={<Button id="crafting-refresh" variant="outline">刷新本页</Button>}><p id="crafting-read-state" className="dim" tabIndex={-1}>读取当前角色的装备厂状态。</p><div id="crafting-view" className="progression-view" aria-live="polite" /></Panel></section>
+    <aside className="heroes-plan"><Panel title="当前养成计划"><p id="hero-plan-read" className="dim">读取已保存的养成策略。</p><div id="hero-plan-view" className="progression-view" aria-live="polite" /></Panel></aside>
+    <dialog id="crafting-detail-dialog" aria-labelledby="crafting-detail-title" aria-describedby="crafting-detail-context crafting-detail-notice"><div className="crafting-dialog-heading"><div><h2 id="crafting-detail-title">配方材料</h2><p id="crafting-detail-context" /><p id="crafting-detail-target" /></div><Button id="crafting-detail-close" variant="ghost" size="icon" aria-label="关闭装备材料"><X aria-hidden="true" /></Button><p id="crafting-detail-notice" role="status" /></div><div id="crafting-detail-body" /><div className="crafting-dialog-footer"><p id="crafting-detail-footer-scope" /><div><Button id="crafting-detail-cancel" variant="outline">返回</Button><Button id="crafting-detail-confirm" hidden>确认</Button></div></div></dialog>
   </div>)
 }
 
