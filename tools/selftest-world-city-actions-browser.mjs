@@ -175,7 +175,7 @@ try {
     page.setDefaultTimeout(8000);
     const errors = [], posts = [], defenderReads = [], tokens = new Map();
     let previewGate, writeGate, sequence = 0, member = false, enemyWar = true, rallied = false, recruited = false;
-    let expireNextQuote = false, defending = true;
+    let expireNextQuote = false, defending = true, mapScenario = 1;
     const ownFleets = [
       { buildingId:'1远征船', name:'远征舰队 1 队', status:'行军中' },
       { buildingId:'2远征船', name:'远征舰队 2 队', status:'空闲' },
@@ -191,7 +191,7 @@ try {
       x: motion.start.x, y: motion.start.y, motion, detail: '行军至 要塞E6 · 耐久 1,900/2,200' };
     let speedFleets = ownFleets.map(f => ({id:f.buildingId,name:f.name,state:'主城空闲',durability:2200,maxDura:2200}));
     page.on('pageerror', error => errors.push(error.message));
-    await page.route('**/api/world/overview?*', route => route.fulfill({ json: { checkedAt: Date.now() / 1000, scenario: 1,
+    await page.route('**/api/world/overview?*', route => route.fulfill({ json: { checkedAt: Date.now() / 1000, scenario: mapScenario,
       width: 1000, height: 500, regions: [], owners: [], points: [...points, ...nearbyFleets, traffic], routes: [],
       fleets: speedFleets ?? ownFleets.map(f => ({ id:f.buildingId, name:f.name, state:f.status })),
       cityWars: [], treasures: [], layers: {}, notes: ['情报未同步'] } }));
@@ -216,7 +216,7 @@ try {
         if (action === 'declare') enemyWar = true;
         await route.fulfill({ json: { message: '操作已确认' } }); return;
       }
-      assert.equal(params.get('scenarioId'), '1');
+      assert.equal(params.get('scenarioId'), String(mapScenario));
       assert.equal(params.get('includeDefenders'), '0', '点城时只预览可用操作');
       const city = Number(params.get('cityId'));
       if (previewGate && city === previewGate.city) { previewGate.started.resolve(); await previewGate.release.promise; }
@@ -258,6 +258,22 @@ try {
     const pan = page.locator('#world-map-pan');
     if (mobile) await pan.tap();
     assert.equal(await pan.getAttribute('aria-pressed'), String(mobile));
+    if (mobile) {
+      await map.evaluate(node => node.scrollIntoView({ block: 'center' }));
+      const zoomedView = await map.getAttribute('viewBox');
+      const bounds = await map.boundingBox();
+      const x = Math.round(bounds.x + bounds.width / 2);
+      const y = Math.round(bounds.y + bounds.height / 2);
+      const cdp = await page.context().newCDPSession(page);
+      try {
+        await cdp.send('Input.dispatchTouchEvent', {type:'touchStart',touchPoints:[{x,y}]});
+        await cdp.send('Input.dispatchTouchEvent', {type:'touchMove',touchPoints:[{x:x-50,y}]});
+        await cdp.send('Input.dispatchTouchEvent', {type:'touchEnd',touchPoints:[]});
+      } finally { await cdp.detach(); }
+      assert.notEqual(await map.getAttribute('viewBox'), zoomedView, '触屏拖动应改变地图视野');
+      assert.equal(await detail.isVisible(), false, '移动地图不会打开目标详情');
+    }
+
     if (mobile) await pan.tap();
     await page.locator('#world-map-reset').click();
     assert.equal(await map.getAttribute('viewBox'), startingView);
@@ -579,6 +595,12 @@ try {
     assert(await marker(12).evaluate(node=>document.activeElement===node),'Esc 关闭后回到键盘触发的城池');
     if (mobile) await openCity(12); else await page.keyboard.press('Enter');
     await cancelWar.click();
+    mapScenario = 2;
+    await page.evaluate(() => refreshWorldMap());
+    await page.locator('#modal').waitFor({ state: 'hidden' });
+    await detail.waitFor({ state: 'hidden' });
+    assert.equal(posts.length, 6, '地图场景改变后作废旧确认');
+    await openCity(12); await cancelWar.click();
     await page.evaluate(id => selectLoadedAccount(id), second);
     await page.locator('#modal').waitFor({ state: 'hidden' });
     await page.waitForFunction(() => !callsInFlight);

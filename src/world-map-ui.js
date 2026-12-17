@@ -71,9 +71,9 @@ function updateFleetSpeedButtons(){
   button.disabled=mapStale() || worldFleetSpeedBusy.has(current);
  }
 }
-async function submitFleetSpeed(account,fleet,quote,label){
+async function submitFleetSpeed(account,fleet,quote,label,scenario){
  if(worldFleetSpeedBusy.has(account) || current!==account)return;
- if(!fleetSpeedTargetCurrent(account,fleet) || Date.now()>=quote.expiresAt){
+ if(worldMapData?.scenario!==scenario || !fleetSpeedTargetCurrent(account,fleet) || Date.now()>=quote.expiresAt){
   setFleetSpeedFeedback('舰队状态或报价已变化，请重新选择加速。');
   return;
  }
@@ -101,20 +101,21 @@ async function previewFleetSpeed(account,fleet,label){
  if(worldFleetSpeedBusy.has(account) || !fleetSpeedTargetCurrent(account,fleet))return;
  worldFleetSpeedBusy.add(account);
  updateFleetSpeedButtons();
+ const scenario=worldMapData.scenario;
  setFleetSpeedFeedback('正在核对'+fleet.name+'的加速费用…');
  try{
   const quote=await call('/api/world/fleet-speed/preview?account='+encodeURIComponent(account),{
    method:'POST',body:JSON.stringify(fleet.speedTarget)
   });
   if(current!==account || worldMapOwner!==account)return;
-  if(!fleetSpeedTargetCurrent(account,fleet)){setFleetSpeedFeedback('舰队状态已变化，请重新选择加速。');return;}
+  if(worldMapData?.scenario!==scenario || !fleetSpeedTargetCurrent(account,fleet)){setFleetSpeedFeedback('舰队状态已变化，请重新选择加速。');return;}
   if(!quote.token || !Number.isSafeInteger(quote.maxCost) || quote.maxCost<0){
    setFleetSpeedFeedback(quote.reason || '无法取得加速费用，请刷新舰队后重试。');return;
   }
   setFleetSpeedFeedback('');
   const prompt=el('p','','将本次'+(fleet.speedTarget.mode==='march'?'行军':'维修')+'加速至完成，最多消耗 '+fmt(quote.maxCost)+' 钻石。');
   prompt.dataset.fleetSpeedConfirm='true';
-  openConfirm(label+' · '+fleet.name,[prompt],()=>submitFleetSpeed(account,fleet,quote,label),'确认加速');
+  openConfirm(label+' · '+fleet.name,[prompt],()=>submitFleetSpeed(account,fleet,quote,label,scenario),'确认加速');
  }catch(error){
   if(current===account && worldMapOwner===account)setFleetSpeedFeedback(error.message);
  }finally{
@@ -560,7 +561,9 @@ async function refreshWorldMap(){
   worldMapOverviewRead=call('/api/world/overview');
   const data=await worldMapOverviewRead;if(current!==account||serial!==worldMapSerial)return;
   const fresh=worldMapOwner!==account||worldMapData?.scenario!==data.scenario;setConsoleValue('worldMap', 'worldMapOwner', account);setConsoleValue('worldMap', 'worldMapData', data);setConsoleValue('worldMap', 'worldMapReceivedAt', Date.now());worldMapJourneyNodes=[];
-  if(fresh){closeWorldMapDetail();setConsoleValue('worldMap', 'worldMapView', {x:data.width/2,y:data.height/2,zoom:1});setMapZoomInput(1);}
+  if(fresh){
+   if($('modal').open && $('m-body').querySelector('[data-fleet-speed-confirm]'))closeModal();
+   closeWorldMapDetail();setConsoleValue('worldMap', 'worldMapView', {x:data.width/2,y:data.height/2,zoom:1});setMapZoomInput(1);}
   worldMapReadFailed=false;
   $('world-map-time').textContent='更新 '+mapTimeLabel(data);
   paintWorldFuel(data);
