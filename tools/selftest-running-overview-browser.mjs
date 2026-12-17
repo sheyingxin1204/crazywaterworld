@@ -20,13 +20,13 @@ try{
    const base=await app.listen(),loop=await fetch(base+'/api/loop?account=running-a').then(response=>response.json()),now=Math.floor(Date.now()/1000);
    const original=key=>{const task=loop.controls.find(task=>task.key===key);assert(task,key);return structuredClone(task);};
    const gate=(key,enabled)=>({...original(key),enabled,blockedBy:[],observation:{state:'unseen',text:'控制项：已保存范围'}});
-   const action=(key,enabled,state,text,blockedBy=[])=>({...original(key),enabled,blockedBy,observation:{state,text,checkedAt:now},progress:state==='ok'?'游戏今日累计 80 钻石（原始记录）':text,condition:blockedBy.length?'受总控限制：'+blockedBy.join('、'):state==='pending'?'请求已发出，回执尚未确认':text});
+   const action=(key,enabled,state,text,blockedBy=[])=>({...original(key),enabled,blockedBy,observation:{state,text,checkedAt:now},progress:key==='gold.enabled'?'游戏今日累计 80 钻石（原始记录）':text,condition:blockedBy.length?'受总控限制：'+blockedBy.join('、'):state==='pending'?'请求已发出，回执尚未确认':text});
    let controls=[gate('loop.world',false),gate('loop.dailies',true),gate('resources.allowDiamonds',false),gate('dailies.enabled',true),gate('building.enabled',false),gate('factory.enabled',true),
     action('building.collect',true,'unseen','本次连接尚无检查结果',['基地执行总开关','建筑总开关']),
     action('building.upgrade',false,'pending','升级请求回执待核对'),action('factory.gain',true,'waiting','距离生产结束还有 40 秒'),
-    action('gold.enabled',true,'ok','游戏今日点金已有记录',['自动钻石消耗总开关']),action('dailies.claimGift',true,'ok','每日免费赠礼已领取'),
+    action('gold.enabled',true,'ok','游戏今日点金已有记录',['自动钻石消耗总开关']),action('dailies.claimGift',true,'ok','每日免费赠礼已达目标'),
     action('dailies.claimWeeklyChest',false,'unseen','本周未选择'),action('schedule.ticketRecruit',true,'error','最近招募失败，材料不足'),
-    action('treasure.enabled',true,'waiting','等待下一艘巨轮')];
+    {...action('treasure.enabled',true,'unseen','尚未同步当前条件'),observation:{state:'unseen',text:'尚未同步当前条件'}}];
    const baseline=structuredClone(controls),maintenance={enabled:true,checkedAt:now,reason:'有舰队等待维修回执',rows:Array.from({length:12},(_,index)=>({name:index<2?'同名远征舰队':'远征舰队 '+index,source:index%2?'万吨巨轮':'联盟城战',state:index===0?'unknown':index===1?'waiting':'ready',durability:index===0?0:50,maxDura:100,condition:index===0?'维修请求结果待确认':index===1?'汽油不足，等待补充':'耐久足够，不维修'}))};
    let readFailure=false,empty=false,noAccounts=false,hold=null,release=null,held=false;
    const writes=[],errors=[];let streams=0;app.server.on('request',request=>{if(request.url.startsWith('/api/events'))streams++;});
@@ -53,10 +53,20 @@ try{
    await page.screenshot({path:path.join(output,'first-screen-'+width+'.png'),animations:'disabled'});await page.locator('#overview-task-expand').click();
    assert.equal(await row('building.collect').count(),1);assert.equal(await row('dailies.claimWeeklyChest').count(),0);assert.equal(await row('building.upgrade').count(),1,'停用项的待确认结果仍须核对');
    assert.match(await row('building.collect').innerText(),/已选择.*受总控限制/s);assert.match(await row('building.collect').innerText(),/基地执行总开关、建筑总开关/);
+   for(const [key,status,condition] of [
+    ['factory.gain','等待中','距离生产结束还有 40 秒'],
+    ['dailies.claimGift','最近成功','每日免费赠礼已达目标'],
+    ['schedule.ticketRecruit','最近失败','材料不足'],
+    ['treasure.enabled','尚未检查','待同步'],
+   ]){
+    assert.equal(await row(key).locator('.overview-task-condition strong').innerText(),status);
+    assert.match(await row(key).locator('.overview-task-condition').innerText(),new RegExp(condition));
+   }
    assert.match(await row('factory.gain').innerText(),/等待中/);assert.match(await row('building.upgrade').innerText(),/未选择.*结果待确认/s);
    assert.match(await row('gold.enabled').innerText(),/游戏今日累计 80 钻石/);assert.match(await row('gold.enabled').innerText(),/上次记录，当前条件需重新核对/);assert((await row('gold.enabled').innerText()).includes(expectedTime));
    for(const word of ['自动领取产出','收取建筑产出']){await query.fill(word);assert.equal(await root.locator('tr[data-overview-key]').count(),1);assert.equal(await row('building.collect').count(),1);}
-   await page.locator('#overview-task-clear').click();await filter.selectOption('issues');assert.equal(await root.locator('tr[data-overview-key]').count(),4);assert.equal(await row('factory.gain').count(),0,'正常等待不等于受限');
+   await page.locator('#overview-task-clear').click();await filter.selectOption('issues');assert.equal(await root.locator('tr[data-overview-key]').count(),4);assert.equal(await row('schedule.ticketRecruit').count(),1);
+   for(const key of ['factory.gain','dailies.claimGift','treasure.enabled'])assert.equal(await row(key).count(),0,'该状态不计入受限：'+key);
    const repairs=root.locator('[data-group="fleet-maintenance"]');if(!await repairs.evaluate(node=>node.open))await repairs.locator('summary').click();assert.equal(await repairs.locator('tbody tr').count(),2);assert.match(await repairs.innerText(),/0\/100.*维修请求结果待确认/s);
    await filter.selectOption('all');await page.locator('#overview-task-expand').click();assert.equal(await root.locator('tr[data-overview-key]').count(),8);assert.equal(await repairs.locator('tbody tr').count(),12);
    await page.screenshot({path:path.join(output,'overview-'+width+'.png'),animations:'disabled'});await root.locator('[data-group="基地"]').evaluate(node=>node.scrollIntoView({block:'start'}));await page.screenshot({path:path.join(output,'tasks-'+width+'.png'),animations:'disabled'});
