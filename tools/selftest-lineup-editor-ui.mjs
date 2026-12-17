@@ -615,7 +615,7 @@ await test('主线切号立即替换阵容选项，新账号读取失败仍保�
     ...['stage-failures', 'stage-start', 'stage-stop', 'stage-view'].map(id => [id, new Element()]),
   ]);
   Object.assign(f.context, {
-    current: 'account-b', stageAccount: 'account-a', stageVersion: 0,
+    current: 'account-b', stageAccount: 'account-a', stageVersion: 0, stageCommands: new Set(),
     $: id => elements.get(id), localStorage: { getItem: () => null },
     call: () => pending.promise, reportError: error => errors.push(error.message),
     renderStages: () => assert.fail('读取失败不应渲染成功状态'),

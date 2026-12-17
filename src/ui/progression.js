@@ -42,6 +42,7 @@ async function refreshProgression(only) {
         delete box.dataset.readFailed;box.querySelector('.guild-read-failure')?.remove();
         for(const button of box.querySelectorAll('[data-guild-read-disabled]')){delete button.dataset.guildReadDisabled;button.disabled=false;}
       }
+      if(view.id==='trial'&&box.dataset.readFailed){delete box.dataset.readFailed;delete box.progressSnapshot;}
       const signature=view.id==='hero-plan'? JSON.stringify([data.settings.heroes,data.settings.loop.heroes,data.catalog?.heroes]) : JSON.stringify(data);
       if(box.progressSnapshot===signature)return;
       const keep=view.id==='guild'||view.id==='guild-tech'||(view.id==='trial'&&[...box.children].some(item=>item.trialControls?.account===account));
@@ -57,6 +58,10 @@ async function refreshProgression(only) {
       reportError(error);
       if(view.id==='hero-plan'||view.id==='crafting')heroEquipmentReadFailed(view.id,box);
       else if(view.id==='pirate-manual'){delete box.progressSnapshot;setManualPirateChoices(null);box.textContent='读取失败，请刷新重试';}
+      else if(view.id==='trial'&&box.progressSnapshot){
+        box.dataset.readFailed='true';
+        for(const item of box.children) if(item.trialControls){item.trialControls.progressStale=true;paintTrialTask(item.trialControls,item.trialControls.row.task??{});}
+      }
       else if(!box.progressSnapshot)box.textContent='读取失败，详情见运行日志';
       else if(view.id==='guild'||view.id==='guild-tech'){
         box.dataset.readFailed='true';
@@ -273,7 +278,7 @@ function renderTrialProgress(box, rows, account) {
       const controls=previous.trialControls;
       controls.details.replaceWith(body);controls.details=body;
       heading.append(controls.status);
-      controls.manual.replaceWith(manual);controls.manual=manual;controls.row=row;
+      controls.manual.replaceWith(manual);controls.manual=manual;controls.row=row;controls.progressStale=false;
       paintTrialTask(controls,row.task??{});continue;
     }
     const content=el('div','trial-content');content.append(body);
@@ -296,6 +301,7 @@ function renderTrialProgress(box, rows, account) {
     const command=async(run)=>{
       const controls=item.trialControls;
       if(current!==account||snapshot.paused||disconnected.has(account)||controls.pending)return;
+      if((run?controls.start:controls.stop).disabled)return;
       if(run&&(!input.reportValidity()||!Number.isSafeInteger(Number(input.value))||Number(input.value)<1))return;
       const wasRunning=!!controls.row.task?.running;let refreshProgress=false;
       ++trialTaskVersion;controls.pending=true;paintTrialTask(controls,controls.row.task??{});
@@ -317,18 +323,19 @@ function renderTrialProgress(box, rows, account) {
 }
 
 function paintTrialTask(controls,state){
+  const stale=controls.progressStale||controls.taskStale;
   for (const button of [...controls.details.querySelectorAll('button:not([data-help-text])'), ...controls.manual.querySelectorAll('button')]) {
     button.trialRestDisabled ??= button.disabled;
     button.trialRestTitle ??= button.title;
-    button.disabled = button.trialRestDisabled || controls.pending || !!state.running;
+    button.disabled = button.trialRestDisabled || controls.pending || !!state.running || !!stale;
     button.title = state.running ? '该副本正在连续推关，请先停止' : button.trialRestTitle;
   }
-  controls.start.disabled=controls.pending||!!state.running||!controls.row.next||!!controls.row.reason;
+  controls.start.disabled=!!stale||controls.pending||!!state.running||!controls.row.next||!!controls.row.reason;
   controls.stop.disabled=controls.pending||!state.running||!!state.stopping;
   controls.input.disabled=controls.pending||!!state.running;
   if (controls.lineupSelect) controls.lineupSelect.disabled = controls.pending || !!state.running;
   if(state.running&&Number.isSafeInteger(state.maxFailures))controls.input.value=String(state.maxFailures);
-  controls.status.textContent=(controls.pending?'正在提交':state.running?state.stopping?'正在停止':'自动挑战中':state.reason&&state.reason!=='尚未开启'?state.reason:'未开启')+(state.running||state.wins||state.failures?' · 已过 '+(state.wins??0)+' 关 / 连败 '+(state.failures??0)+' 次':'');
+  controls.status.textContent=(stale?'读取失败，状态待核对 · ':'')+(controls.pending?'正在提交':state.running?state.stopping?'正在停止':'自动挑战中':state.reason&&state.reason!=='尚未开启'?state.reason:'未开启')+(state.running||state.wins||state.failures?' · 已过 '+(state.wins??0)+' 关 / 连败 '+(state.failures??0)+' 次':'');
 }
 
 async function refreshTrialTasks() {
@@ -343,10 +350,18 @@ async function refreshTrialTasks() {
       if (!controls || controls.account !== account||controls.pending) continue;
       if (controls.row.task?.running && !state.running) finished = true;
       controls.row.task = state;
+      controls.taskStale=false;
       paintTrialTask(controls,state);
     }
     if (finished) await refreshProgression('trial');
-  } catch { /* 请求错误由统一日志展示，保留现有状态。 */ }
+  } catch {
+    if(account!==current||version!==trialTaskVersion)return;
+    for(const status of document.querySelectorAll('[data-trial-task]')){
+      const controls=status.closest('.progression-row')?.trialControls;
+      if(controls?.account!==account||controls.pending)continue;
+      controls.taskStale=true;paintTrialTask(controls,controls.row.task??{});
+    }
+  }
 }
 setInterval(refreshTrialTasks, 3000);
 

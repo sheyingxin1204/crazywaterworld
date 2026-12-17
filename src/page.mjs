@@ -1087,6 +1087,7 @@ const HERO_STATUS = { ready: '可做', done: '已完成', blocked: '不可做' }
 
 let stageVersion = 0;
 let stageAccount = null;
+const stageCommands = new Set();
 function stagePreferences() {
   return { maxFailures: Number($('stage-failures').value), lineupId: selectedLineupId('mainline') };
 }
@@ -1135,21 +1136,28 @@ async function refreshStages() {
     $('stage-view').textContent = '正在读取状态';
   }
   if (!account) { $('stage-view').textContent = '请先选择账号'; return; }
+  if (stageCommands.has(account)) return;
   try {
     const data = await call('/api/stages');
     if (current === account && stageVersion === version) renderStages(data);
   } catch (error) {
-    if (current === account && stageVersion === version) { reportError(error); }
+    if (current === account && stageVersion === version) {
+      $('stage-start').disabled = true;
+      $('stage-view').textContent = '挑战状态读取失败，请重新读取。' + ($('stage-stop').disabled ? '' : '仍可请求停止。');
+      reportError(error);
+    }
   }
 }
 async function stageCommand(start) {
   const account = current;
+  if (!account || stageCommands.has(account) || $(start ? 'stage-start' : 'stage-stop').disabled) return;
   const prefs = stagePreferences();
   if (start && (!Number.isSafeInteger(prefs.maxFailures) || prefs.maxFailures < 1)) {
     reportError(new Error('失败停止次数需要填写正整数'), '主线推关');
     return;
   }
   ++stageVersion;
+  stageCommands.add(account);
   $('stage-start').disabled = $('stage-stop').disabled = true;
   try {
     const data = await call('/api/stages/' + (start ? 'start' : 'stop'), {
@@ -1158,8 +1166,15 @@ async function stageCommand(start) {
     if (start) { try { localStorage.setItem('stages:' + account, JSON.stringify({ maxFailures: prefs.maxFailures })); } catch {} }
     if (account === current) renderStages(data);
   } catch (error) {
-    if (account === current) { reportError(error); }
-  } finally { refreshStages(); }
+    if (account === current) {
+      $('stage-stop').disabled = false;
+      $('stage-view').textContent = '挑战请求结果待核对，仍可请求停止。';
+      reportError(error);
+    }
+  } finally {
+    stageCommands.delete(account);
+    if (account === current) await refreshStages();
+  }
 }
 $('stage-start').onclick = () => stageCommand(true);
 $('stage-stop').onclick = () => stageCommand(false);

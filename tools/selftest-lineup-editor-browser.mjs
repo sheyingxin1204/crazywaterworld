@@ -530,6 +530,34 @@ try {
   await chooseChallengeLineup('mainline', '');
   assert.equal(loadAutomationSettings(accountId).settings.lineups.mainlinePresetId, '');
   console.log('通过：挑战选择保存到账号配置，独立浏览器可恢复、配置页双向同步，保存失败可恢复后重试');
+  await page.route('**/api/stages?*', route => route.fulfill({ status: 503, json: { error: '模拟状态读取失败' } }));
+  await page.evaluate(() => {
+    renderStages({running:true, stage:12, maxFailures:3, wins:0, failures:0});
+    return refreshStages();
+  });
+  assert.equal(await page.locator('#stage-start').isDisabled(), true);
+  assert.equal(await page.locator('#stage-stop').isEnabled(), true);
+  assert.match(await page.locator('#stage-view').innerText(), /读取失败.*仍可请求停止/);
+  await page.unroute('**/api/stages?*');
+  await page.route('**/api/trials/tasks?*', route => route.fulfill({ status: 503, json: { error: '模拟试炼状态读取失败' } }));
+  const runningTrialId = await page.evaluate(async () => {
+    const item = document.querySelector('#trial-view .progression-row');
+    const controls = item.trialControls;
+    controls.row.task = { running: true, maxFailures: 3 };
+    paintTrialTask(controls, controls.row.task);
+    await refreshTrialTasks();
+    return controls.row.raidId;
+  });
+  const trialStatus = page.locator('[data-trial-task="' + runningTrialId + '"]');
+  const runningTrial = page.locator('#trial-view .progression-row').filter({ has: trialStatus });
+  assert.match(await trialStatus.innerText(), /读取失败/);
+  assert.equal(await runningTrial.getByRole('button', { name: /停止挑战/ }).isEnabled(), true);
+  assert.equal(await runningTrial.getByRole('button', { name: /开始连续挑战/ }).isDisabled(), true);
+  await page.unroute('**/api/trials/tasks?*');
+  await page.route('**/api/trials/tasks?*', route => route.fulfill({ json: { [runningTrialId]: { running: false, reason: '已停止' } } }));
+  await page.evaluate(() => refreshTrialTasks());
+  assert.doesNotMatch(await trialStatus.innerText(), /读取失败/);
+  await page.unroute('**/api/trials/tasks?*');
 
   const updated = loadAutomationSettings(accountId); updated.settings.lineups.presets[0].name = '主线突击';
   saveAutomationSettings(accountId, updated.settings, { revision: updated.revision });
