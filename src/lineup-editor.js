@@ -328,7 +328,7 @@ function renderSavedLineups(account) {
       if (state.activeDraft === preset.id) state.activeDraft = null;
       adoptSavedLineups(state, data);
       if (account === current) renderSavedLineups(account);
-    });
+    }, '确认删除阵容');
     actions.append(view, edit, remove); row.append(info, actions); list.append(row);
   }
   if (state.saved && !state.saved.presets.length) list.append(el('p', 'dim', '保存一套阵容后，可在主线和各试炼中选择。'));

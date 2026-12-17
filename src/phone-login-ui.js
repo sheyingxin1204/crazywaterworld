@@ -339,7 +339,7 @@ $('phone-send-code').onclick = () => {
       void refreshPhoneDevice();
     }
     $('phone-code').focus();
-  });
+  }, '发送验证码');
 };
 
 async function resetPhoneEntry() {

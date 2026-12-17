@@ -1139,7 +1139,7 @@ function confirmWeekOrderAction(action, payload = {}, activity) {
       pendingActivities.delete(key);
       if (account === current) await refreshActivities();
     }
-  });
+  }, action === 'buy' ? '确认花钻购买' : '确认提交订单');
 }
 
 async function refreshActivities() {
