@@ -389,11 +389,12 @@ function renderActivityDetail() {
     renderActivityTask(box, row, task);
   }
   if (!tasks.length && row.weekType !== 5 && row.id !== 'pirates' && !isHeroRaidActivity(row) && !isSeaMerchantActivity(row) && !isGuildShipActivity(row) && !row.automation) box.appendChild(el('p', 'dim', '当前活动暂未接入单次操作，可在游戏内参与。'));
-  if (row.weekType === 5) renderActivityOrder();
+  if (row.weekType === 5) renderActivityOrder(row);
 }
 
 function renderActivityTask(box, row, task) {
   const account = activitiesAccount, key = account + ':' + row.id + ':' + task.key;
+  const renderedData = activitiesData;
   const item = el('div', 'activity-task');
   item.appendChild(el('strong', null, task.label));
   const descriptions = {
@@ -434,8 +435,8 @@ function renderActivityTask(box, row, task) {
   const spinInput = task.key === 'compassSpin' ? spinCountInput(account) : null;
   button.onclick = async () => {
     if (button.disabled || account !== current || snapshot.paused || disconnected.has(account) || pendingActivities.has(key)) return;
-    if (activityLifecycle(row) !== 'active' || activitiesData.catalogOnly) { refreshActivities(); return; }
-    if (task.key === 'weekOrderSubmit') { confirmWeekOrderAction('submit'); return; }
+    if (activitiesData !== renderedData || activityLifecycle(row) !== 'active' || activitiesData.catalogOnly) { refreshActivities(); return; }
+    if (task.key === 'weekOrderSubmit') { confirmWeekOrderAction('submit', {}, row); return; }
     const spinCount = spinInput ? spinInput.valueAsNumber : undefined;
     if (spinInput && !spinInput.checkValidity()) { reportError(new Error('抽奖券张数必须是 1 到 ' + spinInput.max + ' 的整数'), '风水罗盘抽奖'); return; }
     pendingActivities.add(key);
@@ -1075,7 +1076,7 @@ async function saveGuildShipSetting(key, value) {
   }
 }
 
-function renderActivityOrder() {
+function renderActivityOrder(activity) {
   const materials = clear($('activities-order')), data = activitiesData;
   if (data.order?.materials.length && !data.order.finished) {
     materials.appendChild(el('p', 'dim', data.order.ready
@@ -1083,11 +1084,11 @@ function renderActivityOrder() {
       : '商人订单尚缺材料，可按下方报价购买，也可由已开启的自动完成按配置补料。'));
     const submit = smallButton('提交整单');
     submit.disabled = !data.order.ready;
-    submit.onclick = () => confirmWeekOrderAction('submit');
+    submit.onclick = () => confirmWeekOrderAction('submit', {}, activity);
     materials.appendChild(submit);
     materials.appendChild(table(['材料', '需要', '库存', '还缺', '生产地点', '当前状态', '钻石购买'], data.order.materials.map(row => {
       const cost = row.price * row.missing, buy = smallButton(cost + ' 钻');
-      buy.onclick = () => confirmWeekOrderAction('buy', { itemId: row.id, quantity: row.missing, cost });
+      buy.onclick = () => confirmWeekOrderAction('buy', { itemId: row.id, quantity: row.missing, cost }, activity);
       return [row.name, String(row.required), String(row.owned), row.missing ? String(row.missing) : '已齐',
         row.seed ? '农田' : row.factory ? row.factory.name + ' · ' + row.factory.required + ' 级' : '无工厂配方',
         row.seed ? row.farmStatus : !row.factory ? '—' : row.factory.level === null ? '等级未知' : row.factory.level ? row.factory.level + ' 级' + (row.factory.constructing ? ' · 升级中' : '') : row.factory.constructing ? '建造中' : '未建造',
@@ -1096,9 +1097,11 @@ function renderActivityOrder() {
   } else materials.textContent = data.orderError ? '未能读取材料，详情见运行日志' : !data.order ? '不差钱商人活动未开放' : data.order.finalReady ? '本期商人订单已全部交付，可领取最终奖励。' : data.order.finished ? '本期商人订单已完成' : '当前没有材料需求';
 }
 
-function confirmWeekOrderAction(action, payload = {}) {
-  const account = activitiesAccount, order = activitiesData?.order;
-  if (!order || account !== current) return;
+function confirmWeekOrderAction(action, payload = {}, activity) {
+  const account = activitiesAccount, data = activitiesData, order = data?.order;
+  const ready = () => activitiesData === data && !data?.catalogOnly
+    && (!activity || activityLifecycle(activity) === 'active');
+  if (!order || account !== current || !ready()) return;
   const row = order.materials.find(item => item.id === payload.itemId);
   const detail = action === 'buy'
     ? row.name + ' ×' + payload.quantity + '，共 ' + payload.cost + ' 钻石'
@@ -1106,6 +1109,7 @@ function confirmWeekOrderAction(action, payload = {}) {
   const key = account + ':week-order:' + action + ':' + (payload.itemId || '');
   openConfirm(action === 'buy' ? '钻石购买商人订单材料' : '提交整份商人订单', [el('p', '', detail)], async () => {
     if (account !== current || account !== activitiesAccount) throw Error('账号已切换，请刷新');
+    if (!ready()) throw Error('活动或订单已刷新，请重新核对后再确认');
     if (snapshot.paused || disconnected.has(account)) throw Error('请先连接账号并恢复运行');
     if (pendingActivities.has(key)) return;
     pendingActivities.add(key);

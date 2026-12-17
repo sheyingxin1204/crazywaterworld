@@ -66,7 +66,7 @@ try {
     page.setDefaultTimeout(12000);
     page.on('pageerror', error => errors.push(error.message));
     page.on('request', request => { if (request.method() === 'POST') writes.push(new URL(request.url()).pathname); });
-    let failLive = false;
+    let failLive = false, expireLive = false;
     let visitedPirateBoard = false;
     await page.route('**/api/**', async route => {
       const url = new URL(route.request().url()), account = url.searchParams.get('account') || 'activity-a';
@@ -77,7 +77,9 @@ try {
       }
       if (url.pathname === '/api/activities' || url.pathname === '/api/activities/catalog') {
         if (failLive && url.pathname === '/api/activities') return route.fulfill({ status: 503, json: { error: '模拟同步失败' } });
-        return route.fulfill({ json: { ...activityData(account), catalogOnly: url.pathname.endsWith('/catalog') } });
+        const data = activityData(account);
+        if (expireLive) data.activities[0].endTime = now - 1;
+        return route.fulfill({ json: { ...data, catalogOnly: url.pathname.endsWith('/catalog') } });
       }
       if (url.pathname === '/api/overview') return route.fulfill({ json: { player: { nickname: '活动验收船长', level: 33 },
         status: { connected: true, paused: false, looping: false }, resources: [] } });
@@ -211,6 +213,15 @@ try {
     failLive = false;
     await page.locator('#activities-refresh').click();
     await page.waitForFunction(() => activitiesData?.catalogOnly === false);
+    await chooseActivity('live-甲');
+    expireLive = true;
+    await page.locator('#activities-refresh').click();
+    await page.waitForFunction(() => !activitiesData?.catalogOnly && activitiesData?.activities.find(row => row.id === 'live-甲')?.endTime < activitiesData.serverNow);
+    await page.locator('#activities-filter-all').click();
+    await chooseActivity('live-甲');
+    await panel.locator('#activity-state').filter({ hasText: /^已结束$/ }).waitFor();
+    assert.equal(await panel.locator('[data-activity-run]:enabled').count(), 0);
+    expireLive = false;
     visitedPirateBoard = true;
     const pirateRead = page.waitForResponse(response => new URL(response.url()).pathname === '/api/pirates/board');
     await chooseActivity('pirates'); await pirateRead;

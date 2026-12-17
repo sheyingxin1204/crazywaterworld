@@ -76,7 +76,7 @@ function fixture() {
 // Execute the browser's order rendering and confirmation handlers with a small
 // DOM fixture so naming changes also exercise the actual purchase/submit wiring.
 const activityScript = fs.readFileSync(new URL('../src/ui/activities.js', import.meta.url), 'utf8');
-const orderHandlersStart = activityScript.indexOf('function renderActivityOrder()');
+const orderHandlersStart = activityScript.indexOf('function renderActivityOrder(');
 const orderHandlersEnd = activityScript.indexOf('async function refreshActivities()', orderHandlersStart);
 assert(orderHandlersStart >= 0 && orderHandlersEnd > orderHandlersStart);
 const orderHandlers = activityScript.slice(orderHandlersStart, orderHandlersEnd);
@@ -127,6 +127,11 @@ function orderUiFixture(order) {
     body: { confirm: true, orderKey: order.orderKey, itemId: '木板', quantity: 2, cost: 20 } }]);
   assert.equal(ui.refreshes, 1);
   assert.equal(ui.context.pendingActivities.size, 0);
+  buy.onclick();
+  ui.context.activitiesData = { order: { ...order }, catalogOnly: true };
+  await assert.rejects(ui.confirmations[1].accept(), /重新核对/);
+  assert.equal(ui.calls.length, 1, '旧订单确认不能在目录回退后执行');
+
 }
 
 {
