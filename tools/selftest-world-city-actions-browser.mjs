@@ -250,6 +250,19 @@ try {
     const send = panel.getByRole('button', { name: '进攻', exact: true });
     const cancelWar = panel.getByRole('button', { name: '取消宣战', exact: true });
     await marker(11).waitFor();
+    const map = page.locator('#world-map');
+    const startingView = await map.getAttribute('viewBox');
+    const zoom = page.locator('#world-map-zoom');
+    await zoom.press('ArrowRight');
+    assert.notEqual(await map.getAttribute('viewBox'), startingView);
+    const pan = page.locator('#world-map-pan');
+    if (mobile) await pan.tap();
+    assert.equal(await pan.getAttribute('aria-pressed'), String(mobile));
+    if (mobile) await pan.tap();
+    await page.locator('#world-map-reset').click();
+    assert.equal(await map.getAttribute('viewBox'), startingView);
+    assert.equal(posts.length, 0, '缩放与移动模式不发起操作');
+
     await checkFleetSummary(page, mobile, speedFleets);
     speedFleets = null;
     await page.locator('#world-map-scroll').evaluate(node => node.scrollIntoView({ block: 'center' }));
@@ -352,14 +365,23 @@ try {
       await closeCity(); ownFleets[0].status = '行军中';
     }
     assert.equal(await page.locator('#world-map-notes').innerText(), '情报未同步');
+    await openCity(12);
+    await cancelWar.click();
+    await page.locator('#modal').waitFor({state:'visible'});
+    const beforeRefreshFailure = posts.length;
     const failOverview = route => route.fulfill({ status: 503, json: { error: '验收模拟断线' } });
     await page.route('**/api/world/overview?*', failOverview);
     await page.evaluate(() => refreshWorldMap());
     assert.match(await page.locator('#world-map-time').innerText(), /显示上次地图.*刷新失败/);
     assert.equal(await page.evaluate(() => mapStale()), true);
+    await page.locator('#modal').waitFor({state:'hidden'});
+    assert.match(await panel.innerText(), /地图数据待同步/);
+    assert.equal(posts.length, beforeRefreshFailure);
     await page.unroute('**/api/world/overview?*', failOverview);
     await page.evaluate(() => refreshWorldMap());
     assert.equal(await page.evaluate(() => mapStale()), false);
+    await cancelWar.waitFor();
+    await closeCity();
     assert.doesNotMatch(await page.locator('#tab-overview').textContent(), /行军位置按已同步|未同步的行军不作推测/);
     const fortress = marker(13).locator('.map-symbol');
     if (!mobile) {

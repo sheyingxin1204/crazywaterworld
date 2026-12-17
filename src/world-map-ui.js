@@ -63,12 +63,12 @@ function setFleetSpeedFeedback(message){
 }
 function fleetSpeedTargetCurrent(account,fleet){
  const latest=worldMapData?.fleets.find(row=>row.id===fleet.id);
- return account===current && account===worldMapOwner && snapshot.connected && !snapshot.paused &&
+ return !mapStale() && account===current && account===worldMapOwner && snapshot.connected && !snapshot.paused &&
   !disconnected.has(account) && JSON.stringify(latest?.speedTarget)===JSON.stringify(fleet.speedTarget);
 }
 function updateFleetSpeedButtons(){
  for(const button of $('world-map-fleets').querySelectorAll('[data-fleet-speed]')){
-  button.disabled=worldFleetSpeedBusy.has(current);
+  button.disabled=mapStale() || worldFleetSpeedBusy.has(current);
  }
 }
 async function submitFleetSpeed(account,fleet,quote,label){
@@ -292,7 +292,7 @@ function cityCommandButton(view,quote,key,label,lines,danger=false){
  const button=smallButton(label);
  if(danger)button.classList.add('text-destructive');
  button.onclick=()=>{
-  if(!worldCityIsCurrent(view)||view.quote!==quote)return;
+  if(!worldCityIsCurrent(view)||mapStale()||view.quote!==quote)return;
   if(refreshExpiredCityQuote(view,quote))return;
   const text=lines.map((line,index)=>el('p',index?'dim':'',line));
   text[0].dataset.cityConfirm='true';
@@ -310,6 +310,10 @@ function paintWorldCityActions(view){
  if(!worldCityIsCurrent(view))return;
  const root=$('world-map-city-actions');
  root.setAttribute('aria-busy',String(view.loading));
+ if(mapStale()){
+  clear(root).append(el('p','dim','地图数据待同步，重新读取后才可操作城池。'));
+  return;
+ }
  if(view.loading && root.querySelector('.world-city-buttons')){
   for(const control of root.querySelectorAll('select,button'))control.disabled=true;
   return;
@@ -390,7 +394,7 @@ function paintWorldCityActions(view){
  }
 }
 async function loadWorldCityActions(view){
- if(!worldCityIsCurrent(view)||view.loading)return;
+ if(!worldCityIsCurrent(view)||view.loading||mapStale())return;
  view.mapState=cityActionMapState(view.point);
  view.readController?.abort();
  view.readController=new AbortController();
@@ -409,7 +413,7 @@ function cityActionMapState(point){
  return JSON.stringify([point.owner,point.assemble,point.warRole,point.fighting,point.cityInfo.declared,worldMapData.war?.inWindow,fleets]);
 }
 async function submitWorldCityAction(view,quote,action,buildingId){
- if(!worldCityIsCurrent(view)||quote!==view.quote||worldCitySending.has(view.account))return;
+ if(!worldCityIsCurrent(view)||mapStale()||quote!==view.quote||worldCitySending.has(view.account))return;
  if(!snapshot.connected||snapshot.paused||disconnected.has(view.account)){view.readError='请连接当前账号后重试';view.quote=null;paintWorldCityActions(view);return;}
  if(refreshExpiredCityQuote(view,quote))return;
  view.quote=null;view.readController?.abort();worldCitySending.add(view.account);paintWorldCityActions(view);
@@ -454,7 +458,7 @@ async function showWorldMapTarget(point,refresh=false,source='click'){
    void loadWorldCityActions(worldCityAction);
   }else{
    const view=worldCityAction;view.point=point;
-   if(refresh && view.quote && !$('modal').open && (view.mapState!==cityActionMapState(point) || Date.now()>=view.quote.expiresAt))
+   if(refresh && !$('modal').open && (!view.quote || view.mapState!==cityActionMapState(point) || Date.now()>=view.quote.expiresAt))
     void loadWorldCityActions(view);
   }
   return;
@@ -591,6 +595,13 @@ async function refreshWorldMap(){
  }catch(error){
   if(current===account&&serial===worldMapSerial){
    worldMapReadFailed=true;
+   if($('modal').open && $('m-body').querySelector('[data-city-confirm], [data-fleet-speed-confirm]'))closeModal();
+   if(worldCityAction){
+    worldCityAction.readController?.abort();
+    worldCityAction.quote=null;
+    paintWorldCityActions(worldCityAction);
+   }
+   updateFleetSpeedButtons();
    $('world-map-time').textContent=(worldMapData?'显示上次地图（'+mapTimeLabel(worldMapData)+'），刷新失败：':'地图未同步：')+error.message;
   }
  }
