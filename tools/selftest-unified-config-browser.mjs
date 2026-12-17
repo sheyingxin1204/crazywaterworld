@@ -635,6 +635,17 @@ try {
   assert.equal(stored.heroes.level, false); assert.equal(stored.heroes.star, true);
   await group('pet');
   const petSummary = page.locator('#config-growth-pet');
+  await page.evaluate(() => {
+    window.originalGrowthRuntime = configEditor.runtime;
+    configEditor.runtime = { ...configEditor.runtime, controls: [
+      ...(configEditor.runtime?.controls ?? []).filter(row => row.key !== 'pet.enabled'),
+      { key:'pet.enabled', stale:true, observation:{ checkedAt:1765780200, text:'海兽培育尚未解锁' } },
+    ] };
+    configUpdateState();
+  });
+  await petSummary.getByText('上次检查：海兽培育尚未解锁', {exact:true}).waitFor();
+  await page.evaluate(() => { configEditor.runtime = window.originalGrowthRuntime; delete window.originalGrowthRuntime; configUpdateState(); });
+
   const originalPet = structuredClone(loadAutomationSettings('config-a').settings.pet);
   const breed = page.locator('#config-field-pet-breed');
   await breed.click(); await saved();

@@ -769,7 +769,10 @@ function configRenderGrowthSummaries() {
     if (!root?.isConnected) continue;
     const source = group === 'antique-recruit' ? draft.schedule : draft[group];
     const baseline = group === 'antique-recruit' ? saved.schedule : saved[group];
-    const signature = JSON.stringify([source, baseline, configEditor.data?.revision]);
+    const runtimeKey = {pet:'pet.enabled', museum:'museum.runEnabled', antique:'antique.enabled'}[group];
+    const runtime = configEditor.runtime?.controls?.find(control => control.key === runtimeKey);
+    const observation = runtime?.observation;
+    const signature = JSON.stringify([source, baseline, configEditor.data?.revision, observation, runtime?.stale]);
     if (root.growthSignature === signature) continue;
     root.growthSignature = signature; clear(root);
     const heading = el('div','config-feature-heading');
@@ -777,10 +780,12 @@ function configRenderGrowthSummaries() {
       JSON.stringify(source) === JSON.stringify(baseline) ? '已保存的配置':'下方为当前草稿'));
     root.append(heading);
     const rows = [], notes = [];
+    const moduleEnabled = group === 'museum' ? source.runEnabled : source.enabled;
+    if (runtimeKey && moduleEnabled === false) root.append(el('p','dim','总开关关闭，已勾选细项和目标仍保留。'));
     if (group === 'pet') {
       const p = draft.pet;
       const quality = configEditor.fields.get('pet.quality')?.options?.find(([value]) => value === p.quality)?.[1] || p.quality;
-      rows.push(['培育品质上限',quality],['完工领取',enabled(p.claim)], ['消耗类动作',selected([['培育',p.breed],['喂养',p.feed],['进阶',p.advance],['放生',p.release]])],
+      rows.push(['培育品质上限',quality],['完工领取',enabled(p.claim)], ['养成与放生',selected([['培育',p.breed],['喂养',p.feed],['进阶',p.advance],['放生',p.release]])],
         ['培育范围',names('petSpecies',p.species)], ['万能基因',p.universal?'允许补足普通基因':'关闭']);
       if (p.breed && !p.species.length) notes.push('未选品种，暂停新培育。');
       if (p.feed || p.advance) notes.push('喂养与进阶使用对应库存材料。');
@@ -801,6 +806,7 @@ function configRenderGrowthSummaries() {
         ['升星目标',p.targetStar === 0?'按游戏上限':Number.isSafeInteger(p.targetStar)?p.targetStar+' 星':'未填写'],
         ['万能碎片',p.universal?'允许用于升星补足':'关闭']);
       notes.push('激活、升星、大师和套装按各自规则使用碎片、徽章、经验或金币。');
+      if (p.universal) notes.push('万能碎片只补足升星差额，激活仍需要对应藏品的普通碎片。');
     } else {
       rows.push(['免费招募',enabled(draft.schedule.freeAntiqueRecruit)],['广告招募',enabled(draft.schedule.antiqueAdRecruit)],
         ['累计招募领奖',enabled(draft.schedule.antiqueRecruitRewards)]);
@@ -812,6 +818,12 @@ function configRenderGrowthSummaries() {
     }
     root.append(grid);
     for (const note of notes) root.append(el('p','config-help',note));
+    if (runtimeKey) {
+      const record = observation?.checkedAt && observation.text
+        ? (runtime.stale ? '上次检查：' : '最近检查：') + observation.text
+        : '尚无检查记录，开放条件和材料以游戏回读为准。';
+      root.append(el('p','dim',record));
+    }
   }
 }
 
