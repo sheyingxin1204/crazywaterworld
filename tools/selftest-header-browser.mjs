@@ -131,6 +131,15 @@ try{
    status={connected:true,paused:false,looping:false,state:'READY',loopStopping:false};await page.evaluate(async()=>{await refreshAccountStatuses();await refreshLoop();});await page.waitForFunction(()=>!document.getElementById('profile-disconnect').disabled);
    await page.locator('#profile-disconnect').click();await page.waitForFunction(()=>document.getElementById('account-pause').dataset.controlAction==='resume');
    assert.deepEqual(writes.map(write=>write.path),['/api/loop/stop','/api/accounts/pause']);assert(writes.every(write=>write.account==='header-a'));assert(writes.every(write=>write.body.start!==true));
+   await page.locator('#tabs [data-tab=automation]').click();
+   await page.locator('#automation-root').waitFor({state:'visible'});
+   await page.evaluate(async()=>{await refreshAccountStatuses();await refreshLoop();});
+   const accountControl=page.locator('#account-pause');
+   assert.equal(await accountControl.getAttribute('data-control-action'),'resume');
+   assert.match(await page.locator('#account-picker-status').innerText(),/已暂停/);
+   assert.doesNotMatch(await page.locator('#account-picker-status').innerText(),/挂机中|已连接/);
+   assert.deepEqual(writes.map(write=>write.path),['/api/loop/stop','/api/accounts/pause'],'切页和轮询不会恢复账号');
+   await page.locator('#tabs [data-tab=overview]').click();
    status={connected:true,paused:false,looping:false,state:'READY',loopStopping:false};await page.evaluate(async()=>{await refreshAccountStatuses();await refreshLoop();});
    await page.evaluate(()=>window.cwConsoleVersion.reject());await page.locator('#console-version-dismiss').click();
    const versionRect=await page.locator('#console-version-open').boundingBox();assert(versionRect&&versionRect.y>=0&&versionRect.y+versionRect.height<=720);
