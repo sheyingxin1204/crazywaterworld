@@ -27,7 +27,7 @@ const accountId = 'lineup-browser-fixture';
 saveStore({ version: 1, activeId: accountId, accounts: [{
   id: accountId, label: '阵容界面隔离验收', url: 'ws://fixture.invalid', login: {},
   automation: { enabled: false, autoStart: false, paused: false },
-}] });
+}, {id:"lineup-other",label:"乙角色",url:"ws://fixture.invalid",login:{},automation:{enabled:false,autoStart:false,paused:true}}] });
 const settings = defaultSettings();
 settings.login.autoReconnect = false;
 settings.progression.mainline = true;
@@ -693,6 +693,32 @@ try {
     await target.screenshot({path:path.join(output,'challenge-locked-'+(screen===desktop?'desktop':'mobile')+'.png'),animations:'disabled'});
     assert.equal(challengePayloads.length,challengeBefore,'状态刷新和未解锁页面不发起挑战');
   }
+  let releaseOldBattle,markOldBattle;
+  const oldBattleRequested=new Promise(resolve=>{markOldBattle=resolve;});
+  let holdOldBattle=true;
+  await desktop.page.route('**/api/stages?*',async route=>{
+    const owner=new URL(route.request().url()).searchParams.get('account');
+    if(owner===accountId&&holdOldBattle){
+      holdOldBattle=false;
+      await new Promise(resolve=>{releaseOldBattle=resolve;markOldBattle();});
+    }
+    await route.fulfill({json:owner===accountId?{running:true,stage:77,wins:9,failures:1,maxFailures:3}:{running:false,stage:2,wins:0,failures:0,maxFailures:3,reason:'乙角色未开始'}});
+  });
+  const oldBattle=desktop.page.evaluate(()=>refreshStages());
+  await oldBattleRequested;
+  try{
+    await desktop.page.evaluate(()=>selectLoadedAccount('lineup-other'));
+    await desktop.page.locator('#stage-view').filter({hasText:'乙角色未开始'}).waitFor();
+    const betaState=await desktop.page.locator('#stage-view').innerText();
+    assert(await desktop.page.locator('#stage-stop').isDisabled());
+    releaseOldBattle();
+    await oldBattle;
+    assert.equal(await desktop.page.locator('#stage-view').innerText(),betaState);
+    assert(await desktop.page.locator('#stage-stop').isDisabled());
+    await desktop.page.evaluate(id=>selectLoadedAccount(id),accountId);
+    await desktop.page.locator('#stage-view').filter({hasText:'第 77 关'}).waitFor();
+    assert(await desktop.page.locator('#stage-stop').isEnabled());
+  }finally{releaseOldBattle();}
   assert.deepEqual(gameWrites, []); assert.deepEqual(pageErrors, []);
   assert.deepEqual(recommendationRequests, [], '阵容页不再请求推荐阵容');
   console.log('阵容浏览器验收通过，截图目录 ' + output);
