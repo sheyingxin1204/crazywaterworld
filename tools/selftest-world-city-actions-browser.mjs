@@ -176,6 +176,7 @@ try {
     const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: mobile });
     page.setDefaultTimeout(8000);
     const errors = [], posts = [], defenderReads = [], tokens = new Map();
+    let denseMap=false;
     let previewGate, writeGate, sequence = 0, member = false, enemyWar = true, rallied = false, recruited = false;
     let expireNextQuote = false, defending = true, mapScenario = 1, mapReads = 0;
     const ownFleets = [
@@ -194,7 +195,7 @@ try {
     let speedFleets = ownFleets.map(f => ({id:f.buildingId,name:f.name,state:'主城空闲',durability:2200,maxDura:2200}));
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/api/world/overview?*', route => { mapReads++; return route.fulfill({ json: { checkedAt: Date.now() / 1000, scenario: mapScenario,
-      width: 1000, height: 500, regions: [], owners: [], points: [...points, ...nearbyFleets, traffic], routes: [],
+      width: 1000, height: 500, regions: [], owners: [], points: [...points, ...nearbyFleets, traffic, ...(denseMap?Array.from({length:120},(_,index)=>({...points[0],cityId:1000+index,key:'city-'+(1000+index),name:'同名港口',x:410+(index%12)*12,y:180+Math.floor(index/12)*12})):[])], routes: [],
       fleets: speedFleets ?? ownFleets.map(f => ({ id:f.buildingId, name:f.name, state:f.status })),
       cityWars: [], treasures: [], layers: {}, notes: ['情报未同步'] } }); });
     await page.route('**/api/overview?*', async route => {
@@ -628,6 +629,20 @@ try {
     await page.locator('#modal').waitFor({ state: 'hidden' });
     await detail.waitFor({ state: 'hidden' });
     assert.equal(posts.length, 6, '地图场景改变后作废旧确认');
+    denseMap=true;
+    await page.evaluate(()=>refreshWorldMap());
+    await page.locator('#world-map-reset').click();
+    assert.equal(await page.locator('[data-world-target^="city-"]').count(),125);
+    await page.locator('#world-map-scroll').scrollIntoViewIfNeeded();
+    await page.screenshot({path:path.join(screenshotDirectory,'dense-'+width+'.png'),animations:'disabled'});
+    const denseMarker=page.locator('[data-world-target="city-1050"]');
+    await denseMarker.focus();
+    await page.keyboard.press('Enter');
+    await detail.waitFor({state:'visible'});
+    assert.equal(posts.length,6,'密集标记查看不提交城战操作');
+    await page.keyboard.press('Escape');
+    await detail.waitFor({state:'hidden'});
+    assert(await denseMarker.evaluate(node=>node===document.activeElement));
     await openCity(12); await cancelWar.click();
     await page.evaluate(id => selectLoadedAccount(id), second);
     await page.locator('#modal').waitFor({ state: 'hidden' });
