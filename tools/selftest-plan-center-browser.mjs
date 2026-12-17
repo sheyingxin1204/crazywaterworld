@@ -90,6 +90,43 @@ try{for(const width of [1440,768,360,320]){
   assert.deepEqual(pausedPlan.treasure.followNames,pausedBaseline.settings.treasure.followNames);
   assert.equal(pausedPlan.resources.diamondThreshold,pausedBaseline.settings.resources.diamondThreshold);
   assert.equal(app.sessions.get(a).loop.running,false);
+  const collectOnly=defaultSettings();
+  collectOnly.building.collect=true;
+  saveAutomationSettings(a,collectOnly,{revision:loadAutomationSettings(a).revision});
+  await page.reload();
+  const collectBaseline=loadAutomationSettings(a).settings;
+  const openBuildingSetting=async key=>{
+   await page.locator('#home-root').waitFor({state:'attached'});
+   await page.evaluate(({account,key})=>document.getElementById('home-root').dispatchEvent(new CustomEvent('home-setting',{detail:{account,key}})),{account:a,key});
+   await page.locator('#config-field-'+key.replace('.','-')).waitFor({state:'visible'});
+   await page.locator('#config-state').filter({hasText:'配置已同步'}).waitFor();
+  };
+  const openGate=async key=>{
+   const id='#config-field-'+key.replace('.','-');
+   const saved=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/settings'&&response.request().method()==='POST');
+   await page.locator(id).check();
+   const response=await saved;
+   assert(response.ok(),await response.text());
+   await page.locator('#config-state').filter({hasText:'配置已同步'}).waitFor();
+  };
+  const beforeGates=writes.length;
+  await openBuildingSetting('building.collect');
+  const restrictions=page.locator('#config-field-building-collect-note');
+  await restrictions.filter({hasText:/基地执行总开关、建筑总开关/}).waitFor();
+  await restrictions.getByRole('button',{name:'定位开关'}).click();
+  await openGate('loop.world');
+  await openBuildingSetting('building.collect');
+  await restrictions.filter({hasText:'建筑总开关'}).waitFor();
+  assert.doesNotMatch(await restrictions.innerText(),/基地执行总开关/);
+  await restrictions.getByRole('button',{name:'定位开关'}).click();
+  await openGate('building.enabled');
+  await openBuildingSetting('building.collect');
+  assert(!await restrictions.isVisible()||!(await restrictions.innerText()).includes('建筑总开关'));
+  assert.deepEqual(writes.slice(beforeGates).map(write=>[write.path,write.account]),[['/api/settings',a],['/api/settings',a]]);
+  const expectedCollect=structuredClone(collectBaseline);
+  expectedCollect.loop.world=true;
+  expectedCollect.building.enabled=true;
+  assert.deepEqual(loadAutomationSettings(a).settings,expectedCollect);
   assert.deepEqual(loadAutomationSettings(b),other);assert(!writes.some(write=>['/api/loop/start','/api/loop/stop','/api/connect','/api/accounts/pause'].includes(write.path)));assert.equal(connections,0);assert.deepEqual(errors,[]);assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));console.log('通过：'+width+'px 三方案、动作总控计数、详情返回、预览取消、仅保存、回读冲突与过期草稿保护');
  }finally{activeWrite?.release.resolve();await browser?.close();app.server.closeAllConnections();await app.close();}
 }}finally{assert.equal(path.dirname(directory),temp);fs.rmSync(directory,{recursive:true,force:true});}
