@@ -719,6 +719,21 @@ try {
     await desktop.page.locator('#stage-view').filter({hasText:'第 77 关'}).waitFor();
     assert(await desktop.page.locator('#stage-stop').isEnabled());
   }finally{releaseOldBattle();}
+  let releasePirates,markPirates;
+  const oldPiratesRequested=new Promise(resolve=>{markPirates=resolve;});
+  await desktop.page.route('**/api/pirates/hunt?*',async route=>{
+    await new Promise(resolve=>{releasePirates=resolve;markPirates();});
+    await route.fulfill({json:{targets:[{name:'甲角色独有海盗',level:9,location:'远海',targetKey:'late-alpha'}],fleets:[],fuel:25,fuelPerFleet:3}});
+  });
+  const oldPirates=desktop.page.evaluate(()=>refreshProgression('pirate-manual'));
+  await oldPiratesRequested;
+  try{
+    await desktop.page.evaluate(()=>selectLoadedAccount('lineup-other'));
+    await desktop.page.locator('#pirate-manual-view').getByText('账号已暂停',{exact:true}).waitFor();
+    releasePirates();await oldPirates;
+    assert.equal(await desktop.page.locator('#pirate-manual-view').innerText(),'账号已暂停');
+    assert.equal(await desktop.page.locator('#pirate-manual-view').getByText('甲角色独有海盗',{exact:true}).count(),0);
+  }finally{releasePirates();}
   assert.deepEqual(gameWrites, []); assert.deepEqual(pageErrors, []);
   assert.deepEqual(recommendationRequests, [], '阵容页不再请求推荐阵容');
   console.log('阵容浏览器验收通过，截图目录 ' + output);
