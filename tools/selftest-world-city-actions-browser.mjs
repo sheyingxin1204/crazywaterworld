@@ -506,7 +506,13 @@ try {
     assert.equal(posts.length, 0); assert(await detail.isVisible());
     if (mobile) assert(await detail.evaluate(node => node.matches(':modal') && node.contains(document.activeElement)));
     writeGate = { started: deferred(), release: deferred() };
-    await send.evaluate(button => { button.click(); button.click(); }); await waitForGate(writeGate);
+    await send.click();
+    assert.match(await page.locator('#m-body').innerText(), /西港.*远征舰队 3 队.*300 汽油/s);
+    await page.locator('#m-cancel').click();
+    assert.equal(posts.length, 0, '取消进攻确认不派遣');
+    await send.click();
+    await page.locator('#m-ok').evaluate(button => { button.click(); button.click(); });
+    await waitForGate(writeGate);
     assert.deepEqual(posts, [{ confirm: true, token, cityId: 12, action: 'dispatch', buildingId: '3远征船' }]);
     await page.evaluate(() => refreshWorldMap());
     assert.equal(await panel.getByRole('button').count(), 0, '进行中的派遣不会因自动刷新重复提交');

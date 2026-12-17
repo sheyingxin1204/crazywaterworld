@@ -289,16 +289,19 @@ function worldCityOwnerName(view,owner){
  return worldMapData.owners?.find(item=>item.id===owner)?.name ||
   (owner===view.point.owner?view.point.cityInfo.owner:Number.isSafeInteger(owner)?'联盟 '+owner:'未同步');
 }
+function openWorldCityConfirmation(view, quote, key, label, lines, buildingId) {
+ if(!worldCityIsCurrent(view)||mapStale()||view.quote!==quote)return;
+ if(refreshExpiredCityQuote(view,quote))return;
+ const text=lines.map((line,index)=>el('p',index?'dim':'',line));
+ text[0].dataset.cityConfirm='true';
+ const account=accounts.find(row=>row.id===view.account);
+ text.push(el('p','dim','操作角色 '+(account?.label||'当前角色')+' · '+(account?.lastSeen?.worldName||'区服未同步')));
+ openConfirm(label+' · '+view.point.name,text,()=>submitWorldCityAction(view,quote,key,buildingId),'确定');
+}
 function cityCommandButton(view,quote,key,label,lines,danger=false){
  const button=smallButton(label);
  if(danger)button.classList.add('text-destructive');
- button.onclick=()=>{
-  if(!worldCityIsCurrent(view)||mapStale()||view.quote!==quote)return;
-  if(refreshExpiredCityQuote(view,quote))return;
-  const text=lines.map((line,index)=>el('p',index?'dim':'',line));
-  text[0].dataset.cityConfirm='true';
-  openConfirm(label+' · '+view.point.name,text,()=>submitWorldCityAction(view,quote,key),'确定');
- };
+ button.onclick=()=>openWorldCityConfirmation(view,quote,key,label,lines);
  return button;
 }
 function refreshExpiredCityQuote(view,quote){
@@ -354,7 +357,19 @@ function paintWorldCityActions(view){
    send.disabled=select.selectedOptions[0]?.disabled!==false;
   };
   selectFleet();select.onchange=selectFleet;
-  send.onclick=()=>{if(!send.disabled && select.value===view.fleetId)void submitWorldCityAction(view,quote,'dispatch',select.value);};
+  send.onclick=()=>{
+   if(send.disabled||select.value!==view.fleetId)return;
+   const fleet=dispatch.fleets.find(row=>row.buildingId===select.value);
+   if(!fleet)return;
+   if(!Number.isSafeInteger(dispatch.cost)||dispatch.cost!==0){
+    openWorldCityConfirmation(view,quote,'dispatch',send.textContent,[
+     view.point.name+' · '+(fleet.name||fleet.buildingId),
+     Number.isSafeInteger(dispatch.cost)&&dispatch.cost>0?'本次预计消耗 '+mapNumber(dispatch.cost)+' 汽油':'本次汽油费用未同步，请核对后再操作。',
+    ],fleet.buildingId);
+    return;
+   }
+   void submitWorldCityAction(view,quote,'dispatch',fleet.buildingId);
+  };
   controls.append(select,send);
  }
  const name=view.point.name;
