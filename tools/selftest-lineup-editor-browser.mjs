@@ -390,12 +390,14 @@ try {
     const disclosure = page.locator('.config-disclosure[aria-controls="config-field-progression-' + field + '-children"]');
     if (await disclosure.getAttribute('aria-expanded') === 'false') await disclosure.click();
   }
+  const challengeCountBeforeBinding = challengePayloads.length;
   const bindingSave = page.waitForResponse(response => new URL(response.url()).pathname === '/api/settings' && response.request().method() === 'POST');
   await page.locator('[data-lineup-binding="mainline"]').selectOption('qa-lineup');
   assert.equal((await bindingSave).status(), 200);
   const trialBindingSave = page.waitForResponse(response => new URL(response.url()).pathname === '/api/settings' && response.request().method() === 'POST');
   await page.locator('[data-lineup-binding="trial:1"]').selectOption('qa-lineup');
   assert.equal((await trialBindingSave).status(), 200);
+  assert.equal(challengePayloads.length, challengeCountBeforeBinding, '选择阵容绑定不会启动推关或试炼');
   const bound = loadAutomationSettings(accountId).settings.lineups;
   assert.equal(bound.mainlinePresetId, 'qa-lineup');
   assert(bound.trialPresets.some(item => item.raidId === '1' && item.presetId === 'qa-lineup'));
