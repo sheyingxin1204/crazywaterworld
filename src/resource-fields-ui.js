@@ -215,7 +215,12 @@ function paintResourceFieldCandidates() {
 }
 function fieldEffectiveYield(field) {
   if (field?.active === false) return 0;
+  if (field?.active === false) return 0;
   return field?.active === true && Number.isSafeInteger(field.perHour) && field.perHour >= 0 ? field.perHour : null;
+}
+function resourceFieldReviewScope(accountId) {
+  const account = accounts.find(row => row.id === accountId);
+  return el('p', 'dim', '操作角色 ' + (account?.label || '当前角色') + ' · ' + (account?.lastSeen?.worldName || '区服未同步'));
 }
 function appendResourceFieldComparison(root, quote, action) {
   const old = quote.replacement, target = quote.resourceId ? quote : resourceFieldsData.candidates.find(row => row.grid === action.gridIdx) || quote;
@@ -261,8 +266,10 @@ async function openResourceFieldAction(gridIdx, replaceGridIdx = null) {
     if (resourceFieldsAction !== action || action.phase !== 'preview' || current !== action.account || !resourceFieldsConnected()) return;
     if (quote.gridIdx !== gridIdx || (quote.replacement?.grid ?? null) !== replaceGridIdx) throw Error('地块确认信息不一致，请返回重新选择');
     action.phase = 'ready'; action.quote = quote;
-    const root = clear($('resource-fields-action-body')); appendResourceFieldComparison(root, quote, action);
+    const root = clear($('resource-fields-action-body')); root.append(resourceFieldReviewScope(action.account)); appendResourceFieldComparison(root, quote, action);
     root.append(el('p', 'resource-fields-cost', '本次消耗 ' + resourceFieldsNumber(quote.cost) + ' 汽油 · 库存 ' + resourceFieldsNumber(quote.fuel)));
+    const pending = resourceFieldsData?.pendingFuel;
+    if (Number.isSafeInteger(pending) && pending > 0) root.append(el('p', 'dim', '总览记录另有 ' + fmt(pending) + ' 汽油待确认。可用量以派遣前核对为准。'));
     root.append(el('p', 'dim', '新田推荐战力 ' + resourceFieldsNumber(quote.recommendedPower) + '，战斗结果以游戏结算为准'));
     if (quote.reason) root.append(el('p', 'warn', quote.reason));
     const choices = el('fieldset', 'resource-fields-action-fleets'); choices.append(el('legend', '', '选择派遣舰队'));
@@ -303,7 +310,7 @@ async function openResourceFieldGiveUp(gridIdx) {
     if (quote.kind !== 'giveUp' || quote.gridIdx !== gridIdx || quote.field?.grid !== gridIdx) throw Error('资源田确认信息不完整，请返回重新选择');
     action.phase = 'ready'; action.quote = quote;
     const root = clear($('resource-fields-action-body')), field = quote.field, rate = fieldEffectiveYield(field);
-    root.append(resourceFieldRow(field), el('p', 'resource-fields-cost', rate === null ? '该田当前产量未同步，放弃后会失去其产出。' : '放弃后减少 ' + resourceFieldName(field.resourceId || '对应资源') + ' ' + resourceFieldsNumber(rate) + '/小时（当前有效基础产量）'),
+    root.append(resourceFieldReviewScope(action.account), resourceFieldRow(field), el('p', 'resource-fields-cost', rate === null ? '该田当前产量未同步，放弃后会失去其产出。' : '放弃后减少 ' + resourceFieldName(field.resourceId || '对应资源') + ' ' + resourceFieldsNumber(rate) + '/小时（当前有效基础产量）'),
       el('p', 'dim', '不需要舰队，不消耗汽油。放弃后释放这块田的占领名额。'),
       el('p', 'warn resource-fields-replacement-warning', '确认后停止持有这块资源田；需要重新出征才能再次占领。'));
     if (quote.automatic) root.append(el('p', 'warn', '自动占领仍开启，后续可能再次占领资源田。可到资源田配置中关闭自动占领。'));

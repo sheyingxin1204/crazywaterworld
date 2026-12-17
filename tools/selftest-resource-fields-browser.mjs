@@ -33,6 +33,7 @@ function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className
 function clear(node){node.textContent='';return node;}
 function smallButton(text){const button=$('ui-button').content.firstElementChild.cloneNode(true);button.textContent=text;return button;}
 let current='first',snapshot={connected:true,paused:false};const disconnected=new Set();
+const accounts=[{id:'first',label:'资源田测试角色',lastSeen:{worldName:'验收区服'}}];
 async function call(url,options){const r=await fetch(url,options);const data=await r.json();if(!r.ok)throw Error(data.error);return data;}
 ${script}
 maybeRefreshResourceFields();
@@ -249,6 +250,7 @@ try {
     await openManager(page); await page.locator('[data-resource-field="201"]').click(); await waitReady(page);
     assert.equal(await page.locator('dialog[open]').count(), 1, '确认复用同一弹窗');
     assert.equal(await page.locator('#resource-fields-manager').isVisible(), false);
+    assert.match(await dialog.textContent(), /操作角色 资源田测试角色 · 验收区服/);
     assert.match(await dialog.textContent(), /本次消耗 300 汽油/);
     assert.equal(await dialog.locator('input[value="2远征船"]').isDisabled(), true);
     const before = requests.filter(row => row.url.includes('/action')).length;
