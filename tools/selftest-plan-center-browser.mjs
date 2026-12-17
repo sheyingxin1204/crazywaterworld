@@ -7,14 +7,14 @@ const output=path.resolve('output/plan-center');fs.mkdirSync(output,{recursive:t
 try{for(const width of [1440,768,360,320]){
  const a='plan-a-'+width,b='plan-b-'+width,accounts=[a,b].map((id,index)=>({id,label:index?'方案乙船长':'方案甲船长',url:'wss://fixture.invalid',login:{},automation:{enabled:false,autoStart:false,paused:true},lastSeen:{nickname:'同名角色',worldId:index?2002:1001,worldName:index?'海岛2002服':'海岛1001服',level:33}}));saveStore({activeId:a,accounts});const settings=defaultSettings();Object.assign(settings.loop,{world:true,dailies:true});Object.assign(settings.building,{enabled:true,collect:true,upgrade:true});settings.gold.enabled=true;settings.schedule.seasonChest=true;settings.schedule.shop=true;settings.schedule.mail=true;settings.dailies.claimGift=true;settings.resources.diamondThreshold=77;settings.factory.demandPriority.reverse();saveAutomationSettings(a,settings,{revision:0});saveAutomationSettings(b,defaultSettings(),{revision:0});const baseline=loadAutomationSettings(a),other=loadAutomationSettings(b);const app=createConsole({port:0,protocol:{},resourceUpdates:false});let browser,activeWrite;
  try{
-  const base=await app.listen();browser=await chromium.launch({executablePath,headless:true});const page=await browser.newPage({viewport:{width,height:720},isMobile:width<600,hasTouch:width<600});page.setDefaultTimeout(15000);const errors=[],writes=[];let settingsReads=0,dropAfter=false,abortBefore=false,failRead=false,nextWrite=null,runningView=false,freezeRevision;page.on('pageerror',e=>errors.push(e.message));page.on('request',request=>{if(request.method()==='POST')writes.push({path:new URL(request.url()).pathname,account:new URL(request.url()).searchParams.get('account'),body:request.postDataJSON()});});
+  const base=await app.listen();browser=await chromium.launch({executablePath,headless:true});const page=await browser.newPage({viewport:{width,height:720},isMobile:width<600,hasTouch:width<600});page.setDefaultTimeout(15000);const errors=[],writes=[];let settingsReads=0,dropAfter=false,abortBefore=false,failRead=false,nextWrite=null,runningView=false,freezeRevision,nextAlphaRead;page.on('pageerror',e=>errors.push(e.message));page.on('request',request=>{if(request.method()==='POST')writes.push({path:new URL(request.url()).pathname,account:new URL(request.url()).searchParams.get('account'),body:request.postDataJSON()});});
   await page.route('**/api/settings?**',async route=>{
    if(route.request().method()==='GET'){settingsReads++;if(failRead)return route.fulfill({status:503,json:{error:'模拟回读失败'}});return route.continue();}
    if(abortBefore){abortBefore=false;await route.abort('failed');return;}
    const response=await route.fetch(),held=nextWrite;nextWrite=null;if(held){held.entered.resolve();await held.release.promise;}
    if(dropAfter){dropAfter=false;await route.abort('failed');}else await route.fulfill({response});held?.done.resolve();
   });
-  await page.route('**/api/loop?**',async route=>{const response=await route.fetch(),data=await response.json();data.running=runningView;if(freezeRevision!==undefined)data.settingsRevision=freezeRevision;await route.fulfill({response,json:data});});
+  await page.route('**/api/loop?**',async route=>{const response=await route.fetch(),data=await response.json();const isAlpha=new URL(route.request().url()).searchParams.get('account')===a;data.running=isAlpha&&runningView;const held=isAlpha?nextAlphaRead:null;if(held){nextAlphaRead=null;held.entered.resolve();await held.release.promise;}if(freezeRevision!==undefined)data.settingsRevision=freezeRevision;await route.fulfill({response,json:data});});
   await page.route('**/api/overview?**',async route=>{const id=new URL(route.request().url()).searchParams.get('account');await route.fulfill({json:{player:accounts.find(account=>account.id===id)?.lastSeen,resources:[],status:{connected:false,paused:true,looping:runningView}}});});
   const center=page.locator('#automation-root'),review=page.getByRole('dialog',{name:'计划变更预览',exact:true}),taskDialog=page.getByRole('dialog',{name:'任务配置详情',exact:true}),task=key=>center.locator('[data-plan-task="'+key+'"]');
   const reads=()=>settingsReads,posts=()=>writes.filter(write=>write.path==='/api/settings').length;
@@ -23,6 +23,29 @@ try{for(const width of [1440,768,360,320]){
   async function showAll(){await center.getByRole('navigation',{name:'任务分类'}).getByRole('button',{name:/^全部任务/}).click();await center.getByLabel('筛选任务',{exact:true}).selectOption('全部');}
   async function fit(dialog,height=720){for(const selector of ['.plan-dialog-heading','.plan-review-footer']){const r=await dialog.locator(selector).boundingBox();assert(r&&r.y>=0&&r.y+r.height<=height,'确认角色与操作不截断：'+selector+' '+JSON.stringify(r));}assert(await dialog.evaluate(node=>node.scrollWidth<=node.clientWidth));}
   await page.goto(base);await page.locator('#tabs [data-tab=automation]').click();await ready();assert.equal(await center.locator('.plan-scheme').count(),3);assert.equal(await center.getByRole('button',{name:/^我的配置/}).getAttribute('aria-pressed'),'true');assert.equal(writes.length,0);
+  runningView=true;
+  const oldPlanRead=gate();
+  nextAlphaRead=oldPlanRead;
+  const pendingPlan=page.evaluate(()=>refreshLoop());
+  try{
+   await oldPlanRead.entered.promise;
+   await page.evaluate(id=>selectLoadedAccount(id),b);
+   await ready();
+   await center.getByRole('button',{name:/^自己挑选/}).click();
+   await ready();await showAll();
+   const betaGift=task('dailies.claimGift').getByRole('switch');
+   assert.equal(await betaGift.isChecked(),Boolean(other.settings.dailies.claimGift));
+   assert.notEqual(other.settings.dailies.claimGift,baseline.settings.dailies.claimGift);
+   const betaIdentity=await center.locator('.plan-identity').innerText();
+   assert.match(betaIdentity,/方案乙船长.*海岛2002服/);
+   oldPlanRead.release.resolve();
+   await pendingPlan;
+   assert.equal(await betaGift.isChecked(),Boolean(other.settings.dailies.claimGift));
+   assert.equal(await center.locator('.plan-identity').innerText(),betaIdentity);
+   assert.equal(posts(),0,'切号和旧计划到达时不自动保存');
+  }finally{oldPlanRead.release.resolve();}
+  await page.evaluate(id=>selectLoadedAccount(id),a);await ready();
+  runningView=false;await page.evaluate(()=>refreshLoop());
   await center.getByRole('button',{name:/^自己挑选/}).click();await ready();await showAll();await center.getByLabel('筛选任务',{exact:true}).selectOption('已选');assert.equal(await center.locator('.plan-item').count(),7,'总控不得计入具体动作');assert.equal(await center.locator('[data-plan-task="loop.world"]').count(),0);
   await task('dailies.claimGift').getByRole('button',{name:'查看详情 每日免费赠礼',exact:true}).click();await taskDialog.waitFor();assert.match(await taskDialog.innerText(),/方案甲船长.*海岛1001服/);assert.match(await taskDialog.innerText(),/每日任务与奖励总开关 · 未选/);await fit(taskDialog);await taskDialog.getByRole('button',{name:'查看本角色日志',exact:true}).click();await page.locator('#journal-dialog').waitFor({state:'visible'});await page.keyboard.press('Escape');assert(await taskDialog.isVisible(),'内层日志关闭不关闭任务详情');assert(await page.locator('#journal-dialog').isHidden());await taskDialog.getByRole('button',{name:'定位条件',exact:true}).click();await page.locator('#config-field-dailies-enabled').waitFor({state:'visible'});assert.equal(await page.locator('#config-field-dailies-enabled').isChecked(),false);assert.equal(posts(),0,'定位条件不改变原开关');await page.locator('#tabs [data-tab=automation]').click();await ready();await task('dailies.claimGift').getByRole('button',{name:'查看详情 每日免费赠礼',exact:true}).click();await taskDialog.getByRole('switch',{name:'每日免费赠礼',exact:true}).click();assert.equal(loadAutomationSettings(a).settings.dailies.claimGift,true);await page.keyboard.press('Escape');await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='筛选任务');assert.equal(posts(),0);
   await center.getByRole('button',{name:/^我的配置/}).click();const swap=page.getByRole('dialog',{name:'替换本页草稿',exact:true});await swap.waitFor();await swap.getByRole('button',{name:'保留当前草稿',exact:true}).click();await center.getByLabel('筛选任务',{exact:true}).selectOption('全部');assert.equal(await task('dailies.claimGift').getByRole('switch').isChecked(),false);await center.getByRole('button',{name:/^我的配置/}).click();await swap.getByRole('button',{name:'确认替换草稿',exact:true}).click();await ready();assert.equal(posts(),0);assert.deepEqual(loadAutomationSettings(a),baseline);
