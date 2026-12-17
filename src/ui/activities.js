@@ -659,6 +659,18 @@ function activityPolicySummary(kind, settings) {
       settings.allowDiamonds ? '钻石补料已勾选，仍需满足全局权限、保留量及预算。' : '钻石补料关闭',
     ];
   } else return null;
+  const enabled = kind === 'sea-merchant' ? settings.merchant.enabled
+    : kind === 'guild-ship' ? settings.guildShip.enabled : settings.enabled;
+  if (enabled === false) lines.unshift('自动化总开关关闭，已选细项保留。');
+  if (kind === 'sea-merchant') {
+    const policy = settings.merchant;
+    if (policy.autoBuyPointers && !policy.autoSpeedUp) lines.push('指针使用关闭，当前不会自动购买指针。');
+    if (policy.autoBuyPointers && policy.pointerDailyDiamondLimit === 0) lines.push('购买指针预算为 0，暂停自动购买。');
+    if (policy.autoUpgrade && policy.upgradeDailyDiamondLimit === 0) lines.push('商船升级预算为 0，暂停自动升级。');
+  }
+  if (kind === 'week-order' && settings.allowDiamonds && !settings.autoSubmit) {
+    lines.push('自动交付关闭，已保留钻石补料选择。');
+  }
   summary.setAttribute('aria-label', '活动动作与消耗摘要');
   for (const text of lines) summary.append(el('p', '', text));
   return summary;

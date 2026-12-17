@@ -192,6 +192,7 @@ try {
     assert.equal(await panel.locator('[data-merchant-setting]').count(), 4);
     await chooseActivity('hero-raid');
     await panel.locator('.activity-policy-summary').getByText('订单使用库存物料，转盘抽奖使用英雄副本抽卡券。').waitFor();
+    await panel.locator('.activity-policy-summary').getByText('自动化总开关关闭，已选细项保留。', {exact:true}).waitFor();
     assert.equal(await panel.locator('[data-hero-raid-setting]').count(), 6);
 
     await page.locator('#activities-filter-active').click();
