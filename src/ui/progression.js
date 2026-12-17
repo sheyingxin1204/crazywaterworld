@@ -230,13 +230,20 @@ function renderManualPirateChoices(box, data) {
   setManualPirateChoices(data);
   box.textContent=data.reason || (!data.targets.some(t=>!t.reason) && (data.targets[0]?.reason || '暂无可挑战的海盗')) ||
     (!data.fleets.some(f=>!f.reason) && '暂无可出征的舰队') || '';
-  const unavailable = data.fleets.filter(fleet => fleet.reason);
-  if (unavailable.length) {
-    const details = el('details', 'pirate-fleet-reasons');
-    details.open = unavailable.length === data.fleets.length;
-    details.append(el('summary', '', '不可出征的舰队 · ' + unavailable.length));
+  const fuel = Number.isSafeInteger(data.fuel) && data.fuel >= 0 ? fmt(data.fuel) : '未同步';
+  const cost = Number.isSafeInteger(data.fuelPerFleet) && data.fuelPerFleet > 0 ? fmt(data.fuelPerFleet) : '未确认';
+  box.append(el('p', 'dim pirate-fuel-summary', '背包汽油 ' + fuel + ' · 单队每次出征用油 ' + cost));
+  for (const [kind, rows, title] of [
+    ['fleet', data.fleets, '不可出征的舰队'],
+    ['target', data.targets, '不可挑战的目标'],
+  ]) {
+    const unavailable = rows.filter(row => row.reason);
+    if (!unavailable.length) continue;
+    const details = el('details', 'pirate-' + kind + '-reasons');
+    details.open = unavailable.length === rows.length;
+    details.append(el('summary', '', title + ' · ' + unavailable.length));
     const list = el('ul');
-    for (const fleet of unavailable) list.append(el('li', '', fleet.name + ' · ' + fleet.reason));
+    for (const row of unavailable) list.append(el('li', '', row.name + ' · ' + row.reason));
     details.append(list);
     box.append(details);
   }

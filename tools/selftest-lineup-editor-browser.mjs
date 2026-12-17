@@ -101,6 +101,7 @@ try {
       if (url.pathname === '/api/trials/tasks') return respond({});
       if (url.pathname === '/api/pirates/hunt') return respond({
         targets: [{ name: '近海海盗', level: 1, location: '近海', targetKey: 'qa-target' }],
+        fuel: 25, fuelPerFleet: 3,
         fleets: [{ key: 'qa-ready', name: '第一舰队', durability: 90, needsPreset: true },
           { key: 'qa-busy', name: '第二舰队', reason: '舰队正在维修', durability: 0 }],
       });
@@ -467,6 +468,7 @@ try {
   await page.locator('#stage-start').click();
   await stageStart;
   const trialRow = page.locator('[data-trial-task="1"]').locator('xpath=ancestor::*[contains(@class,"progression-row")]');
+  await page.getByText('背包汽油 25 · 单队每次出征用油 3', { exact: true }).waitFor();
   await page.locator('.pirate-fleet-reasons summary').click();
   await page.getByText('第二舰队 · 舰队正在维修', { exact: true }).waitFor();
   await page.locator('#pirate-manual-target').selectOption('qa-target');

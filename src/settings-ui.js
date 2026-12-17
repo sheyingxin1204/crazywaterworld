@@ -545,14 +545,14 @@ const configGroups = [
     configField('schedule.tournamentDailyGift','擂台赛每日礼包','switch',{help:'默认关闭。只在擂台赛进行阶段按服务器记录每天领取 1 次，不参与投注和布阵。'}),
     configField('schedule.seasonChest','赛季宝箱用钥匙开启','switch',{help:'默认关闭。每箱消耗服务器指定的 3 把钥匙，每轮最多 5 箱，钥匙不足时等待，不花钻石，也不发起钥匙交换。钥匙在进入新赛季时清零，建议赛季内开启。'}),
   ] },
-  { id:'worldBoss',title:'世界Boss',category:'world',fields:[
+  { id:'worldBoss',title:'世界Boss',category:'world',description:'每日首战会派出舰队并按队消耗汽油。伤害奖励使用独立开关，可在首战派遣关闭时领取。',fields:[
     configField('worldBoss.enabled','每日首战自动派遣'),
     configField('schedule.worldBossRewards','自动领取伤害达标奖励','switch',{help:'随挂机领取已达到伤害档位的奖励。独立于每日首战自动派遣，关闭首战派遣后仍可领奖；开启领奖不会派出舰队。'}),
     configField('worldBoss.fleetIds','首战参与舰队','multi',{catalog:'expeditionFleets',selectAll:true,empty:'未选择，自动选一支空闲舰队',help:'勾选多支时一起派出符合条件的舰队，未选择时自动选一队。遵守统一任务顺序和在途保护。各队默认使用当前阵容，也可指定已保存的阵容。只切换英雄与阵型，各队英雄不能重复，返航后恢复原阵容。'}),
     configField('worldBoss.fleetPresets','各舰队出战阵容','fleetLineups',{parent:'worldBoss.fleetIds',wide:true}),
     configField('worldBoss.minDurabilityPercent','最低耐久','number',{unit:'%',help:'0表示不设百分比门槛，仍须有耐久。'}),
   ]},
-  { id:'fleet-dispatch',title:'舰队调度',category:'world',fields:[configField('fleetDispatch.priority','任务优先顺序','sortableOrder',{
+  { id:'fleet-dispatch',title:'舰队调度',category:'world',description:'优先级用于后续检查。任务争用同一队时，仍须核对占用、耐久和出征条件。调整顺序只保存设置。',fields:[configField('fleetDispatch.priority','任务优先顺序','sortableOrder',{
     wide:true,help:'从上到下检查，已出征舰队不抢占。有效城战时段预留优先；已启动首杀对较低优先级任务预留舰队，无目标后释放。巨轮跟随独立排序；当天世界Boss首战完成后释放舰队。',
     options: [['cityWar','城战接续'], ['pirateHunt','海盗首杀'], ['treasure','巨轮普通参战'], ['follow','巨轮跟随'],
       ['worldBoss','世界Boss首战'], ['radar','联盟情报'], ['silicon','硅矿采集'], ['resourceFields','资源田占领']],
