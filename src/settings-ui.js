@@ -837,8 +837,8 @@ function configRenderWeeklySummary() {
   const heading = el('div', 'config-feature-heading');
   heading.append(el('h3', '', '本期参与计划'), el('span', changed ? 'warn' : 'dim', changed ? '下方为当前草稿' : '已保存的配置'));
   root.append(heading);
-  const kind = ({ 6:'farm', 3:'pet', 4:'antique', 1:'order', 2:'forge', 5:'hero' })[data?.subjectId];
-  const cityWar = data?.subjectId === 7;
+  const kind = fresh ? ({ 6:'farm', 3:'pet', 4:'antique', 1:'order', 2:'forge', 5:'hero' })[data?.subjectId] : null;
+  const cityWar = fresh && data?.subjectId === 7;
   const enabled = kind && plan[kind + 'Enabled'];
   const target = kind ? plan[kind + 'Score'] : null;
   const byScore = kind && plan[kind + 'Stop'] === 'score';
@@ -864,8 +864,8 @@ function configRenderWeeklySummary() {
   const rows = el('dl', 'config-feature-grid');
   const scoreText = data?.mine?.scoreText ?? configWeeklyRankingNumber(data?.mine?.score);
   for (const [label,value] of [
-    ['服务器主题', data?.subjectName || '尚未同步'], ['参与状态', status],
-    ['最近读取积分', scoreText], ['停止目标', cityWar ? '查看联盟城战配置' : !kind ? '等待主题' : !byScore ? '全天参与' : knownTarget ? fmt(target) + ' 分' : '尚未填写有效积分'],
+    ['服务器主题', fresh ? data.subjectName || '尚未同步' : '等待服务器主题'], ['参与状态', status],
+    [fresh ? '最近读取积分' : '上次榜单积分', scoreText], ['停止目标', cityWar ? '查看联盟城战配置' : !kind ? '等待主题' : !byScore ? '全天参与' : knownTarget ? fmt(target) + ' 分' : '尚未填写有效积分'],
     ['目标进度', difference], ['自动领奖', draft.schedule.armsRaceRewards ? '开启，仅领取已达标奖励' : '关闭'],
   ]) {
     const row = el('div'); row.append(el('dt','',label),el('dd','',value)); rows.append(row);
@@ -876,7 +876,7 @@ function configRenderWeeklySummary() {
     const link = el('button','inline-link','查看联盟城战配置'); link.type = 'button';
     link.onclick = () => configFocusField('cityWar.enabled'); root.append(link);
   }
-  if (!fresh) root.append(el('p','dim','本期主题或积分尚待实时确认，可在下方刷新榜单。'));
+  if (!fresh) root.append(el('p','dim', (data?.subjectName ? '上次主题：' + data.subjectName + '。' : '') + '本期主题或积分尚待实时确认，可在下方刷新榜单。'));
 
 }
 
@@ -1139,7 +1139,7 @@ function configWeeklyRankingRender() {
   const mine = data.mine;
   const ownRank = Number.isSafeInteger(mine?.rank) && mine.rank > 0 ? '第 ' + mine.rank + ' 名' : '未返回';
   for (const [label, value] of [
-    ['当前主题', data.subjectName || '等待服务器主题'], ['本人名次', ownRank],
+    [expired || error ? '上次主题' : '当前主题', data.subjectName || '等待服务器主题'], ['本人名次', ownRank],
     ['本人积分', mine?.scoreText ?? configWeeklyRankingNumber(mine?.score)],
     ['结算时间（北京时间）', configWeeklyRankingTime(data.settleTime ?? data.endTime)],
   ]) {

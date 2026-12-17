@@ -66,10 +66,11 @@ try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   page.setDefaultTimeout(10000); page.on('pageerror', error => errors.push(error.message));
   let rankMode = 'active', rankCalls = 0, delayedRank = null, screenshotNames = false;
+  let nextTheme = false;
   let score = '9007199254740993', scoreText = '9,007,199,254,740,993';
   const rankData = account => ({ key: 'week-cross', label: '军备竞赛', scoreLabel: '积分', page: 1, totalPages: 1,
     checkedAt: Math.floor(Date.now()/1000), settleTime: Math.floor(Date.now()/1000)+3600, status: 'active', grouping: false,
-    subjectId: account === 'weekly-b' ? 2 : 3, subjectName: account === 'weekly-b' ? '装备打造' : '海兽培养', roomLevel: 4, reason: '',
+    subjectId: account === 'weekly-b' || nextTheme ? 2 : 3, subjectName: account === 'weekly-b' || nextTheme ? '装备打造' : '海兽培养', roomLevel: 4, reason: '',
     rows: [
       { rank: 1, name: screenshotNames ? '海风船长' : '<img src=x onerror=alert(1)>', playerId: '101', score: 99999999, level: 40, own: false },
       { rank: 2, name: screenshotNames ? '远航水手' : '长昵称测试玩家－海风与远航', playerId: '102', score: 88888888, level: 39, own: false },
@@ -221,6 +222,13 @@ try {
   });
   await ranking.locator('#config-weekly-ranking-status').getByText(/已到结算时间/).waitFor();
   assert.match(await planSummary.innerText(), /本期主题或积分尚待实时确认/);
+  assert.match(await planSummary.innerText(), /上次主题：海兽培养/);
+  assert.doesNotMatch(await planSummary.innerText(), /本期主题已勾选|培育消耗海兽物资/);
+  nextTheme = true; await refreshRanks.click(); await ranksReady();
+  await planSummary.getByText('装备打造', { exact:true }).waitFor();
+  assert.doesNotMatch(await planSummary.innerText(), /上次主题：海兽培养/);
+  assert.deepEqual(loadAutomationSettings('weekly-a'), beforeProgressChecks);
+  nextTheme = false;
   await page.evaluate(data => { configWeeklyRanking.data = data; configWeeklyRanking.at = Date.now(); configWeeklyRankingRender(); }, expiryData);
   console.log('通过：服务器主题和积分目标摘要、正常差额、达标、未知积分及结算过期状态明确');
   console.log('通过：军备竞赛页签唯一且合并领奖，广告位于日常行动之后，无时间输入并自动保存积分');
