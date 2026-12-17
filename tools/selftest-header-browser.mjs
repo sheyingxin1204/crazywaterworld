@@ -35,6 +35,15 @@ try{
    app.server.on('request',request=>{if(request.url.startsWith('/api/events'))streams++;});
    browser=await chromium.launch({executablePath,headless:true});const page=await browser.newPage({viewport:{width,height:720},isMobile:width<600,hasTouch:width<600});page.setDefaultTimeout(12000);
    page.on('pageerror',error=>errors.push(error.message));
+   await page.addInitScript(() => {
+    window.headerIntervalRegistrations = 0;
+    const schedule = window.setInterval;
+    window.setInterval = (...args) => {
+      window.headerIntervalRegistrations++;
+      return schedule(...args);
+    };
+   });
+
    await page.route('**/api/**',async route=>{
     const request=route.request(),url=new URL(request.url()),id=url.searchParams.get('account')||'header-a';
     if(request.method()==='POST')writes.push({path:url.pathname,account:id,body:request.postDataJSON()});
@@ -73,6 +82,38 @@ try{
    for(let round=0;round<3;round++){
     await page.locator('#tabs [data-tab=overview]').click();await page.locator('.report-row').first().waitFor();
     await page.locator('#tabs [data-tab=settings]').click();await page.locator('#config-field-building-collect').waitFor({state:'visible'});
+   }
+   if(width===1280||width===320){
+    const intervals=await page.evaluate(()=>window.headerIntervalRegistrations);
+    for(let round=0;round<3;round++){
+     const reached=await page.evaluate(()=>{
+      const destinations=[...document.querySelectorAll('#tabs [data-tab]')].filter(tab=>tab.dataset.tab!=='resources');
+      const opened=[];
+      for(const destination of destinations){
+       destination.click();
+       opened.push([destination.dataset.tab,document.body.dataset.page]);
+      }
+      for(const tab of document.querySelectorAll('[data-resource-tab]')){
+       tab.click();
+       opened.push([tab.dataset.resourceTab,document.body.dataset.page]);
+      }
+      for(const area of ['world-map-fleets','resource-fields-overview','silicon-overview','overview-task-groups']){
+       document.getElementById('island-root').dispatchEvent(new CustomEvent('overview-area',{detail:area}));
+       opened.push([area,document.body.dataset.area]);
+      }
+      document.querySelector('#tabs [data-tab="overview"]').click();
+      return opened;
+     });
+     assert.deepEqual(reached.map(([key])=>key).sort(),[
+      'overview','automation','settings','manual','stages','lineups','activities','account',
+      'guild','inventory','heroes','giftcodes','dailies',
+      'world-map-fleets','resource-fields-overview','silicon-overview','overview-task-groups',
+     ].sort());
+     for(const [expected,actual] of reached) assert.equal(actual,expected,'原导航入口正确落点');
+     await page.locator('.report-row').first().waitFor();
+    }
+    assert.equal(await page.evaluate(()=>window.headerIntervalRegistrations),intervals,'循环导航没有注册新的轮询定时器');
+    assert.equal(await page.locator('#world-map').count(),1,'循环导航保留同一个地图实例');
    }
    assert.equal(streams,1,'切页不创建第二份事件订阅');assert.deepEqual(writes,[],'查看和定位不写配置');
    await page.locator('#tabs [data-tab=overview]').click();await page.locator('.report-row').first().waitFor();if(await page.locator('.report-all').isVisible())await page.locator('.report-all').click();
