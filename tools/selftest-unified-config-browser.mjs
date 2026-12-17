@@ -134,6 +134,24 @@ try {
     await page.evaluate(() => { configEditor.saving = true; configUpdateState(); configEditor.saving = false; configUpdateState(); });
     assert.equal(await overview.getByRole('button', { name: '查看执行预览' }).evaluate(node => node === document.activeElement), true, '概览刷新后保留键盘焦点');
     const beforePreviewNavigation = loadAutomationSettings('config-a').revision;
+    const originalTreasureDraft = await page.evaluate(() => {
+      const original = structuredClone(configEditor.draft);
+      Object.assign(configEditor.draft.treasure, { marchSpeedUp:true, outboundSpeedUp:true, dailyDiamondLimit:0 });
+      configEditor.draft.resources.allowDiamonds = false;
+      configUpdateState();
+      return original;
+    });
+    await overview.getByRole('button', { name:'去程预算为 0，暂停去程加速，去设置' }).waitFor();
+    await overview.getByRole('button', { name:'钻石总开关关闭，巨轮无法自动加速，去设置' }).click();
+    await page.locator('#config-field-resources-allowDiamonds').waitFor({state:'visible'});
+    await page.evaluate(original => {
+      configEditor.draft = original;
+      configActivate('world');
+      configActivateGroup('treasure');
+      configUpdateState();
+    }, originalTreasureDraft);
+    assert.equal(loadAutomationSettings('config-a').revision, beforePreviewNavigation, '定位资源权限不保存或放宽权限');
+
     await overview.getByRole('button', { name: '查看执行预览' }).click();
     assert.equal(await page.locator('#config-preview-scope').inputValue(), 'module:treasure');
     assert.equal(await page.locator('#config-preview').evaluate(node => node === document.activeElement), true);

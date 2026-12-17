@@ -955,6 +955,13 @@ function configRenderTreasureSummary() {
     }
   }
   if (plan.enabled && !plan.qualities.length) issues.push(['未选常规货轮类型，常规派遣与跟随暂停', 'treasure.qualities']);
+  if (plan.enabled && plan.personalProgressLimit === 0) issues.push(['个人进度上限为 0，暂停新派遣', 'treasure.personalProgressLimit']);
+  if (plan.enabled && plan.marchSpeedUp && (plan.outboundSpeedUp || plan.returnSpeedUp)) {
+    if (!draft.resources.allowDiamonds) issues.push(['钻石总开关关闭，巨轮无法自动加速', 'resources.allowDiamonds']);
+    else if (draft.resources.diamondDailyLimit === 0) issues.push(['全局每日钻石预算为 0，巨轮无法自动加速', 'resources.diamondDailyLimit']);
+    if (plan.outboundSpeedUp && plan.dailyDiamondLimit === 0) issues.push(['去程预算为 0，暂停去程加速', 'treasure.dailyDiamondLimit']);
+    if (plan.returnSpeedUp && plan.returnDailyDiamondLimit === 0) issues.push(['回城预算为 0，暂停回城加速', 'treasure.returnDailyDiamondLimit']);
+  }
   if (issues.length) {
     const list = el('ul', 'treasure-summary-issues');
     for (const [message, key] of issues) {
