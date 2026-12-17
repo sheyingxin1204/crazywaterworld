@@ -26,7 +26,8 @@ async function geometry(page,context){
   return layout;
 }
 try{
- for(const width of [1672,1440,1280,1024,768,390,360,320]){
+ const widths=process.env.CW_HEADER_ZOOM_ONLY==='1'?[1280]:[1672,1440,1280,1024,768,390,360,320];
+ for(const width of widths){
   saveStore({activeId:'header-a',accounts});const app=createConsole({port:0,protocol:{},resourceUpdates:false});let browser,releaseCompatibility;
   try{
    const base=await app.listen(),loop=await fetch(base+'/api/loop?account=header-a').then(response=>response.json());
@@ -44,7 +45,7 @@ try{
     };
    });
 
-   await page.route('**/api/**',async route=>{
+   const serveFixture=async route=>{
     const request=route.request(),url=new URL(request.url()),id=url.searchParams.get('account')||'header-a';
     if(request.method()==='POST')writes.push({path:url.pathname,account:id,body:request.postDataJSON()});
     if(url.pathname==='/api/accounts'){await route.fulfill({json:{activeId:noAccounts?null:'header-a',accounts:noAccounts?[]:accounts.map(account=>({...describeAccount(account),status:account.id==='header-a'?status:{connected:false,paused:true}}))}});return;}
@@ -54,7 +55,8 @@ try{
     if(url.pathname==='/api/loop/stop'){status={...status,looping:false};await route.fulfill({json:{status}});return;}
     if(url.pathname==='/api/accounts/pause'&&request.method()==='POST'){assert.equal(request.postDataJSON().paused,true,'快捷入口只能暂停，不能启动');status={...status,paused:true,connected:false,looping:false};await route.fulfill({json:status});return;}
     await route.continue();
-   });
+   };
+   await page.route('**/api/**',serveFixture);
    await page.goto(base);await page.locator('#account-picker-title').filter({hasText:'页头甲'}).waitFor();await page.locator('.report-row').first().waitFor();
    await page.screenshot({path:path.join(output,'home-top-'+width+'.png'),animations:'disabled'});
    if(width>=1024)assert(await page.locator('.connection').evaluate(node=>node.getBoundingClientRect().height<=220),'宽屏海报应压缩到约210px');
@@ -156,6 +158,55 @@ try{
      await legacy.locator('#home-root .report-title').waitFor({state:'visible'});
      assert(await legacy.locator('.connection').evaluate(node=>!!node.closest('header')),'缺少新布局槽位时保留旧结构');
      assert.equal(await legacy.locator('#account').count(),1);assert.deepEqual(legacyErrors,[]);await legacy.close();
+   }
+   if(width===1280){
+    noAccounts=false;
+    status={connected:true,paused:false,looping:true,state:'READY',loopStopping:false};
+    const writesBeforeZoom=writes.length;
+    const zoomProfile=fs.mkdtempSync(path.join(directory,'chrome-zoom-'));
+    const chrome=['C:/Program Files/Google/Chrome/Application/chrome.exe',executablePath].find(fs.existsSync);
+    let zoomContext;
+    try {
+     zoomContext=await chromium.launchPersistentContext(zoomProfile,{executablePath:chrome,headless:true,viewport:null,args:['--window-size=1280,900']});
+     const zoomPage=zoomContext.pages()[0];
+     const zoomCdp=await zoomContext.newCDPSession(zoomPage);
+     const zoomScreenshot=async name=>{
+      const {data}=await zoomCdp.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+      fs.writeFileSync(path.join(output,name),Buffer.from(data,'base64'));
+     };
+
+     zoomPage.on('pageerror',error=>errors.push(error.message));
+     await zoomPage.route('**/api/**',serveFixture);
+     await zoomPage.goto(base);
+     await zoomPage.locator('.report-row').first().waitFor();
+     const before=await zoomPage.evaluate(()=>({ratio:devicePixelRatio,width:innerWidth}));
+     const appearance=await zoomContext.newPage();
+     await appearance.goto('chrome://settings/appearance');
+     await appearance.getByRole('combobox',{name:/^(网页缩放|页面缩放|Page zoom)$/i}).selectOption({label:'125%'});
+     await appearance.close();
+     await zoomPage.waitForFunction(value=>Math.abs(devicePixelRatio/value.ratio-1.25)<0.02&&innerWidth<value.width,before);
+     assert.equal(await zoomPage.evaluate(()=>visualViewport.scale),1,'网页缩放不依赖捏合缩放');
+     await zoomPage.locator('#console-quick-open').click();
+     await zoomPage.locator('#console-quick-query').fill('自动领取产出');
+     await zoomPage.getByRole('option').filter({hasText:'自动领取产出'}).first().click();
+     await zoomPage.locator('#config-field-building-collect').waitFor({state:'visible'});
+     await zoomPage.evaluate(()=>scrollTo({top:900,behavior:'instant'}));
+     await geometry(zoomPage,'Chrome 125% 网页缩放');
+     await zoomScreenshot('chrome-125-config.png');
+     await zoomPage.locator('#config-history-open').click();
+     const history=zoomPage.locator('#config-history-dialog');
+     const closeHistory=history.getByRole('button',{name:'关闭',exact:true});
+     await closeHistory.waitFor();
+     assert(await closeHistory.evaluate(node=>{const r=node.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight&&r.left>=0&&r.right<=innerWidth;}));
+     await history.evaluate(async node=>{await Promise.all(node.getAnimations().map(animation=>animation.finished));});
+     await zoomScreenshot('chrome-125-history.png');
+     await closeHistory.click();
+     await zoomPage.locator('.profile-menu-trigger').click();
+     await zoomPage.locator('#profile-pause-loop').waitFor({state:'visible'});
+     assert(await zoomPage.locator('#profile-pause-loop').evaluate(node=>{const r=node.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight;}));
+     assert.equal(writes.length,writesBeforeZoom,'缩放、导航、查看历史及打开停止菜单均不提交');
+     console.log('通过：独立 Chrome 实际 125% 缩放下导航、字段定位、配置历史关闭及暂停入口可达');
+    } finally {await zoomContext?.close();}
    }
    assert.deepEqual(errors,[]);assert.equal(connections,0);
    console.log('通过：'+width+'px 首页与内页滚动导航、原控件与间隔保留、三轮订阅、暂停保留连接及断开快捷入口');
