@@ -37,6 +37,7 @@ class Element {
   setAttribute(key, value) { this.attributes.set(key, String(value)); }
   getAttribute(key) { return this.attributes.get(key); }
   removeAttribute(key) { this.attributes.delete(key); }
+  closest(selector) { if (selector === '[data-lineup-preset]' && this.dataset.lineupPreset !== undefined) return this; return this.parent?.closest?.(selector) ?? null; }
   contains(node) { return this === node || this.children.some(item => item.contains?.(node)); }
   querySelectorAll(selector) {
     const matches = node => {

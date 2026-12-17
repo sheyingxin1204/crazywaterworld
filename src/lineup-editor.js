@@ -269,6 +269,8 @@ function renderSavedLineups(account) {
   const state = savedLineupState(account);
   const active = host.contains(document.activeElement) ? document.activeElement : null;
   const focusLabel = active?.getAttribute('aria-label');
+  const focusPreset = active?.closest('[data-lineup-preset]')?.dataset.lineupPreset;
+  const revision = state.saved?.revision;
   const selection = active && typeof active.selectionStart === 'number' ? [active.selectionStart, active.selectionEnd] : null;
   clear(host); host.dataset.owner = account;
   const toolbar = el('div', 'bar');
@@ -313,8 +315,13 @@ function renderSavedLineups(account) {
     edit.setAttribute('aria-label', '编辑阵容 ' + preset.name);
     remove.setAttribute('aria-label', '删除阵容 ' + preset.name);
     edit.onclick = () => openSavedLineupEditor(account, preset);
-    remove.onclick = () => openConfirm('删除阵容', [el('p', '', '删除「' + preset.name + '」并清除它的自动挑战绑定。'), el('p', 'dim', usage)], async () => {
+    remove.onclick = () => openConfirm('删除阵容', [
+      el('p', '', '删除「' + preset.name + '」并清除它的自动挑战绑定。'),
+      el('p', 'dim', (accounts.find(row => row.id === account)?.label || '当前角色') + ' · 阵容编号 ' + preset.id),
+      el('p', 'dim', usage),
+    ], async () => {
       if (account !== current) return;
+      if (state.saved?.revision !== revision) throw new Error('阵容或绑定已更新，请重新查看后再删除。');
       const data = await mutateSavedLineups(account, '/api/lineup-presets/delete', { id: preset.id });
       if (!data) return;
       state.drafts.delete(preset.id);
@@ -343,7 +350,8 @@ function renderSavedLineups(account) {
   filter();
   host.append(list);
   if (focusLabel) {
-    const target = [...host.querySelectorAll('[aria-label]')].find(item => item.getAttribute('aria-label') === focusLabel);
+    const target = [...host.querySelectorAll('[aria-label]')].find(item =>
+      item.getAttribute('aria-label') === focusLabel && item.closest('[data-lineup-preset]')?.dataset.lineupPreset === focusPreset);
     target?.focus({ preventScroll: true });
     if (selection && target?.setSelectionRange) target.setSelectionRange(...selection);
   }
