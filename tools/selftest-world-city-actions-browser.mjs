@@ -5,6 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
 
+const screenshotDirectory=path.resolve('output/world-city-review');
+fs.mkdirSync(screenshotDirectory,{recursive:true});
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-city-actions-browser-'));
 process.env.CW_DATA_DIR = directory;
 process.env.CW_CONFIG_PACK = path.join(directory, 'config.json');
@@ -381,9 +383,11 @@ try {
       await closeCity(); ownFleets[0].status = '行军中';
     }
     assert.equal(await page.locator('#world-map-notes').innerText(), '情报未同步');
+    await page.screenshot({path:path.join(screenshotDirectory,'map-'+width+'.png'),animations:'disabled'});
     await openCity(12);
     await cancelWar.click();
     await page.locator('#modal').waitFor({state:'visible'});
+    await page.screenshot({path:path.join(screenshotDirectory,'confirmation-'+width+'.png'),animations:'disabled'});
     const beforeRefreshFailure = posts.length;
     const failOverview = route => route.fulfill({ status: 503, json: { error: '验收模拟断线' } });
     await page.route('**/api/world/overview?*', failOverview);
