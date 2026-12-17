@@ -68,6 +68,11 @@ function activityNow() {
   return activitiesData?.serverNow ? activitiesData.serverNow + (Date.now() - activitiesReceivedAt) / 1000 : Date.now() / 1000;
 }
 
+const activityDay = seconds => Math.floor((seconds + 8 * 3600) / 86400);
+function activitySnapshotDayIsCurrent(data = activitiesData) {
+  return !Number.isFinite(data?.serverNow) || activityDay(data.serverNow) === activityDay(activityNow());
+}
+
 const activityKinds = {
   limited: { tag: '限时', group: '限时活动' },
   weekly: { tag: '周期', group: '周期活动' },
@@ -435,7 +440,7 @@ function renderActivityTask(box, row, task) {
   const spinInput = task.key === 'compassSpin' ? spinCountInput(account) : null;
   button.onclick = async () => {
     if (button.disabled || account !== current || snapshot.paused || disconnected.has(account) || pendingActivities.has(key)) return;
-    if (activitiesData !== renderedData || activityLifecycle(row) !== 'active' || activitiesData.catalogOnly) { refreshActivities(); return; }
+    if (activitiesData !== renderedData || !activitySnapshotDayIsCurrent() || activityLifecycle(row) !== 'active' || activitiesData.catalogOnly) { refreshActivities(); return; }
     if (task.key === 'weekOrderSubmit') { confirmWeekOrderAction('submit', {}, row); return; }
     const spinCount = spinInput ? spinInput.valueAsNumber : undefined;
     if (spinInput && !spinInput.checkValidity()) { reportError(new Error('抽奖券张数必须是 1 到 ' + spinInput.max + ' 的整数'), '风水罗盘抽奖'); return; }
@@ -1099,7 +1104,7 @@ function renderActivityOrder(activity) {
 
 function confirmWeekOrderAction(action, payload = {}, activity) {
   const account = activitiesAccount, data = activitiesData, order = data?.order;
-  const ready = () => activitiesData === data && !data?.catalogOnly
+  const ready = () => activitiesData === data && !data?.catalogOnly && activitySnapshotDayIsCurrent(data)
     && (!activity || activityLifecycle(activity) === 'active');
   if (!order || account !== current || !ready()) return;
   const row = order.materials.find(item => item.id === payload.itemId);
@@ -1237,11 +1242,12 @@ async function refreshActivities() {
       || (data.activities.length ? '' : '当前没有已下发的限时或周期活动');
     render(false);
     if (selectedActivity === 'pirates') refreshProgression('pirate-board');
-    const boundaries = data.activities.flatMap(row => [row.startTime, row.endTime]).filter(time => time > activityNow());
+    const currentTime = activityNow();
+    const boundaries = data.activities.flatMap(row => [row.startTime, row.endTime]).filter(time => time > currentTime);
+    if (data.activities.length) boundaries.push((activityDay(currentTime) + 1) * 86400 - 8 * 3600);
     if (boundaries.length) activityExpiryTimer = setTimeout(() => {
-      renderActivityTabs();
-      refreshActivities();
-    }, Math.min(2147483647, Math.max(1, Math.ceil((Math.min(...boundaries) - activityNow()) * 1000))));
+      if (isCurrent() && !$('tab-activities').classList.contains('hidden')) void refreshActivities();
+    }, Math.min(2147483647, Math.max(1, Math.ceil((Math.min(...boundaries) - currentTime) * 1000))));
   } catch {
     liveSettled = true;
     if (!isCurrent()) return;

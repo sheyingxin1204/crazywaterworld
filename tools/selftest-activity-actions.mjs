@@ -90,6 +90,7 @@ function orderUiFixture(order) {
   let refreshes = 0;
   const context = {
     activitiesData: { order }, activitiesAccount: 'merchant-test', current: 'merchant-test',
+    activitySnapshotDayIsCurrent: () => true,
     snapshot: { paused: false }, disconnected: new Set(), pendingActivities: new Set(),
     $(id) {
       if (!nodes.has(id)) nodes.set(id, element('div'));

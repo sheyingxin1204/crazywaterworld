@@ -67,7 +67,8 @@ try {
     page.on('pageerror', error => errors.push(error.message));
     page.on('request', request => { if (request.method() === 'POST') writes.push(new URL(request.url()).pathname); });
     let failLive = false, expireLive = false;
-    let visitedPirateBoard = false;
+    let visitedPirateBoard = false, crossingMidnight = false, nextDay = false;
+    const midnight = Date.parse('2026-12-18T00:00:00+08:00') / 1000;
     await page.route('**/api/**', async route => {
       const url = new URL(route.request().url()), account = url.searchParams.get('account') || 'activity-a';
       if (url.pathname === '/api/pirates/board') {
@@ -79,6 +80,12 @@ try {
         if (failLive && url.pathname === '/api/activities') return route.fulfill({ status: 503, json: { error: '模拟同步失败' } });
         const data = activityData(account);
         if (expireLive) data.activities[0].endTime = now - 1;
+        if (crossingMidnight) {
+          data.serverNow = midnight + (nextDay ? 2 : -3);
+          Object.assign(data.activities[0], { startTime: midnight - 3600, endTime: midnight + 3600, taskKeys:['festivalSign'] });
+          data.eventTasks = [{key:'festivalSign',label:'联动签到',enabled:false}];
+          data.status[data.activities[0].id] = { lines: [nextDay ? '今天尚未签到' : '昨天的测试日已签到'] };
+        }
         return route.fulfill({ json: { ...data, catalogOnly: url.pathname.endsWith('/catalog') } });
       }
       if (url.pathname === '/api/overview') return route.fulfill({ json: { player: { nickname: '活动验收船长', level: 33 },
@@ -222,6 +229,20 @@ try {
     await panel.locator('#activity-state').filter({ hasText: /^已结束$/ }).waitFor();
     assert.equal(await panel.locator('[data-activity-run]:enabled').count(), 0);
     expireLive = false;
+    crossingMidnight = true;
+    await page.clock.install();
+    await page.locator('#activities-refresh').click();
+    await chooseActivity('live-甲');
+    await panel.getByText('昨天的测试日已签到', {exact:true}).waitFor();
+    await page.evaluate(() => { window.legacySignButton = document.querySelector('[data-activity-run="festivalSign"]'); });
+    const beforeMidnightWrites = writes.length;
+    nextDay = true;
+    await page.clock.fastForward(5000);
+    await panel.getByText('今天尚未签到', {exact:true}).waitFor();
+    assert.equal(await panel.getByText('昨天的测试日已签到', {exact:true}).count(), 0);
+    await page.evaluate(() => window.legacySignButton.click());
+    assert.equal(writes.length, beforeMidnightWrites, '换日后的旧签到入口不能提交');
+    crossingMidnight = false;
     visitedPirateBoard = true;
     const pirateRead = page.waitForResponse(response => new URL(response.url()).pathname === '/api/pirates/board');
     await chooseActivity('pirates'); await pirateRead;
