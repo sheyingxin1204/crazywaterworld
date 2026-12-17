@@ -45,12 +45,13 @@ try{
   browser=await chromium.launch({executablePath,headless:true});
   for(const width of [1440,360,320]){
     const state={codes:['FIRST','SECOND'],accounts:ids.map((id,index)=>({id,title:index?'兑换验收乙':'兑换验收甲',paused:false,running:false,connected:true,counts:{},total:0,available:index?1:2,autoRedeem:false}))};
-    const manualWrites=[];
+    const manualWrites=[],posts=[];
     const channels=Array.from({length:24},(_,index)=>({id:'channel-'+index,name:'测试礼包渠道 '+index,url:'https://example.invalid/source/'+index,enabled:true}));
     const context=await browser.newContext({viewport:{width,height:900},isMobile:width<600,hasTouch:width<600,acceptDownloads:true});
     const page=await context.newPage();page.setDefaultTimeout(12000);page.on('pageerror',error=>errors.push(error.message));
     await page.route('**/api/**',async route=>{
       const request=route.request(),url=new URL(request.url()),account=url.searchParams.get('account')||'gift-a';
+      if(request.method()==='POST')posts.push(url.pathname);
       const reply=json=>route.fulfill({json});
       if(url.pathname==='/api/gift-codes/accounts')return reply({accounts:state.accounts});
       if(url.pathname==='/api/gift-codes/initial')return reply({tryCodes:state.codes,available:state.codes.length,total:state.codes.length,channels,
@@ -119,7 +120,8 @@ try{
     await page.locator('#gift-batch-dialog').waitFor({state:'hidden'});
     assert.deepEqual(manualWrites,[{confirm:true,codes:['ALPHA','BETA'],expiresAt:null}]);
     if(width===320)await page.setViewportSize({width,height:900});
-    const before=redeems.length;
+    const before=redeems.length, beforeLogCrossPage=posts.length;
+    const activeBefore=await page.evaluate(()=>current);
     await page.locator('#gift-select-all').click();
     await page.locator('#gift-target-summary').getByText('本次范围 2 个账号 · 预计 3 次兑换').waitFor();
     const dialog=page.locator('#gift-redeem-dialog'),confirm=page.locator('#gift-redeem-confirm');
@@ -132,6 +134,18 @@ try{
     await page.locator('#gift-redeem-cancel').click();
     assert.equal(await page.locator('#gift-account-list input:checked').count(),2);
     assert.equal(redeems.length,before);
+    await page.evaluate(()=>{
+      appendLog({id:90001,t:Date.now(),level:'info',account:'gift-a',message:'隔离验收日志甲'});
+      appendLog({id:90002,t:Date.now()+1,level:'info',account:'gift-b',message:'隔离验收日志乙'});
+    });
+    await page.locator('#logs-open').click();
+    await page.locator('#log-account-tabs [data-log-account="gift-b"]').click();
+    await page.locator('#log').getByText('隔离验收日志乙',{exact:true}).waitFor();
+    assert.equal(await page.locator('#log').getByText('隔离验收日志甲',{exact:true}).isVisible(),false);
+    await page.locator('#logs-close').click();
+    assert.equal(await page.evaluate(()=>current),activeBefore,'日志筛选不切换控制台角色');
+    assert.equal(await page.locator('#gift-account-list input:checked').count(),2,'取消并查看日志保留原兑换范围');
+    assert.equal(posts.length,beforeLogCrossPage,'选择、预览、取消和日志筛选不写入任何配置或兑换');
     await page.locator('#gift-code-start').click();
     await page.waitForFunction(()=>!document.getElementById('gift-redeem-confirm').disabled);
     await page.evaluate(()=>activateConsolePage(document.querySelector('#tabs [data-tab=automation]')));

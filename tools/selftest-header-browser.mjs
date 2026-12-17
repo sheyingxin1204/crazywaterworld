@@ -142,6 +142,22 @@ try{
    assert(await page.evaluate(()=>window.headerTestNodes.every(node=>document.getElementById(node.id)===node)),'停止与版本状态变化也不重建原控件');
    noAccounts=true;await page.reload();await page.locator('#home-profile .empty-actions').waitFor({state:'visible'});
    assert.equal(await page.locator('#loop-every').count(),1);assert.equal(await page.locator('#account').count(),1);assert.equal(await page.locator('#profile-pause-loop').count(),0);
+   if(width===1280||width===320){
+    const previousWrites=writes.length;
+    await page.locator('#home-profile .empty-actions').getByRole('button',{name:'添加账号',exact:true}).click();
+    await page.getByRole('dialog',{name:'添加账号',exact:true}).waitFor();
+    await page.locator('#account-add-close').click();
+    await page.locator('#account-add-dialog').waitFor({state:'hidden'});
+    await page.locator('#tabs [data-tab="overview"]').click();
+    const choosing=page.waitForEvent('filechooser');
+    await page.locator('#home-profile .empty-actions').getByRole('button',{name:'导入备份',exact:true}).click();
+    const fileChooser=await choosing;
+    await fileChooser.setFiles([]);
+    assert.equal(await page.locator('#import-accounts-file').evaluate(node=>node.files.length),0);
+    assert.equal(await page.evaluate(()=>current),null);
+    assert.equal(writes.length,previousWrites,'空账号打开添加再退出、导入不选文件均不发送写请求');
+   }
+
    await page.screenshot({path:path.join(output,'empty-'+width+'.png'),animations:'disabled'});
    if(width===1280){
      const legacy=await browser.newPage({viewport:{width:1280,height:720}}),legacyErrors=[];legacy.on('pageerror',error=>legacyErrors.push(error.message));
