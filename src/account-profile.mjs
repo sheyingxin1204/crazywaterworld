@@ -258,7 +258,27 @@ function projectMuseum(reply, observedAt) {
         endTime: profileInteger(ownField(expedition, 'endTime'), { zero: true }),
       } };
   }), stage => stage.stageId);
-  return { stages, source: 'game', observedAt };
+  const rawExhibitions = ownField(reply, 'exhibitions');
+  const exhibitions = rawExhibitions == null ? null : unique(list(rawExhibitions).map(exhibition => {
+    const exhibitionId = number(ownField(exhibition, 'exhibitionId'));
+    if (exhibitionId === null || exhibitionId === 0) throw invalid();
+    const rawCases = ownField(exhibition, 'cases');
+    return { exhibitionId, level: number(ownField(exhibition, 'level')),
+      cases: rawCases == null ? null : unique(list(rawCases).map(item => {
+        const caseIndex = number(ownField(item, 'caseIndex'));
+        if (caseIndex === null || caseIndex === 0) throw invalid();
+        const unlocked = ownField(item, 'unlocked');
+        return { caseIndex, level: number(ownField(item, 'level')),
+          unlocked: typeof unlocked === 'boolean' ? unlocked : null,
+          antiqueId: text(ownField(item, 'antiqueId')),
+          popularity: profileInteger(ownField(item, 'popularity'), { zero: true }),
+          upgradeFinishTime: profileInteger(ownField(item, 'upgradeFinishTime'), { zero: true }) };
+      }), item => item.caseIndex) };
+  }), exhibition => exhibition.exhibitionId);
+  return { stages, exhibitions, popularity: profileInteger(ownField(reply, 'popularity'), { zero: true }),
+    topPopularity: profileInteger(ownField(reply, 'topPopularity'), { zero: true }),
+    uncollectedRevenue: profileInteger(ownField(reply, 'uncollectedRevenue'), { zero: true }),
+    revenueLastSettleTime: profileInteger(ownField(reply, 'revenueLastSettleTime'), { zero: true }), source: 'game', observedAt };
 }
 function projectInventory(itemsReply, resourcesReply, config, observedAt) {
   // Existing game.mjs reads AllItemResponse.items[].num and AllResourceResponse.list[].amount.

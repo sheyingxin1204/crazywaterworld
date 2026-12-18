@@ -619,6 +619,40 @@ function GroupDetails({
   if (id === "museum")
     return (
       <>
+        <Facts
+          values={[
+            ["当前人气", show(data.popularity)],
+            ["历史最高人气", show(data.topPopularity)],
+            ["未领取收益", show(data.uncollectedRevenue)],
+            ["收益上次结算时间", gameSeconds(data.revenueLastSettleTime)],
+          ]}
+        />
+        <p>
+          {data.exhibitions === null
+            ? "展区资料未返回"
+            : `已返回 ${rows(data.exhibitions).length} 个展区`}
+        </p>
+        <DataTable
+          title="博物馆展柜"
+          headings={["展区", "展柜", "等级", "开放状态", "展品编号", "人气"]}
+          data={rows(data.exhibitions).flatMap((exhibition) =>
+            rows(exhibition.cases).map((item) => ({
+              key: `${show(exhibition.exhibitionId)}-${show(item.caseIndex)}`,
+              cells: [
+                show(exhibition.exhibitionId),
+                show(item.caseIndex),
+                show(item.level),
+                item.unlocked === true
+                  ? "已开放"
+                  : item.unlocked === false
+                    ? "未开放"
+                    : "未知",
+                item.antiqueId === "" ? "未展示" : show(item.antiqueId),
+                show(item.popularity),
+              ],
+            })),
+          )}
+        />
         <p>探险结束时间来自游戏记录，到时仍需核对结算结果。</p>
         <DataTable
           title="博物馆探险"

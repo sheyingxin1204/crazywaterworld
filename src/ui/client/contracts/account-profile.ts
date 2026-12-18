@@ -261,6 +261,11 @@ function dataValid(id: ProfileGroupId, data: Record<string, unknown>): boolean {
     );
   if (id === "museum")
     return (
+      (data.exhibitions === null || records(data.exhibitions)) &&
+      nullableQuantity(data.popularity) &&
+      nullableQuantity(data.topPopularity) &&
+      nullableQuantity(data.uncollectedRevenue) &&
+      nullableQuantity(data.revenueLastSettleTime) &&
       records(data.stages) &&
       data.stages.every(
         (stage) =>

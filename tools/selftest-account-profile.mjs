@@ -208,10 +208,25 @@ assert.equal(profileInteger(-1, { zero: true }), null); assert.equal(profileInte
   const ready = await f.refresh(['museum']);
   assert.equal(ready.snapshot.groups.museum.data.stages[0].stageId, 1);
   f.state.time += 2_000;
+  f.state.hook = name => name === 'MuseumInfoRequest' ? {
+    exploreStages: [], popularity: '9007199254740995', uncollectedRevenue: '0',
+    exhibitions: [{ exhibitionId: 1, level: 2, cases: [{ caseIndex: 1, antiqueId: '', unlocked: true }] }],
+  } : undefined;
+  const exhibit = await f.refresh(['museum']);
+  assert.equal(exhibit.snapshot.groups.museum.data.popularity, '9007199254740995');
+  assert.equal(exhibit.snapshot.groups.museum.data.uncollectedRevenue, '0');
+  assert.equal(exhibit.snapshot.groups.museum.data.exhibitions[0].cases[0].antiqueId, '');
+  assert.equal(exhibit.snapshot.groups.museum.data.exhibitions[0].cases[0].level, null);
+  f.state.time += 2_000;
+  f.state.hook = name => name === 'MuseumInfoRequest' ? { exploreStages: [], exhibitions: [{ exhibitionId: 1, cases: [{ caseIndex: 1 }, { caseIndex: 1 }] }] } : undefined;
+  const invalidExhibit = await f.refresh(['museum']);
+  assert.equal(invalidExhibit.snapshot.groups.museum.status, 'failed');
+  assert.deepEqual(invalidExhibit.snapshot.groups.museum.data, exhibit.snapshot.groups.museum.data);
+  f.state.time += 2_000;
   f.state.hook = name => name === 'MuseumInfoRequest' ? {} : undefined;
   const failed = await f.refresh(['museum']);
   assert.equal(failed.snapshot.groups.museum.status, 'failed');
-  assert.deepEqual(failed.snapshot.groups.museum.data, ready.snapshot.groups.museum.data);
+  assert.deepEqual(failed.snapshot.groups.museum.data, exhibit.snapshot.groups.museum.data);
 }
 // Equipment remains locked below its configured level and never sends a query.
 {
