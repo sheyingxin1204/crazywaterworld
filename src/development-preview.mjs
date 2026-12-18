@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { HERO_GROWTH_RULE_VERSION } from './hero-growth-priority.mjs';
 
 // This is a read-only explanation of a possible future configuration, never an application payload.
 const fields = [
@@ -23,7 +24,10 @@ const get = (obj, path) => path.split('.').reduce((value, key) => value?.[key], 
 export function developmentDesiredSettings(candidate) {
   const ids = Array.isArray(candidate?.heroes) ? candidate.heroes.map(hero => hero?.heroId) : null;
   if (!Array.isArray(ids) || !ids.length || ids.some(id => typeof id !== 'string' || !id) || new Set(ids).size !== ids.length) return null;
-  return [...fields.map(field => [...field]), ['heroes.heroIds', '培养英雄名单', ids]];
+  const priority = candidate?.growth?.priority;
+  if (priority !== undefined && (priority?.ruleVersion !== HERO_GROWTH_RULE_VERSION || !Array.isArray(priority.heroIds) ||
+      priority.heroIds.length !== ids.length || new Set(priority.heroIds).size !== ids.length || priority.heroIds.some(id => !ids.includes(id)))) return null;
+  return [...fields.map(field => [...field]), ['heroes.heroIds', '培养英雄名单', priority ? [...priority.heroIds] : ids]];
 }
 
 export function developmentSettingsToken(entry) {
@@ -51,6 +55,7 @@ export function developmentPreview(profile, candidate, entry) {
   result.settingsRevision = entry.revision;
   result.settingsToken = settingsToken;
   const proposed = developmentDesiredSettings(candidate);
+  if (!proposed) { result.message = '培养顺序不完整，请重新查看。'; return result; }
   result.changes = proposed.flatMap(([path, label, after]) => {
     const before = get(settings, path);
     return JSON.stringify(before) === JSON.stringify(after) ? [] : [{ path, label, before, after }];

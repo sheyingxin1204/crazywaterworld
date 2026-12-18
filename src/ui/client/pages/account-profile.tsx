@@ -1773,6 +1773,13 @@ function LineupAdvice({
             ) : (
               <>
                 <p>{show(growth.message)}</p>
+                {isRecord(growth.priority) &&
+                  typeof growth.priority.reason === "string" && (
+                    <p>
+                      {growth.priority.reason}{" "}
+                      {show(growth.priority.limitation)}
+                    </p>
+                  )}
                 {rows(growth.steps).map((step) => (
                   <p key={show(step.heroId)}>
                     {show(step.name)}：{show(step.from)} 级 → {show(step.to)}{" "}
@@ -1879,6 +1886,12 @@ function LineupAdvice({
                   <p>{show(visiblePlan.message)}</p>
                 ) : (
                   <>
+                    {typeof visiblePlan.growthPriorityReason === "string" && (
+                      <p>
+                        {visiblePlan.growthPriorityReason}{" "}
+                        {show(visiblePlan.growthPriorityLimitation)}
+                      </p>
+                    )}
                     <p>
                       主线队伍：{show(record(visiblePlan.team).label)} ·{" "}
                       {rows(visiblePlan.steps).length} 次等级提升

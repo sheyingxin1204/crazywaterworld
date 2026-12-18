@@ -6,6 +6,7 @@ import { validateSettings } from './automation-settings.mjs';
 import { normalizeFormation, formationSignature } from './saved-lineups.mjs';
 import { developmentDesiredSettings, developmentPreview } from './development-preview.mjs';
 import { lineupCandidateId } from './lineup-advice.mjs';
+import { determineHeroGrowthPriority } from './hero-growth-priority.mjs';
 
 const fields = new Set(['loop.heroes', 'heroes.enabled', 'heroes.level', 'heroes.star', 'heroes.skill',
   'heroes.skillAdvance', 'heroes.exclusiveLevel', 'heroes.exclusiveStar', 'heroes.equipment', 'heroes.badge',
@@ -39,6 +40,13 @@ export function buildDevelopmentConfiguration({ profile, candidate, settingsEntr
       !allowed.length || new Set(allowed).size !== allowed.length ||
       normalized.heroPositions.some(slot => !allowed.includes(slot.pos.x + ',' + slot.pos.y)))
     return blocked('formation_invalid', '推荐阵容的人数、站位或英雄尚未确认。');
+  if (candidate.growth?.priority !== undefined) {
+    const known = new Set((config?.tables?.HeroCfg?.data ?? []).map(hero => hero?.id));
+    const priority = determineHeroGrowthPriority(candidate, roster, known);
+    if (!priority || candidate.growth.priority.ruleVersion !== priority.ruleVersion ||
+        !isDeepStrictEqual(candidate.growth.priority.heroIds, priority.heroIds))
+      return blocked('priority_changed', '培养顺序已变化，请重新预览。');
+  }
   let original;
   try { original = validateSettings(settings); }
   catch { return blocked('settings_invalid', '当前配置无法安全生成方案。'); }

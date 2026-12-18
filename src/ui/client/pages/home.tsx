@@ -429,6 +429,17 @@ function DevelopmentSummary({
           )}
         {fresh &&
           step &&
+          isRecord(growth?.priority) &&
+          typeof growth.priority.reason === "string" && (
+            <p>
+              {growth.priority.reason}
+              {Array.isArray(growth.priority.heroIds) &&
+                growth.priority.heroIds.length > 1 &&
+                " 按顺序逐人提升，未评估实战收益。"}
+            </p>
+          )}
+        {fresh &&
+          step &&
           typeof step.name === "string" &&
           typeof step.to === "number" && (
             <p>

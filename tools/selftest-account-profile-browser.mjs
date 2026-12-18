@@ -475,6 +475,8 @@ try {
       assert.match(await planRegion.innerText(), /8 次等级提升/);
       await planRegion.getByText(/甲专属船长：42 级 → 50 级，预计 80 英雄经验/).waitFor();
       assert.match(await planRegion.innerText(), /暂不能应用或启动/);
+      await planRegion.getByText(/甲专属船长是当前参考队伍的唯一队员/).waitFor();
+      await planRegion.getByText(/并非逐级均衡/).waitFor();
       await planRegion.getByText(/主线阵容绑定计划：使用当前阵容 → 推荐主线 · 主线稳健；当前未携带海兽/).waitFor();
       const liveRevisionForRace = loadAutomationSettings('a').revision;
       const updateLiveRevision = value => page.evaluate(revision => {
@@ -498,6 +500,7 @@ try {
       const savedEntry = historySection.locator('details').first();
       await savedEntry.locator('summary').focus(); await page.keyboard.press('Space');
       await savedEntry.getByText('队伍：甲专属船长').waitFor();
+      await savedEntry.getByText('甲专属船长是当前参考队伍的唯一队员。').waitFor();
       await savedEntry.getByText(/主线阵容绑定计划：使用当前阵容 → 推荐主线 · 主线稳健；当前未携带海兽/).waitFor();
       if (width === 320 || width === 1440) await historySection.screenshot({ path: path.join(output, 'saved-history-' + width + '.png'), animations: 'disabled' });
       await savedEntry.getByText(/预计使用 80 英雄经验，至少保留 20/).waitFor();

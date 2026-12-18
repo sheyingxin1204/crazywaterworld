@@ -221,6 +221,9 @@ export function SavedDraftHistory({
                     {!detail && !detailError && <p>正在查看保存的预览…</p>}
                     {detail && !detailError && (
                       <>
+                        {typeof plan?.growthPriorityReason === "string" && (
+                          <p>{plan.growthPriorityReason}</p>
+                        )}
                         <p>
                           队伍：
                           {team

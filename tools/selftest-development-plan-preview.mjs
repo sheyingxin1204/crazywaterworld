@@ -34,6 +34,7 @@ const expected = { snapshotId: 'snapshot', snapshotRevision: 4, settingsRevision
 const args = { profile, advice, config, settingsEntry, growthBasis, expected, maxExp, now };
 const before = JSON.stringify(args), preview = buildDevelopmentPlanPreview(args);
 assert.equal(preview.state, 'review_only'); assert.equal(preview.accountId, 'a'); assert.equal(preview.roleKey, '1@2');
+assert.equal(preview.growthRuleVersion, 'lowest-level-v1'); assert.deepEqual(preview.growthOrder, ['a', 'b']);
 assert.deepEqual(preview.budget, { requestedMaxExp: 3, maxExp: 3, reserve: 1, estimatedExp: 2 });
 assert.deepEqual(preview.steps, [{ heroId: 'a', from: 1, to: 2, exp: 2 }]);
 assert.equal(preview.team.heroes[0].name, '船长'); assert.equal(preview.expiresAt, now + 60_000);
@@ -46,6 +47,15 @@ assert.equal(mapped.configuration.digestFormat, 'stable-v1');
 assert.equal(mapped.configuration.lineup.previous, '使用当前阵容'); assert.match(mapped.configuration.settingsDigest, /^[a-f0-9]{64}$/);
 assert.equal(mapped.configuration.proposedSettings, undefined, '预览不得发送完整配置');
 assert.notEqual(mapped.fingerprint, preview.fingerprint, '海兽和绑定变化必须纳入预览指纹');
+const unevenProfile = structuredClone(withPet); unevenProfile.snapshot.groups.heroes.data.heroes[0].level = 2;
+const unevenAdvice = recommendAccountLineups(unevenProfile, config, growthBasis, maxExp, settingsEntry);
+const unevenExpected = { ...expected, candidateId: unevenAdvice.candidates[0].candidateId };
+const unevenPlan = buildDevelopmentPlanPreview({ ...args, profile: unevenProfile, advice: unevenAdvice, expected: unevenExpected });
+assert.deepEqual(unevenPlan.team.heroes.map(hero => hero.heroId), ['a', 'b'], '阵容站位顺序不能被培养排序改写');
+assert.deepEqual(unevenPlan.growthOrder, ['b', 'a']); assert.equal(unevenPlan.steps[0].heroId, 'b');
+assert.match(unevenPlan.growthPriorityReason, /水手.*等级最低/);
+assert.match(unevenPlan.growthPriorityLimitation, /并非逐级均衡/);
+assert.equal(unevenPlan.configuration.state, 'mapped');
 const currentProfile = structuredClone(withPet);
 currentProfile.snapshot.groups.lineup.data.formation = { presetId: 1, petUid: '0', heroPositions: [
   { heroId: 'a', pos: { x: 1, y: 1 } }, { heroId: 'b', pos: { x: 2, y: 1 } },
@@ -109,6 +119,7 @@ try {
   assert.throws(() => createDevelopmentDrafts({ file: hugeFile, now: () => now }).save('a', huge, huge.fingerprint), /过大/);
   assert.equal(fs.existsSync(hugeFile), false, '超过容量的写入不能留下无法读取的文件');
   const oldPreview = structuredClone(preview); delete oldPreview.configuration; delete oldPreview.recommendationRuleVersion;
+  for (const key of ['growthRuleVersion', 'growthOrder', 'growthPriorityReason', 'growthPriorityLimitation']) delete oldPreview[key];
   const oldSemantic = { ...oldPreview };
   for (const key of ['schemaVersion', 'state', 'message', 'fingerprint']) delete oldSemantic[key];
   oldPreview.fingerprint = createHash('sha256').update(JSON.stringify(oldSemantic)).digest('hex');
@@ -116,6 +127,7 @@ try {
   oldStore.save('a', oldPreview, oldPreview.fingerprint);
   assert.equal(oldStore.latest('a', '1@2').preview.configuration, undefined, '历史预览缺少新映射时仍可读取');
   const oldMapped = structuredClone(mapped); delete oldMapped.configuration.digestFormat; delete oldMapped.recommendationRuleVersion;
+  for (const key of ['growthRuleVersion', 'growthOrder', 'growthPriorityReason', 'growthPriorityLimitation']) delete oldMapped[key];
   const oldMapping = buildDevelopmentConfiguration({ profile: withPet, candidate: advice.candidates[0], settingsEntry, config });
   oldMapped.settingsDigest = createHash('sha256').update(JSON.stringify(settingsEntry.settings)).digest('hex');
   oldMapped.configuration.settingsDigest = createHash('sha256').update(JSON.stringify(oldMapping.proposedSettings)).digest('hex');

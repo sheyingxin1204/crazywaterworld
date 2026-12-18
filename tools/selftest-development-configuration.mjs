@@ -36,6 +36,14 @@ assert.equal(output.lineups.presets[1].formation.petUid, '9007199254740997', 'å¤
 assert.equal(output.heroes.keepExp, 123); assert.equal(output.resources.allowDiamonds, true);
 assert.equal(output.heroes.level, true); assert.equal(output.heroes.star, false);
 assert.deepEqual(output.heroes.heroIds, ['h1', 'h2']);
+const priorityProfile = structuredClone(profile); priorityProfile.snapshot.groups.heroes.data.heroes[0].level = 5;
+priorityProfile.snapshot.groups.heroes.data.heroes[1].level = 1;
+const priorityConfig = structuredClone(config); priorityConfig.tables.HeroCfg = { data: [{ id: 'h1' }, { id: 'h2' }] };
+const priorityCandidate = structuredClone(candidate); priorityCandidate.growth.priority = { ruleVersion: 'lowest-level-v1', heroIds: ['h2', 'h1'] };
+const prioritized = buildDevelopmentConfiguration({ ...args, profile: priorityProfile, candidate: priorityCandidate, config: priorityConfig });
+assert.equal(prioritized.state, 'ready'); assert.deepEqual(prioritized.proposedSettings.heroes.heroIds, ['h2', 'h1']);
+const forgedPriority = structuredClone(priorityCandidate); forgedPriority.growth.priority.heroIds.reverse();
+assert.equal(buildDevelopmentConfiguration({ ...args, profile: priorityProfile, candidate: forgedPriority, config: priorityConfig }).code, 'priority_changed');
 const changes = developmentPreview(profile, candidate, entry).changes;
 const get = (object, path) => path.split('.').reduce((value, key) => value[key], object);
 for (const change of changes) {

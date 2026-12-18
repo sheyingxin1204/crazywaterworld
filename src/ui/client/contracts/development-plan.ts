@@ -112,9 +112,36 @@ export function parseDevelopmentPlanPreview(
       heroes.has(hero.heroId)
     )
       return invalid();
-    priorities.set(hero.heroId, priorities.size);
     heroes.set(hero.heroId, hero.level);
   }
+  const teamOrder = [...heroes.keys()];
+  let growthOrder = teamOrder;
+  if (
+    value.growthRuleVersion !== undefined ||
+    value.growthOrder !== undefined
+  ) {
+    if (
+      value.growthRuleVersion !== "lowest-level-v1" ||
+      typeof value.growthPriorityReason !== "string" ||
+      typeof value.growthPriorityLimitation !== "string" ||
+      !Array.isArray(value.growthOrder) ||
+      value.growthOrder.length !== teamOrder.length ||
+      new Set(value.growthOrder).size !== teamOrder.length ||
+      value.growthOrder.some((id) => typeof id !== "string" || !heroes.has(id))
+    )
+      return invalid();
+    const expectedOrder = [...teamOrder].sort(
+      (a, b) =>
+        (heroes.get(a) ?? 0) - (heroes.get(b) ?? 0) ||
+        teamOrder.indexOf(a) - teamOrder.indexOf(b),
+    );
+    if (value.growthOrder.some((id, index) => id !== expectedOrder[index]))
+      return invalid();
+    growthOrder = value.growthOrder as string[];
+  }
+  growthOrder.forEach((id, index) => {
+    priorities.set(id, index);
+  });
   let cost = 0,
     previousPriority = -1;
   for (const step of value.steps) {

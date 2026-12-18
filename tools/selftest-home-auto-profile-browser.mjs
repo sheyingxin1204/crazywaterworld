@@ -92,6 +92,7 @@ try {
       await advice.getByText('英雄、站位和阵型与当前相同；海兽未纳入对比。').waitFor();
       await advice.getByText('部分英雄占用尚未确认，请更新资料后再决定。').waitFor();
       assert.match(await advice.innerText(), /优先培养参考：测试船长 提升至 2 级/);
+      await advice.getByText('测试船长是当前参考队伍的唯一队员。').waitFor();
       assert.deepEqual(writes.map(row => row.path), ['/api/account-profile/refresh']);
       assert.deepEqual(writes[0].body.groups, ['heroes', 'lineup', 'inventory', 'base', 'museum']);
       assert.deepEqual(requests, ['AllHeroRequest', 'GetFormationRequest', 'MyFormationPresetRequest', 'OnWaterRequest', 'OnWaterRequest', 'AllItemRequest', 'AllResourceRequest']);

@@ -79,7 +79,9 @@ export function buildDevelopmentPlanPreview({ profile, advice, config, settingsE
   const semantic = { accountId: profile.account.id, roleKey: identity.roleKey, playerLevel: identity.level, snapshotId: snapshot.id,
     snapshotRevision: snapshot.revision, sessionGeneration: snapshot.sessionGeneration, configGeneration: snapshot.configGeneration,
     settingsRevision: settingsEntry.revision, settingsToken: expected.settingsToken, configDigest, settingsDigest, expiresAt, candidateId: expected.candidateId,
-    recommendationRuleVersion: advice.ruleVersion, configuration, goal: 'mainline_growth', team: { label: candidate.label, heroes: candidate.heroes.map(hero => ({ heroId: hero.heroId, name: hero.name, level: hero.level })) },
+    recommendationRuleVersion: advice.ruleVersion, growthRuleVersion: growth.priority.ruleVersion, growthOrder: growth.priority.heroIds,
+    growthPriorityReason: growth.priority.reason, growthPriorityLimitation: growth.priority.limitation,
+    configuration, goal: 'mainline_growth', team: { label: candidate.label, heroes: candidate.heroes.map(hero => ({ heroId: hero.heroId, name: hero.name, level: hero.level })) },
     formation: candidate.formation, budget: { requestedMaxExp: maxExp, maxExp: growth.budget, reserve: growth.reserve, estimatedExp: growth.total },
     steps, changes: development.changes, warnings: [...new Set([...(advice.warnings ?? []), ...(development.warnings ?? []), ...(growth.warnings ?? [])])],
     blockers: development.blockers };

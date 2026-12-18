@@ -1,3 +1,5 @@
+import { determineHeroGrowthPriority } from './hero-growth-priority.mjs';
+
 // Only call with a server-generated candidate, never with a client-supplied plan.
 // This expands a checked level estimate into individually budgeted operations.
 export function compileDevelopmentSteps({ profile, candidate, config, settingsRevision, now = Date.now() }) {
@@ -29,11 +31,16 @@ export function compileDevelopmentSteps({ profile, candidate, config, settingsRe
       !Number.isSafeInteger(row.exp) || row.exp < 0 || index > 0 &&
       (row.level <= upgrades[index - 1].level || row.reqPlayerLv < upgrades[index - 1].reqPlayerLv))) throw new Error('英雄升级规则不完整');
   const levels = new Map(upgrades.map(row => [row.level, row]));
-  const order = new Map(candidate.heroes.map((hero, index) => [hero.heroId, index]));
+  const priority = determineHeroGrowthPriority(candidate, roster, configured);
+  if (!priority || growth.priority?.ruleVersion !== priority.ruleVersion ||
+      !Array.isArray(growth.priority?.heroIds) || JSON.stringify(growth.priority.heroIds) !== JSON.stringify(priority.heroIds))
+    throw new Error('培养优先顺序已变化，请重新估算');
+  const order = new Map(priority.heroIds.map((heroId, index) => [heroId, index]));
+  const candidateById = new Map(candidate.heroes.map(hero => [hero.heroId, hero]));
   const steps = [];
   let previous = -1, total = 0;
   for (const estimate of growth.steps) {
-    const index = order.get(estimate.heroId), hero = candidate.heroes[index];
+    const index = order.get(estimate.heroId), hero = candidateById.get(estimate.heroId);
     if (!Number.isSafeInteger(index) || index <= previous || !hero || estimate.from !== hero.level ||
         !Number.isSafeInteger(estimate.to) || estimate.to <= estimate.from || !Number.isSafeInteger(estimate.exp) || estimate.exp < 0 ||
         estimate.to - estimate.from > 1000) throw new Error('培养顺序或目标等级已变化');

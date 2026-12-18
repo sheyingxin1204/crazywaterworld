@@ -11,6 +11,7 @@ import { validateSettings, readDevelopmentSettingsReceipt, writeDevelopmentSetti
 import { buildDevelopmentPlanPreview } from './development-plan-preview.mjs';
 import { buildDevelopmentConfiguration } from './development-configuration.mjs';
 import { stableSettingsDigest } from './development-settings-digest.mjs';
+import { determineHeroGrowthPriority } from './hero-growth-priority.mjs';
 
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
 const natural = value => Number.isSafeInteger(value) && value >= 0;
@@ -29,6 +30,13 @@ function validRecord(record, account, id) {
       !(record.restoreId === null || txid(record.restoreId)) || !plain(record.basis.preview) || !plain(record.basis.before) || !plain(record.basis.after) ||
       record.digest !== hash(record.basis)) throw new Error('方案应用记录损坏');
   const { preview, before, after } = record.basis;
+  const hasGrowthOrder = preview.growthRuleVersion !== undefined || preview.growthOrder !== undefined;
+  if (hasGrowthOrder) {
+    const members = preview.team?.heroes;
+    const expected = Array.isArray(members) ? determineHeroGrowthPriority({ heroes: members }, members, new Set(members.map(hero => hero?.heroId))) : null;
+    if (!expected || preview.growthRuleVersion !== expected.ruleVersion || !Array.isArray(preview.growthOrder) ||
+        JSON.stringify(preview.growthOrder) !== JSON.stringify(expected.heroIds)) throw new Error('方案培养顺序不一致');
+  }
   if (preview.schemaVersion !== 1 || preview.state !== 'review_only' || preview.accountId !== account || !role(preview.roleKey) ||
       !plain(preview.configuration) || preview.configuration.state !== 'mapped' || preview.configuration.digestFormat !== 'stable-v1' || preview.fingerprint !== previewHash(preview) ||
       !Number.isSafeInteger(preview.settingsRevision) || preview.settingsRevision < 1 || preview.settingsRevision >= Number.MAX_SAFE_INTEGER - 1 ||
@@ -204,7 +212,7 @@ export function createDevelopmentApplication({ journalFile, settingsFile, now = 
           if (time() >= preview.expiresAt) throw new Error('方案资料已过期，请重新预览');
           const guard = () => time() < preview.expiresAt && assertCurrent({ accountId, roleKey: preview.roleKey,
             sessionGeneration: preview.sessionGeneration, configGeneration: preview.configGeneration, configVersion: record.basis.configVersion,
-            configDigest: preview.configDigest, recommendationRuleVersion: preview.recommendationRuleVersion, settingsToken: preview.settingsToken, expiresAt: preview.expiresAt,
+            configDigest: preview.configDigest, recommendationRuleVersion: preview.recommendationRuleVersion, growthRuleVersion: preview.growthRuleVersion ?? null, settingsToken: preview.settingsToken, expiresAt: preview.expiresAt,
             transactionId, settingsRevision: preview.settingsRevision, fingerprint: preview.fingerprint }) === true;
           if (!guard()) throw new Error('账号执行保护已变化，未保存配置');
           if (record.state === 'prepared') {
@@ -244,7 +252,7 @@ export function createDevelopmentApplication({ journalFile, settingsFile, now = 
           if (!matches) throw new Error('配置已变化，不能覆盖用户修改');
           const guard = () => assertCurrent({ accountId, roleKey: preview.roleKey, sessionGeneration: preview.sessionGeneration,
             configGeneration: preview.configGeneration, configVersion: record.basis.configVersion, configDigest: preview.configDigest,
-            recommendationRuleVersion: preview.recommendationRuleVersion, transactionId, restoreId, settingsRevision: preview.settingsRevision + 1, fingerprint: preview.fingerprint }) === true;
+            recommendationRuleVersion: preview.recommendationRuleVersion, growthRuleVersion: preview.growthRuleVersion ?? null, transactionId, restoreId, settingsRevision: preview.settingsRevision + 1, fingerprint: preview.fingerprint }) === true;
           if (!guard()) throw new Error('账号执行保护已变化，未恢复配置');
           if (record.state === 'applied') {
             for (const data of Object.values(store.accounts)) {

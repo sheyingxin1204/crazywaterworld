@@ -18,6 +18,20 @@ try {
     budget: { requestedMaxExp: 10, maxExp: 10, reserve: 2, estimatedExp: 5 },
     steps: [{ heroId: 'h', from: 1, to: 2, exp: 2 }, { heroId: 'h', from: 2, to: 3, exp: 3 }] };
   assert.equal(parseDevelopmentPlanPreview(valid, expected).state, 'review_only');
+  const balanced = structuredClone(valid);
+  balanced.team.heroes = [{ heroId: 'h', name: '高等级', level: 5 }, { heroId: 'k', name: '低等级', level: 1 }];
+  balanced.growthRuleVersion = 'lowest-level-v1'; balanced.growthOrder = ['k', 'h'];
+  balanced.growthPriorityReason = '低等级优先'; balanced.growthPriorityLimitation = '未评估实战';
+  balanced.steps = [{ heroId: 'k', from: 1, to: 2, exp: 2 }, { heroId: 'h', from: 5, to: 6, exp: 3 }];
+  assert.equal(parseDevelopmentPlanPreview(balanced, expected).state, 'review_only');
+  const wrongOrder = structuredClone(balanced); wrongOrder.growthOrder = ['h', 'k'];
+  assert.throws(() => parseDevelopmentPlanPreview(wrongOrder, expected), /无效/);
+  const duplicateOrder = structuredClone(balanced); duplicateOrder.growthOrder = ['k', 'k'];
+  assert.throws(() => parseDevelopmentPlanPreview(duplicateOrder, expected), /无效/);
+  const wrongRule = structuredClone(balanced); wrongRule.growthRuleVersion = 'unknown-v2';
+  assert.throws(() => parseDevelopmentPlanPreview(wrongRule, expected), /无效/);
+  const outOfSequence = structuredClone(balanced); outOfSequence.steps.reverse();
+  assert.throws(() => parseDevelopmentPlanPreview(outOfSequence, expected), /无效/);
   const versioned = { ...valid, recommendationRuleVersion: 'mainline-rank-v1' };
   assert.equal(parseDevelopmentPlanPreview(versioned, expected).recommendationRuleVersion, 'mainline-rank-v1');
   assert.throws(() => parseDevelopmentPlanPreview({ ...versioned, recommendationRuleVersion: 'bad version' }, expected), /无效/);
