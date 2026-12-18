@@ -10,6 +10,13 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { useStore } from "zustand";
 import {
+  type AccountProfile,
+  type ProfileGroupId,
+  parseAccountProfile,
+  profileStatus,
+  profileTaskRunning,
+} from "../contracts/account-profile";
+import {
   type DailyTask,
   dailyCounts,
   dailyReached,
@@ -17,7 +24,7 @@ import {
   parseDailyTasks,
 } from "../contracts/daily-tasks";
 import { isRecord } from "../contracts/login-settings";
-import { createAccountRequest } from "../lib/api";
+import { ApiError, createAccountRequest } from "../lib/api";
 import { getConsoleStore } from "../lib/console-store";
 import { navigate } from "../lib/navigation";
 import { formatGameTime } from "../lib/time";
@@ -158,36 +165,201 @@ function DailySummary({
   );
 }
 
-function DevelopmentSummary({ account }: { account: string }) {
+const automaticProfileAttempts = new Map<string, number>();
+const recommendationGroups: ProfileGroupId[] = [
+  "heroes",
+  "lineup",
+  "inventory",
+  "base",
+  "museum",
+];
+
+function DevelopmentSummary({
+  account,
+  connected,
+}: {
+  account: string;
+  connected: boolean;
+}) {
   const [advice, setAdvice] = useState<Record<string, unknown> | null>(null);
   const [failed, setFailed] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [visible, setVisible] = useState(() => !document.hidden);
   const [clock, setClock] = useState(Date.now());
   useEffect(() => {
-    const controller = new AbortController();
+    const changed = () => setVisible(!document.hidden);
+    document.addEventListener("visibilitychange", changed);
+    return () => document.removeEventListener("visibilitychange", changed);
+  }, []);
+  useEffect(() => {
+    if (!visible) return;
+    const controller = new AbortController(),
+      request = createAccountRequest(account);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const drainDeadline = Date.now() + 30000;
+    let collisionRecoveries = 0;
+    const current = () => {
+      const state = getConsoleStore().getState();
+      const status = state.accountsById[account]?.status;
+      return (
+        !controller.signal.aborted &&
+        !document.hidden &&
+        state.currentAccountId === account &&
+        state.view.page === "overview" &&
+        !state.view.area &&
+        !!status?.connected &&
+        !status.paused &&
+        !status.loginBlocked &&
+        !state.disconnected.has(account)
+      );
+    };
+    async function showAdvice() {
+      const value = await request("/api/lineup-advice", {
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
+      if (
+        !isRecord(value) ||
+        value.accountId !== account ||
+        !Array.isArray(value.candidates)
+      )
+        throw new Error("建议资料无效");
+      setAdvice(value);
+      setClock(Date.now());
+      setReading(false);
+    }
+    async function readProfile(path: string) {
+      const profile = parseAccountProfile(
+        await request(path, { signal: controller.signal }),
+        account,
+      );
+      if (controller.signal.aborted) return;
+      if (current() && profileTaskRunning(profile.task) && profile.taskId) {
+        setReading(true);
+        timer = setTimeout(() => {
+          void readProfile(
+            `/api/account-profile/refresh-status?taskId=${encodeURIComponent(profile.taskId || "")}`,
+          ).catch(onError);
+        }, 800);
+        return;
+      }
+      if (
+        current() &&
+        !profile.canRefresh &&
+        profile.reason?.code === "rate_limited" &&
+        profile.nextRefreshAt &&
+        profile.nextRefreshAt > Date.now() &&
+        profile.nextRefreshAt <= drainDeadline
+      ) {
+        setReading(true);
+        timer = setTimeout(
+          () => {
+            void readProfile("/api/account-profile").catch(onError);
+          },
+          Math.max(1, profile.nextRefreshAt - Date.now() + 20),
+        );
+        return;
+      }
+      if (
+        current() &&
+        !profile.canRefresh &&
+        [
+          "refresh_running",
+          "connection_busy",
+          "production_sync",
+          "identity_unavailable",
+        ].includes(profile.reason?.code || "") &&
+        Date.now() < drainDeadline
+      ) {
+        setReading(true);
+        timer = setTimeout(() => {
+          void readProfile("/api/account-profile").catch(onError);
+        }, 800);
+        return;
+      }
+      if (
+        current() &&
+        profile.canRefresh &&
+        profile.generation.session !== null
+      ) {
+        const missing = recommendationGroups.filter((id) => {
+          const status = profileStatus(
+            profile.snapshot?.groups[id],
+            Date.now(),
+          );
+          return (
+            status !== "fresh" &&
+            status !== "locked" &&
+            status !== "unsupported"
+          );
+        });
+        const key = `${account}:${profile.generation.session}`;
+        if (
+          missing.length &&
+          Date.now() - (automaticProfileAttempts.get(key) ?? 0) >= 60000
+        ) {
+          automaticProfileAttempts.set(key, Date.now());
+          setReading(true);
+          let started: AccountProfile;
+          try {
+            started = parseAccountProfile(
+              await request("/api/account-profile/refresh", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ groups: missing }),
+                signal: controller.signal,
+              }),
+              account,
+            );
+          } catch (error) {
+            if (
+              error instanceof ApiError &&
+              [409, 429].includes(error.status) &&
+              !error.fields.revision &&
+              !window.cwConsoleVersion?.isStale() &&
+              current() &&
+              collisionRecoveries < 2
+            ) {
+              collisionRecoveries++;
+              automaticProfileAttempts.delete(key);
+              timer = setTimeout(() => {
+                void readProfile("/api/account-profile").catch(onError);
+              }, 100);
+              return;
+            }
+            throw error;
+          }
+          if (controller.signal.aborted) return;
+          if (current() && profileTaskRunning(started.task) && started.taskId) {
+            timer = setTimeout(() => {
+              void readProfile(
+                `/api/account-profile/refresh-status?taskId=${encodeURIComponent(started.taskId || "")}`,
+              ).catch(onError);
+            }, 800);
+            return;
+          }
+        }
+      }
+      await showAdvice();
+    }
+    function onError() {
+      if (!controller.signal.aborted) {
+        setFailed(true);
+        setReading(false);
+      }
+    }
     setAdvice(null);
     setFailed(false);
+    setReading(false);
     setClock(Date.now());
-    createAccountRequest(account)("/api/lineup-advice", {
-      signal: controller.signal,
-    })
-      .then((value) => {
-        if (controller.signal.aborted) return;
-        if (
-          !isRecord(value) ||
-          value.accountId !== account ||
-          !Array.isArray(value.candidates)
-        ) {
-          setFailed(true);
-          return;
-        }
-        setAdvice(value);
-        setClock(Date.now());
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setFailed(true);
-      });
-    return () => controller.abort();
-  }, [account]);
+    if (connected && current())
+      void readProfile("/api/account-profile").catch(onError);
+    else void showAdvice().catch(onError);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [account, connected, visible]);
   const expiresAt =
     typeof advice?.expiresAt === "number" ? advice.expiresAt : 0;
   const growthExpiresAt =
@@ -232,9 +404,11 @@ function DevelopmentSummary({ account }: { account: string }) {
             ? `主线阵容参考：${heroes.join("、")}`
             : failed
               ? "暂时无法读取建议，可在账号资料中重新查看。"
-              : advice
-                ? "更新账号资料后，可以获得阵容和培养建议。"
-                : "正在查看账号资料…"}
+              : reading
+                ? "正在读取账号资料并生成建议…"
+                : advice
+                  ? "更新账号资料后，可以获得阵容和培养建议。"
+                  : "正在查看账号资料…"}
         </p>
         {fresh &&
           step &&
@@ -264,13 +438,29 @@ function Dashboard({ account }: { account: string }) {
   const status = player?.status ?? {};
   const connected =
     !!status.connected && !offline && !status.paused && !status.loginBlocked;
+  const identityKey = JSON.stringify([
+    account,
+    player?.loginWorldName,
+    player?.lastSeen?.playerId,
+    player?.lastSeen?.worldId,
+    player?.lastSeen?.bornWorldId,
+    game?.overview?.player?.playerId,
+    game?.overview?.player?.worldId,
+    game?.overview?.player?.bornWorldId,
+  ]);
   return (
     <>
       {account ? (
         <div className="harbor-summary">
           <Report
             account={account}
-            advice={<DevelopmentSummary account={account} />}
+            advice={
+              <DevelopmentSummary
+                key={identityKey}
+                account={account}
+                connected={connected}
+              />
+            }
             controls={game?.loop?.controls}
             running={Boolean(player?.status?.looping)}
             connected={connected}

@@ -164,6 +164,7 @@ try {
       for (const account of accounts) { await setupGet('settings', account.id); loops[account.id] = await setupGet('loop', account.id); }
       const beforeSettings = localSettings(), beforeAccounts = structuredClone(loadStore().accounts);
       const a = installClient(app, 'a'); clients.set('a', a);
+      a.client.connected = false; // 初始断开，单独验证资料页本身不触发连接或读取。
       app.server.on('request', (request, response) => {
         if (request.method === 'POST') {
           const row = { path: new URL(request.url, base).pathname, status: null }; serverWrites.push(row);
@@ -326,6 +327,9 @@ try {
       const restoreSafePaths = new Set([endpoint, '/api/lineup-advice', '/api/accounts', '/api/events', '/api/loop', '/api/capture', '/api/lineup-presets']);
       assert.deepEqual(browserRequests.slice(reloadStart).filter(row => !restoreSafePaths.has(row.path)), [], 'F5不得旁路到任何非缓存/本地元数据API，即使外壳夹具拦截也判失败');
       assert.equal(posts().length, 0); assert.equal(gameCount(), 0); report(stage);
+      a.client.connected = true;
+      await page.evaluate(() => refreshAccountStatuses());
+      await readCache('a');
 
       stage = 'N02 显式全组纯读、精确ID和库存、来源与原始时间';
       const full = await refresh('a'); await expandDetails();
@@ -356,6 +360,7 @@ try {
       if (width === 320 || width === 1440) await page.screenshot({ path: path.join(output, 'home-development-' + width + '.png'), animations: 'disabled' });
       await homeAdvice.getByRole('button', { name: '查看完整建议' }).click();
       await root.locator('[data-profile-account="a"]').waitFor();
+      await root.locator('[data-profile-group="inventory"][data-profile-status="fresh"]').waitFor();
       await expandDetails();
       assert.equal(serverWrites.length, homeWrites, '查看首页建议和返回资料不写入配置或游戏');
       assert.equal(gameCount(), homeGameReads, '首页建议只使用已读取的缓存');
@@ -465,7 +470,10 @@ try {
           console.log('证据：' + width + 'px 可见性回归=' + (simulatedVisibility ? '模拟Page Visibility事件（headless多tab仍报告visible）' : '实际多tab前后台切换'));
         }
         await assertAborted(audit, statusPath, 'a'); heldStatus.release.resolve(); await bounded(heldStatus.done.promise, '迟到status响应未释放');
-        await page.waitForTimeout(1700); assert.equal(polls('a').length, pollCount, '离开账号/页面后必须停止其轮询'); assert.equal(posts().length, postCount);
+        await page.waitForTimeout(1700);
+        if (departure === 'page') assert(polls('a').slice(pollCount).every(row => row.taskId === started.data.taskId), '首页只能跟踪已有资料任务');
+        else assert.equal(polls('a').length, pollCount, '切号或隐藏后必须停止旧账号轮询');
+        assert.equal(posts().length, postCount, '已有读取进行中不能重复创建任务');
         if (departure === 'visibility') assert.equal(profileRows().length, trafficCount, 'document.hidden期间不能新增资料HTTP请求');
         if (departure === 'account') await switchProfile('a');
         else if (departure === 'page') await openProfile('a');

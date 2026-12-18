@@ -19,6 +19,7 @@
     "test:accounts:browser": "npm run build:ui && node tools/selftest-account-backup-browser.mjs",
     "test:account-profile": "node tools/selftest-account-profile.mjs && node tools/selftest-account-profile-http.mjs && node tools/selftest-account-profile-client.mjs",
     "test:account-profile:browser": "npm run build:ui && node tools/selftest-account-profile-browser.mjs",
+    "test:home-auto-profile:browser": "npm run build:ui && node tools/selftest-home-auto-profile-browser.mjs",
     "test:island-cross-page:browser": "npm run build:ui && node tools/selftest-island-cross-page-browser.mjs",
     "test:account-controls:browser": "npm run build:ui && node tools/selftest-account-controls-browser.mjs",
     "test:fleet-speed:browser": "npm run build:ui && node tools/selftest-fleet-speed-browser.mjs",
