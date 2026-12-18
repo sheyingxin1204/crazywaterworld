@@ -27,7 +27,7 @@ const { PROFILE_GROUPS, PROFILE_READ_REQUESTS } = await import('../src/account-p
 const { GameClient } = await import('../src/client.mjs');
 const originalConnect = GameClient.prototype.connect; let forbiddenConnections = 0;
 GameClient.prototype.connect = async () => { forbiddenConnections++; throw new Error('offline fixture must not log into a game'); };
-const { saveStore } = await import('../src/accounts.mjs');
+const { loadStore, saveStore } = await import('../src/accounts.mjs');
 const { loadAutomationSettings, saveAutomationSettings } = await import('../src/automation-settings.mjs');
 const { beginOrderMaterialSpend, cancelOrderMaterialSpend } = await import('../src/order-reservations.mjs');
 const { createConsole } = await import('../src/server.mjs');
@@ -152,6 +152,10 @@ try {
   await ready(); a.client.requests.length = 0;
   const savedSettings = loadAutomationSettings(aId); savedSettings.settings.heroes.keepExp = 20;
   const savedRevision = saveAutomationSettings(aId, savedSettings.settings, { revision: savedSettings.revision }).revision;
+  // This fixture writes settings directly, so mirror the server's configured
+  // marker before a later restarted server can migrate it asynchronously.
+  accounts.find(account => account.id === aId).automation.settingsConfigured = true;
+  const configuredStore = loadStore(); configuredStore.accounts.find(account => account.id === aId).automation.settingsConfigured = true; saveStore(configuredStore);
   const pendingFiles = localFiles(), loginTime = a.session.profilePlayerObservation.at;
   const accepted = await api('account-profile/refresh', {}); assert.equal(accepted.status, 202); assert(accepted.data.taskId);
   const complete = await finished(accepted.data.taskId);

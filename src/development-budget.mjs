@@ -166,6 +166,18 @@ export function createDevelopmentBudget(accountId, planId, { file = developmentB
         account.plans[planId] = record; validateStore(store); atomicJson(file, store); return clone(record);
       });
     },
+    find() {
+      guardLegacy();
+      if (!fs.existsSync(file) && !fs.existsSync(anchorFile)) return null;
+      const account = accountFor(load());
+      return account && Object.hasOwn(account.plans, planId) ? clone(account.plans[planId]) : null;
+    },
+    active() {
+      guardLegacy();
+      if (!fs.existsSync(file) && !fs.existsSync(anchorFile)) return null;
+      const account = accountFor(load()), activeId = account?.activePlanId;
+      return activeId ? clone(account.plans[activeId]) : null;
+    },
     read() { return clone(read()); },
     summary() {
       const record = read();

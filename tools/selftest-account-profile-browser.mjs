@@ -381,7 +381,7 @@ try {
       const reloadStart = browserRequests.length; const restored = await cacheByUi('a', () => page.reload());
       assert.equal(restored.snapshot.id, initial.snapshot.id, 'F5/历史恢复只复用已有资料缓存');
       assert.deepEqual(browserRequests.slice(reloadStart).filter(row => ['/api/overview', '/api/world/overview', '/api/dailies'].includes(row.path)), [], '资料页F5不能先激活总览并间接读取游戏');
-      const restoreSafePaths = new Set([endpoint, '/api/lineup-advice', '/api/development-plans/saved', '/api/development-plans/history', '/api/accounts', '/api/events', '/api/loop', '/api/capture', '/api/lineup-presets']);
+      const restoreSafePaths = new Set([endpoint, '/api/lineup-advice', '/api/development-plans/saved', '/api/development-plans/history', '/api/development-plans/recovery', '/api/accounts', '/api/events', '/api/loop', '/api/capture', '/api/lineup-presets']);
       assert.deepEqual(browserRequests.slice(reloadStart).filter(row => !restoreSafePaths.has(row.path)), [], 'F5不得旁路到任何非缓存/本地元数据API，即使外壳夹具拦截也判失败');
       assert.equal(posts().length, 0); assert.equal(gameCount(), 0); report(stage);
       a.client.connected = true;

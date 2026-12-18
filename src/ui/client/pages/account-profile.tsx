@@ -18,6 +18,7 @@ import {
   TableHeader,
   TableRow,
 } from "../../table";
+import { RecoveryStatus } from "../components/development-recovery-status";
 import {
   type AccountProfile,
   type ProfileGroup,
@@ -2524,6 +2525,7 @@ function ProfileView({ account, scope }: { account: string; scope: string }) {
           )}
         </CardContent>
       </Card>
+      <RecoveryStatus key={account} account={account} />
       <SavedDraftHistory
         key={JSON.stringify([account, model?.identity?.roleKey ?? ""])}
         account={account}

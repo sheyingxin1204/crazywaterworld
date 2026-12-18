@@ -217,6 +217,12 @@ export function createDevelopmentApplication({ journalFile, settingsFile, budget
         account.transactions[transactionId] = record; account.activeId = transactionId; persist(store, { reserve: true }); return clone(record);
       });
     },
+    activeId(accountId) {
+      accountKey(accountId);
+      if (!fs.existsSync(journalFile) && !fs.existsSync(anchor)) return null;
+      const store = load(), data = Object.hasOwn(store.accounts, accountId) ? store.accounts[accountId] : null;
+      return data?.activeId ?? null;
+    },
     inspect(accountId, transactionId) {
       const record = find(load(), accountId, transactionId), current = readDevelopmentSettingsReceipt(accountId, { file: settingsFile });
       const matches = receiptMatches(current.developmentReceipt, record) && isDeepStrictEqual(current.settings, record.basis.after);

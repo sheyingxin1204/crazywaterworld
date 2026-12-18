@@ -9,6 +9,7 @@ import {
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { useStore } from "zustand";
+import { RecoveryStatus } from "../components/development-recovery-status";
 import {
   type AccountProfile,
   type ProfileGroupId,
@@ -550,11 +551,17 @@ function Dashboard({ account }: { account: string }) {
           <Report
             account={account}
             advice={
-              <DevelopmentSummary
-                key={identityKey}
-                account={account}
-                connected={connected}
-              />
+              <>
+                <RecoveryStatus
+                  key={identityKey + ":recovery"}
+                  account={account}
+                />
+                <DevelopmentSummary
+                  key={identityKey}
+                  account={account}
+                  connected={connected}
+                />
+              </>
             }
             controls={game?.loop?.controls}
             running={Boolean(player?.status?.looping)}

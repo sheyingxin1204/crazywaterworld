@@ -8,6 +8,7 @@ import { recommendTrialLineups } from './trial-lineup-advice.mjs';
 import { buildDevelopmentPlanPreview, DevelopmentPreviewError } from './development-plan-preview.mjs';
 import { createDevelopmentDrafts } from './development-plan-drafts.mjs';
 import { createDevelopmentApplication } from './development-application.mjs';
+import { readDevelopmentRecovery } from './development-recovery.mjs';
 import { createDevelopmentExecutionLeases } from './development-execution-lease.mjs';
 import { createTraceLog, traceJson, redactLog } from './trace-log.mjs';
 import { createProtocolDiagnostics } from './protocol-diagnostics.mjs';
@@ -2276,6 +2277,26 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
         const store = loadStore(), selector = parsed.searchParams.get('account');
         const account = parsed.searchParams.has('account') ? store.accounts.find(row => row.id === selector) : pickAccount(store);
         json(lineupAdviceContext(account, selector, maxExp).advice); return;
+      }
+      if (route === 'GET /api/development-plans/recovery') {
+        const accounts = parsed.searchParams.getAll('account');
+        if (accounts.length !== 1 || !accounts[0] || [...parsed.searchParams.keys()].some(key => key !== 'account')) {
+          json({ error: '请选择账号后查看方案状态。' }, 400); return;
+        }
+        const accountId = accounts[0];
+        if (!loadStore().accounts.some(row => row.id === accountId)) { json({ error: '账号不存在。' }, 404); return; }
+        const session = sessions.get(accountId), player = session?.client?.connected ? session.player : null;
+        const playerId = player && exactAutomationId(player.playerId ?? player.id), worldId = player && exactAutomationId(player.worldId);
+        const roleKey = playerId && worldId ? playerId + '@' + worldId : null;
+        try {
+          const settings = settingsFile(), application = createDevelopmentApplication({
+            journalFile: path.join(path.dirname(settings), 'development-applications.json'), settingsFile: settings,
+          });
+          json(readDevelopmentRecovery({ accountId, roleKey, application }));
+        } catch {
+          json({ schemaVersion: 1, accountId, state: 'unavailable', role: 'unknown', message: '方案状态暂时无法核对，请稍后重试。', pending: null });
+        }
+        return;
       }
       if (route === 'GET /api/development-plans/history') {
         const accounts = parsed.searchParams.getAll('account'), roles = parsed.searchParams.getAll('role');
