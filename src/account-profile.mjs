@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 
-export const PROFILE_GROUPS = Object.freeze(['identity', 'heroes', 'lineup', 'pets', 'equipment', 'base', 'inventory', 'progression']);
+export const PROFILE_GROUPS = Object.freeze(['identity', 'heroes', 'lineup', 'pets', 'equipment', 'base', 'fleets', 'inventory', 'progression']);
 export const PROFILE_TTL_MS = 60_000;
 export const PROFILE_REFRESH_INTERVAL_MS = 2_000;
 // Explicit pure reads only: game.mjs ENTRY_QUERIES, saved-lineups.mjs
@@ -12,6 +12,7 @@ export const PROFILE_READ_REQUESTS = Object.freeze({
   AllPetRequest: 'AllPetResponse',
   EquipsRequest: 'EquipsResponse',
   OnWaterRequest: 'OnWaterResponse',
+  MyFleetsRequest: 'MyFleetsResponse',
   AllItemRequest: 'AllItemResponse',
   AllResourceRequest: 'AllResourceResponse',
   MainTaskInfoRequest: 'MainTaskInfoResponse',
@@ -20,7 +21,7 @@ export const PROFILE_READ_REQUESTS = Object.freeze({
 const GROUP_REQUESTS = Object.freeze({
   identity: [], heroes: ['AllHeroRequest'],
   lineup: ['GetFormationRequest', 'MyFormationPresetRequest'],
-  pets: ['AllPetRequest'], equipment: ['EquipsRequest'], base: ['OnWaterRequest'],
+  pets: ['AllPetRequest'], equipment: ['EquipsRequest'], base: ['OnWaterRequest'], fleets: ['MyFleetsRequest'],
   inventory: ['AllItemRequest', 'AllResourceRequest'],
   progression: ['MainTaskInfoRequest'],
 });
@@ -193,7 +194,26 @@ function projectBase(reply, observedAt) {
       },
     };
   }), building => building.buildingId);
-  return { count: buildings.length, buildings, source: 'game', observedAt };
+  const rawOrders = ownField(reply, 'workerOrder');
+  const orders = rawOrders == null ? null : list(rawOrders).map(order => {
+    const requirements = ownField(order, 'requirements');
+    return { index: number(ownField(order, 'index')), workerId: text(ownField(order, 'workerId')),
+      refreshTime: profileInteger(ownField(order, 'refreshTime'), { zero: true }),
+      requirements: requirements == null ? null : list(requirements).map(item => ({
+        itemId: text(ownField(item, 'id')), quantity: profileInteger(ownField(item, 'num'), { zero: true }),
+      })) };
+  });
+  return { count: buildings.length, buildings, orders, source: 'game', observedAt };
+}
+function projectFleets(reply, observedAt) {
+  const fleets = unique(list(ownField(reply, 'fleets')).map(fleet => ({
+    buildingId: identifier(ownField(fleet, 'buildingId')),
+    state: number(ownField(fleet, 'state')),
+    durability: profileInteger(ownField(fleet, 'durability'), { zero: true }),
+    maxDurability: profileInteger(ownField(fleet, 'maxDura'), { zero: true }),
+    power: profileInteger(ownField(fleet, 'power'), { zero: true }),
+  })), fleet => fleet.buildingId);
+  return { count: fleets.length, fleets, source: 'game', observedAt };
 }
 function projectInventory(itemsReply, resourcesReply, config, observedAt) {
   // Existing game.mjs reads AllItemResponse.items[].num and AllResourceResponse.list[].amount.
@@ -380,6 +400,16 @@ export function createAccountProfile({ getContext, schedule, now = Date.now, ttl
     if (key === 'base') {
       const reply = await request('OnWaterRequest'), readAt = now();
       return { data: projectBase(reply, readAt), readAt, kind: 'game' };
+    }
+    if (key === 'fleets') {
+      const requiredLevel = rows(context.config, 'ModuleOpenCfg').find(row => row.moduleId === '世界')?.playerLevel;
+      const playerLevel = number(ownField(player, 'level'));
+      if (!Number.isSafeInteger(requiredLevel) || requiredLevel < 1 || playerLevel === null)
+        throw new ProfileError('world_unlock_unknown', '无法确认世界功能开放条件', { status: 'unsupported' });
+      if (playerLevel < requiredLevel)
+        throw new ProfileError('world_locked', '世界功能在 ' + requiredLevel + ' 级开放', { status: 'locked' });
+      const reply = await request('MyFleetsRequest'), readAt = now();
+      return { data: projectFleets(reply, readAt), readAt, kind: 'game' };
     }
     if (key === 'inventory') {
       const items = await request('AllItemRequest'), resources = await request('AllResourceRequest'), readAt = now();

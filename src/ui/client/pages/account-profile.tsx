@@ -42,6 +42,7 @@ const titles: Record<ProfileGroupId, string> = {
   pets: "海兽",
   equipment: "装备",
   base: "基地",
+  fleets: "舰队",
   inventory: "库存",
   progression: "主线与已知进度",
 };
@@ -69,6 +70,16 @@ const rows = (value: unknown): Record<string, unknown>[] =>
   Array.isArray(value) ? value.filter(isRecord) : [];
 const scalars = (value: unknown) =>
   Array.isArray(value) ? value.map(show).join("、") || "无" : "未知";
+const fleetState = (value: unknown) => {
+  const labels: Record<number, string> = {
+    1: "空闲",
+    2: "行军中",
+    3: "战斗中",
+    4: "维修中",
+    5: "等待中",
+  };
+  return typeof value === "number" ? labels[value] || `状态 ${value}` : "未知";
+};
 const documentVisible = () => !document.hidden;
 function subscribeVisibility(listener: () => void) {
   document.addEventListener("visibilitychange", listener);
@@ -466,6 +477,26 @@ function GroupDetails({
             };
           })}
         />
+        <p>
+          {data.orders === null
+            ? "居民订单未返回"
+            : `已返回 ${rows(data.orders).length} 份居民订单`}
+        </p>
+        <DataTable
+          title="居民订单材料"
+          headings={["订单位置", "居民编号", "材料编号", "需求数量"]}
+          data={rows(data.orders).flatMap((order, orderIndex) =>
+            rows(order.requirements).map((item, itemIndex) => ({
+              key: `${orderIndex}-${itemIndex}`,
+              cells: [
+                show(order.index),
+                show(order.workerId),
+                show(item.itemId),
+                show(item.quantity),
+              ],
+            })),
+          )}
+        />
         <DataTable
           title="生产队列"
           headings={["建筑", "队列位置", "产物", "预计完成时间"]}
@@ -480,6 +511,25 @@ function GroupDetails({
               ],
             })),
           )}
+        />
+      </>
+    );
+  if (id === "fleets")
+    return (
+      <>
+        <p>状态来自游戏读取，是否可派遣还需核对任务占用。</p>
+        <DataTable
+          title="舰队"
+          headings={["舰队编号", "状态", "耐久 / 上限", "战力"]}
+          data={rows(data.fleets).map((fleet) => ({
+            key: show(fleet.buildingId),
+            cells: [
+              show(fleet.buildingId),
+              fleetState(fleet.state),
+              `${show(fleet.durability)} / ${show(fleet.maxDurability)}`,
+              show(fleet.power),
+            ],
+          }))}
         />
       </>
     );
@@ -690,7 +740,7 @@ function ProfileView({ account, scope }: { account: string; scope: string }) {
             <h2>只读账号资料</h2>
           </CardTitle>
           <CardDescription>
-            {model?.account?.label ?? "当前账号"} · 本批接入 8 组，能力目录其余
+            {model?.account?.label ?? "当前账号"} · 本批接入 9 组，能力目录其余
             11 组尚未接入
           </CardDescription>
         </CardHeader>
@@ -745,7 +795,7 @@ function ProfileView({ account, scope }: { account: string; scope: string }) {
             {pending && !model && <p>正在查看资料缓存…</p>}
             {model && (
               <p>
-                有资料 {hasData} / 8 组 · 有效期内{" "}
+                有资料 {hasData} / 9 组 · 有效期内{" "}
                 {statuses.filter((status) => status === "fresh").length} 组 ·
                 失败 {statuses.filter((status) => status === "failed").length}{" "}
                 组
