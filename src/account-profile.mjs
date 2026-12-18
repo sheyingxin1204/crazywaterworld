@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 
-export const PROFILE_GROUPS = Object.freeze(['identity', 'heroes', 'lineup', 'inventory', 'progression']);
+export const PROFILE_GROUPS = Object.freeze(['identity', 'heroes', 'lineup', 'pets', 'inventory', 'progression']);
 export const PROFILE_TTL_MS = 60_000;
 export const PROFILE_REFRESH_INTERVAL_MS = 2_000;
 // Explicit pure reads only: game.mjs ENTRY_QUERIES, saved-lineups.mjs
@@ -9,6 +9,7 @@ export const PROFILE_READ_REQUESTS = Object.freeze({
   AllHeroRequest: 'AllHeroResponse',
   GetFormationRequest: 'GetFormationResponse',
   MyFormationPresetRequest: 'MyFormationPresetResponse',
+  AllPetRequest: 'AllPetResponse',
   AllItemRequest: 'AllItemResponse',
   AllResourceRequest: 'AllResourceResponse',
   MainTaskInfoRequest: 'MainTaskInfoResponse',
@@ -17,6 +18,7 @@ export const PROFILE_READ_REQUESTS = Object.freeze({
 const GROUP_REQUESTS = Object.freeze({
   identity: [], heroes: ['AllHeroRequest'],
   lineup: ['GetFormationRequest', 'MyFormationPresetRequest'],
+  pets: ['AllPetRequest'],
   inventory: ['AllItemRequest', 'AllResourceRequest'],
   progression: ['MainTaskInfoRequest'],
 });
@@ -146,6 +148,20 @@ function projectLineup(reply, presets, config, player, playerObservedAt, observe
   const capacity = capacities.length ? Math.max(...capacities.map(row => row.heroNum)) : null;
   return { formation: { presetId, petUid, heroPositions }, unlockedPresetIds, capacity,
     capacityBasisAt: playerObservedAt, source: 'game', observedAt };
+}
+function projectPets(reply, config, observedAt) {
+  const breeds = new Map(rows(config, 'PetBreedCfg').map(row => [row.petId, row]));
+  const species = new Map(rows(config, 'PetSpeciesCfg').map(row => [row.spId, row]));
+  const pets = unique(list(ownField(reply, 'pets')).map(pet => {
+    const uid = profileInteger(ownField(pet, 'uid'));
+    if (!uid) throw invalid();
+    const petId = identifier(ownField(pet, 'petId'));
+    const breed = breeds.get(petId);
+    return { uid, petId, name: text(species.get(breed?.spId)?.name) || petId,
+      quality: text(breed?.quality), level: number(ownField(pet, 'level')),
+      star: number(ownField(pet, 'star')) };
+  }), pet => pet.uid);
+  return { count: pets.length, pets, source: 'game', observedAt };
 }
 function projectInventory(itemsReply, resourcesReply, config, observedAt) {
   // Existing game.mjs reads AllItemResponse.items[].num and AllResourceResponse.list[].amount.
@@ -314,6 +330,10 @@ export function createAccountProfile({ getContext, schedule, now = Date.now, ttl
       const formation = await request('GetFormationRequest', { module: 1 });
       const presets = await request('MyFormationPresetRequest'), readAt = now();
       return { data: projectLineup(formation, presets, context.config, player, observedAt, readAt), readAt, kind: 'game' };
+    }
+    if (key === 'pets') {
+      const reply = await request('AllPetRequest'), readAt = now();
+      return { data: projectPets(reply, context.config, readAt), readAt, kind: 'game' };
     }
     if (key === 'inventory') {
       const items = await request('AllItemRequest'), resources = await request('AllResourceRequest'), readAt = now();

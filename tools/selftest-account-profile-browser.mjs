@@ -106,6 +106,7 @@ function installClient(app, id) {
           AllItemRequest: { items: [{ itemId: 'iron', num: id === 'a' ? { low: 5, high: 2097152, unsigned: false } : '222' }, { itemId: 'empty', num: '0' }] },
           AllResourceRequest: { list: [{ res: 1, amount: id === 'a' ? exact.power : '333' }] },
           MainTaskInfoRequest: { task: { taskId: id === 'a' ? 1001 : 1002, progress: '3' } },
+          AllPetRequest: { pets: [{ uid: id === 'a' ? '9007199254740997' : '9007199254741997', petId: 'test-pet', level: 5, star: 2 }] },
           TrialRaidInfoRequest: { raid: { raidId: 2, passedStage: 3, buySweepTimes: 0, sweepTimes: 2 } },
         };
         return structuredClone(replies[name]);
@@ -227,7 +228,7 @@ try {
       const gameCount = () => [...clients.values()].reduce((count, fixture) => count + fixture.client.calls.length, 0);
       async function accountReady(id) {
         await root.locator('[data-profile-account="' + id + '"]').waitFor();
-        await group('identity').waitFor(); assert.equal(await root.locator('[data-profile-group]').count(), 5);
+        await group('identity').waitFor(); assert.equal(await root.locator('[data-profile-group]').count(), 6);
       }
       async function cacheByUi(id, action) {
         const start = profileReplies.length, postCount = posts().length, count = gameCount();
@@ -316,6 +317,8 @@ try {
       assert.equal(full.snapshot.groups.inventory.data.resources[0].quantity, exact.power);
       assert.equal(full.snapshot.groups.inventory.data.reservationStatus, 'not_included');
       assert.equal(full.snapshot.groups.lineup.data.formation.petUid, '0');
+      assert.equal(full.snapshot.groups.pets.data.pets[0].uid, '9007199254740997');
+      assert.match(await group('pets').innerText(), /9007199254740997/);
       assert.equal(await group('lineup').locator('dl > div').filter({ has: page.locator('dt', { hasText: /^海兽 UID$/ }) }).locator('dd').innerText(), '未携带', '协议明确0才表示未携带');
       assert.equal(full.snapshot.groups.heroes.data.heroes[1].level, null); assert.equal(full.snapshot.groups.heroes.data.heroes[1].power, null);
       assert.equal(full.snapshot.groups.progression.data.trials.find(row => row.raidId === 3).status, 'locked');

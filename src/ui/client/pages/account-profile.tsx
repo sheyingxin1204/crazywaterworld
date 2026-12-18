@@ -39,6 +39,7 @@ const titles: Record<ProfileGroupId, string> = {
   identity: "角色信息",
   heroes: "英雄",
   lineup: "当前主线阵容",
+  pets: "海兽",
   inventory: "库存",
   progression: "主线与已知进度",
 };
@@ -396,6 +397,22 @@ function GroupDetails({
       </>
     );
   }
+  if (id === "pets")
+    return (
+      <DataTable
+        title="海兽"
+        headings={["海兽 / 编号", "UID", "等级 / 星级", "品质"]}
+        data={rows(data.pets).map((pet) => ({
+          key: show(pet.uid),
+          cells: [
+            `${show(pet.name)} · ${show(pet.petId)}`,
+            show(pet.uid),
+            `${show(pet.level)} / ${show(pet.star)}`,
+            show(pet.quality),
+          ],
+        }))}
+      />
+    );
   if (id === "inventory")
     return (
       <>
@@ -603,7 +620,7 @@ function ProfileView({ account, scope }: { account: string; scope: string }) {
             <h2>只读账号资料</h2>
           </CardTitle>
           <CardDescription>
-            {model?.account?.label ?? "当前账号"} · 本批接入 5 组，能力目录其余
+            {model?.account?.label ?? "当前账号"} · 本批接入 6 组，能力目录其余
             11 组尚未接入
           </CardDescription>
         </CardHeader>
@@ -658,7 +675,7 @@ function ProfileView({ account, scope }: { account: string; scope: string }) {
             {pending && !model && <p>正在查看资料缓存…</p>}
             {model && (
               <p>
-                有资料 {hasData} / 5 组 · 有效期内{" "}
+                有资料 {hasData} / 6 组 · 有效期内{" "}
                 {statuses.filter((status) => status === "fresh").length} 组 ·
                 失败 {statuses.filter((status) => status === "failed").length}{" "}
                 组

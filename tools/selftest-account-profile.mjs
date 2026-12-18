@@ -12,6 +12,7 @@ const responses = {
   AllItemRequest: { items: [{ itemId: 'iron', num: { low: 1, high: 2097152, unsigned: false }, internal: 'secret-item' }] },
   AllResourceRequest: { list: [{ res: 1, amount: '9007199254740995' }] },
   MainTaskInfoRequest: { task: { taskId: 1001, progress: '9007199254740995' } },
+  AllPetRequest: { pets: [{ uid: '9007199254740997', petId: 'test-pet', level: 5, star: 2 }] },
   TrialRaidInfoRequest: { raid: { raidId: 2, passedStage: 3, buySweepTimes: 1, sweepTimes: 2 } },
 };
 function deferred() { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; }
@@ -75,7 +76,7 @@ assert.equal(profileInteger(-1, { zero: true }), null); assert.equal(profileInte
   const initial = f.service.get(f.account.id); assert.equal(f.state.requests.length, 0); assert.equal(initial.identity.playerId, originalPlayerId);
   assert(PROFILE_GROUPS.every(key => initial.snapshot.groups[key].status === 'pending'));
   const view = await f.refresh();
-  assert.equal(view.task.status, 'completed'); assert.equal(view.task.completed, 5); assert.deepEqual(view.task.completedGroups, PROFILE_GROUPS);
+  assert.equal(view.task.status, 'completed'); assert.equal(view.task.completed, 6); assert.deepEqual(view.task.completedGroups, PROFILE_GROUPS);
   assert.equal(view.snapshot.atomic, false); assert(view.snapshot.finishedAt >= view.snapshot.startedAt);
   for (const key of PROFILE_GROUPS) assert.equal(view.snapshot.groups[key].status, 'fresh', key);
   const groups = view.snapshot.groups;
@@ -83,12 +84,13 @@ assert.equal(profileInteger(-1, { zero: true }), null); assert.equal(profileInte
   assert.equal(groups.identity.data.power, '9007199254740999'); assert.equal(groups.identity.data.vipLevel, 4); assert.deepEqual(groups.identity.source.requests, []);
   assert.equal(groups.heroes.data.count, 1); assert.equal(groups.heroes.data.heroes[0].name, '测试船长'); assert.equal(groups.heroes.data.heroes[0].power, originalPlayerId);
   assert.equal(groups.lineup.data.formation.petUid, petUid); assert.equal(groups.lineup.data.capacity, 4); assert.deepEqual(groups.lineup.data.unlockedPresetIds, [1, 2, 3]);
+  assert.equal(groups.pets.data.pets[0].uid, petUid); assert.equal(groups.pets.data.pets[0].petId, 'test-pet');
   assert.equal(groups.inventory.data.items[0].quantity, originalPlayerId); assert.equal(groups.inventory.data.resources[0].quantity, '9007199254740995');
   assert.equal(groups.inventory.data.reservationStatus, 'not_included');
   assert.equal(groups.progression.data.mainline.stage, 25); assert.equal(groups.progression.data.mainTask.taskId, '1001');
   assert.equal(groups.progression.data.trials[0].passedStage, 3); assert.equal(groups.progression.data.trials[1].status, 'locked'); assert.equal(groups.progression.data.trials[1].passedStage, null);
-  assert.deepEqual(f.state.requests.map(item => item.name), ['AllHeroRequest', 'GetFormationRequest', 'MyFormationPresetRequest', 'AllItemRequest', 'AllResourceRequest', 'MainTaskInfoRequest', 'TrialRaidInfoRequest']);
-  assert.equal(f.state.maxPending, 1); assert.equal(f.state.scheduled, 5);
+  assert.deepEqual(f.state.requests.map(item => item.name), ['AllHeroRequest', 'GetFormationRequest', 'MyFormationPresetRequest', 'AllPetRequest', 'AllItemRequest', 'AllResourceRequest', 'MainTaskInfoRequest', 'TrialRaidInfoRequest']);
+  assert.equal(f.state.maxPending, 1); assert.equal(f.state.scheduled, 6);
   const serialized = JSON.stringify(view); for (const secret of ['secret-token', 'secret-openid', 'secret-frame', 'secret-player', 'secret-equipment', 'secret-item', 'secret-url']) assert(!serialized.includes(secret), secret);
   // Returned envelopes must not give callers mutable access to the cache.
   view.snapshot.groups.heroes.data.heroes.length = 0; assert.equal(f.service.get(f.account.id).snapshot.groups.heroes.data.count, 1); assert.equal(f.service.get(f.account.id).snapshot.groups.heroes.data.heroes.length, 1);
@@ -111,9 +113,25 @@ assert.equal(profileInteger(-1, { zero: true }), null); assert.equal(profileInte
   assert.equal(f.service.get(f.account.id).task.completed, 0); gate.resolve(); await f.service.drain(f.account.id);
   assert.equal(f.service.get(f.account.id).task.completed, 2); assert.equal(f.service.refresh(f.account.id, ['heroes']).statusCode, 429);
   f.state.time += 2_000; await f.refresh(['heroes']); assert.equal(f.state.requests.filter(row => row.name === 'AllHeroRequest').length, 2);
-  for (const invalidGroups of [[], ['all'], ['heroes', 'x'], 'heroes', null, ['heroes', 'heroes', 'heroes', 'heroes', 'heroes', 'heroes']]) assert.equal(f.service.refresh(f.account.id, invalidGroups).statusCode, 400);
+  for (const invalidGroups of [[], ['all'], ['heroes', 'x'], 'heroes', null, ['heroes', 'heroes', 'heroes', 'heroes', 'heroes', 'heroes', 'heroes']]) assert.equal(f.service.refresh(f.account.id, invalidGroups).statusCode, 400);
 }
 
+// Missing or duplicate pets cannot replace a previously valid roster.
+{
+  const f = fixture();
+  const first = await f.refresh(['pets']);
+  const prior = first.snapshot.groups.pets.data;
+  f.state.time += 2_000;
+  f.state.hook = name => name === 'AllPetRequest' ? {} : undefined;
+  const missing = await f.refresh(['pets']);
+  assert.equal(missing.snapshot.groups.pets.status, 'failed');
+  assert.deepEqual(missing.snapshot.groups.pets.data, prior);
+  f.state.time += 2_000;
+  f.state.hook = name => name === 'AllPetRequest' ? { pets: [responses.AllPetRequest.pets[0], responses.AllPetRequest.pets[0]] } : undefined;
+  const duplicate = await f.refresh(['pets']);
+  assert.equal(duplicate.snapshot.groups.pets.status, 'failed');
+  assert.deepEqual(duplicate.snapshot.groups.pets.data, prior);
+}
 // Partial errors preserve old values and old successful timestamps; unknown is not zero.
 {
   const f = fixture(), first = await f.refresh(['heroes', 'inventory']);

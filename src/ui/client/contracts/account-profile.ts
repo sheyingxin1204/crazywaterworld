@@ -4,6 +4,7 @@ export const profileGroups = [
   "identity",
   "heroes",
   "lineup",
+  "pets",
   "inventory",
   "progression",
 ] as const;
@@ -171,6 +172,20 @@ function dataValid(id: ProfileGroupId, data: Record<string, unknown>): boolean {
       timestamp(data.capacityBasisAt)
     );
   }
+  if (id === "pets")
+    return (
+      records(data.pets) &&
+      data.count === data.pets.length &&
+      data.pets.every(
+        (pet) =>
+          exactId(pet.uid) &&
+          identifier(pet.petId) &&
+          typeof pet.name === "string" &&
+          nullableString(pet.quality) &&
+          nullableInteger(pet.level) &&
+          nullableInteger(pet.star),
+      )
+    );
   if (id === "inventory")
     return (
       data.reservationStatus === "not_included" &&
