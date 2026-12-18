@@ -276,9 +276,13 @@ try {
     settingsToken: newAdvice.candidates[0].development.settingsToken, candidateId: newAdvice.candidates[0].candidateId };
   const newContext = { profile, config, settingsEntry: newEntry, growthBasis: newBasis, advice: newAdvice };
   const newPreview = buildDevelopmentPlanPreview({ ...newContext, expected: newExpected, maxExp: 3 });
-  assert.throws(() => createDevelopmentApplication({ journalFile: newJournal, settingsFile: newSettings }).prepare({ accountId: 'a',
-    transactionId: id, context: newContext, expected: newExpected, maxExp: 3, fingerprint: newPreview.fingerprint, consent: true }), /版本/);
-  assert.equal(fs.existsSync(newSettings), false); assert.equal(fs.existsSync(newJournal), false, '未迁移的默认配置不能被偷偷保存');
+  const newApp = createDevelopmentApplication({ journalFile: newJournal, settingsFile: newSettings });
+  assert.equal(newApp.prepare({ accountId: 'a', transactionId: id, context: newContext, expected: newExpected,
+    maxExp: 3, fingerprint: newPreview.fingerprint, consent: true }).state, 'prepared');
+  assert.equal(fs.existsSync(newSettings), false, '准备新账号方案不应保存设置');
+  assert.throws(() => newApp.apply('a', id, { assertCurrent: () => false }), /保护/);
+  assert.equal(fs.existsSync(newSettings), false, '实时保护失败不应初始化设置');
+  assert.equal(newApp.abort('a', id, { consent: true }).state, 'aborted');
   const limitSettings = path.join(dir, 'limit-settings.json'), limitJournal = path.join(dir, 'limit-journal.json');
   saveAutomationSettings('a', initial, { file: limitSettings, revision: 0 });
   const limitStore = JSON.parse(fs.readFileSync(limitSettings, 'utf8')); limitStore.accounts.a.revision = Number.MAX_SAFE_INTEGER - 1;

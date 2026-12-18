@@ -16,8 +16,20 @@ try {
   const base = validateSettings(initial), desiredInput = structuredClone(base);
   desiredInput.heroes.enabled = true; desiredInput.heroes.level = true; desiredInput.heroes.heroIds = ['hero-a'];
   const desired = validateSettings(desiredInput);
-  assert.throws(() => writeDevelopmentSettings('a', desired, { file, revision: 0, before: base, transactionId: id, assertCurrent: () => true }), /版本/);
+  assert.throws(() => writeDevelopmentSettings('a', desired, { file, revision: -1, before: base, transactionId: id, assertCurrent: () => true }), /版本/);
   assert.equal(fs.existsSync(file), false);
+  const freshFile = path.join(dir, 'fresh.json');
+  assert.throws(() => writeDevelopmentSettings('new', desired, { file: freshFile, revision: 0, before: base, transactionId: id, assertCurrent: () => false }), /保护/);
+  assert.equal(fs.existsSync(freshFile), false, '实时配置保护失败时不能初始化');
+  const fresh = writeDevelopmentSettings('new', desired, { file: freshFile, revision: 0, before: base, transactionId: id, assertCurrent: () => true });
+  assert.equal(fresh.revision, 1); assert.equal(fresh.developmentReceipt.beforeRevision, 0);
+  assert.deepEqual(readDevelopmentSettingsReceipt('new', { file: freshFile }).settings, desired);
+  assert.equal(writeDevelopmentSettings('new', desired, { file: freshFile, revision: 0, before: base, transactionId: id, assertCurrent: () => true }).alreadyApplied, true);
+  assert.throws(() => writeDevelopmentSettings('new', desired, { file: freshFile, revision: 0, before: base, transactionId: otherId, assertCurrent: () => true }), /变化/);
+  const zeroEntryFile = path.join(dir, 'zero-entry.json');
+  const zeroEntry = JSON.parse(fs.readFileSync(freshFile, 'utf8')); zeroEntry.accounts.new.revision = 0; delete zeroEntry.accounts.new.developmentReceipt;
+  fs.writeFileSync(zeroEntryFile, JSON.stringify(zeroEntry));
+  assert.throws(() => writeDevelopmentSettings('new', desired, { file: zeroEntryFile, revision: 0, before: base, transactionId: id, assertCurrent: () => true }), /变化/, '不能覆盖已存在的零版本条目');
   const equivalent = Object.fromEntries(Object.entries(base).reverse());
   assert.equal(stableSettingsDigest(equivalent), stableSettingsDigest(base), '同内容不同键顺序须生成相同摘要');
   assert.notEqual(stableSettingsDigest({ values: [1, 2] }), stableSettingsDigest({ values: [2, 1] }));
@@ -60,6 +72,11 @@ try {
   const races = await Promise.all([id, otherId].map(token => exec(process.execPath, ['--input-type=module', '-e', script, module, raceFile, payload, token])));
   assert.deepEqual(races.map(result => result.stdout.trim()).sort(), ['conflict', 'ok'], '两个事务不能同时覆盖同一版设置');
   assert.equal(readDevelopmentSettingsReceipt('a', { file: raceFile }).revision, 2);
+  const newRaceFile = path.join(dir, 'new-race.json');
+  const firstWrites = await Promise.all([id, otherId].map(token => exec(process.execPath,
+    ['--input-type=module', '-e', script.replace('revision:1', 'revision:0'), module, newRaceFile, payload, token])));
+  assert.deepEqual(firstWrites.map(result => result.stdout.trim()).sort(), ['conflict', 'ok'], '新账号并发初始化只能有一个成功');
+  assert.equal(readDevelopmentSettingsReceipt('a', { file: newRaceFile }).revision, 1);
   const corrupt = JSON.parse(fs.readFileSync(raceFile, 'utf8')); corrupt.accounts.a.developmentReceipt.targetDigest = '0'.repeat(64);
   fs.writeFileSync(raceFile, JSON.stringify(corrupt));
   assert.throws(() => readDevelopmentSettingsReceipt('a', { file: raceFile }), /不一致/);

@@ -672,7 +672,7 @@ function checkedDevelopmentReceipt(entry, loaded) {
   const receipt = entry?.developmentReceipt;
   if (receipt === undefined) return null;
   if (!plain(receipt) || !developmentTransactionId(receipt.id) || !Number.isSafeInteger(receipt.beforeRevision) ||
-      receipt.beforeRevision < 1 || !Number.isSafeInteger(receipt.afterRevision) || receipt.afterRevision !== receipt.beforeRevision + 1 ||
+      receipt.beforeRevision < 0 || !Number.isSafeInteger(receipt.afterRevision) || receipt.afterRevision !== receipt.beforeRevision + 1 ||
       typeof receipt.beforeDigest !== 'string' || !/^[a-f0-9]{64}$/.test(receipt.beforeDigest) ||
       typeof receipt.targetDigest !== 'string' || !/^[a-f0-9]{64}$/.test(receipt.targetDigest))
     throw new Error('方案配置凭据损坏，已停止操作');
@@ -691,13 +691,13 @@ export function readDevelopmentSettingsReceipt(accountId, { file = settingsFile(
   if (!Number.isSafeInteger(loaded.revision) || loaded.revision < 0) throw new Error('配置版本无效，不能核对方案');
   if (loaded.recovery?.required) throw new Error('配置需要恢复，不能核对方案');
   const developmentReceipt = checkedDevelopmentReceipt(entry, loaded);
-  return { ...loaded, developmentReceipt, developmentMarker: entry?.developmentReceipt ? copy(entry.developmentReceipt) : null };
+  return { ...loaded, entryExists: entry !== null, developmentReceipt, developmentMarker: entry?.developmentReceipt ? copy(entry.developmentReceipt) : null };
 }
 
 export function writeDevelopmentSettings(accountId, input, { revision, before, transactionId, assertCurrent, file = settingsFile(), catalog = null } = {}) {
   const settings = validateSettings(input, { catalog }), baseline = validateSettings(before, { catalog });
   if (!isDeepStrictEqual(settings, input) || !isDeepStrictEqual(baseline, before) ||
-      !developmentTransactionId(transactionId) || typeof assertCurrent !== 'function' || !Number.isSafeInteger(revision) || revision < 1 || revision >= Number.MAX_SAFE_INTEGER)
+      !developmentTransactionId(transactionId) || typeof assertCurrent !== 'function' || !Number.isSafeInteger(revision) || revision < 0 || revision >= Number.MAX_SAFE_INTEGER)
     throw new Error('方案配置、事务标识或版本不完整');
   const key = accountKey(accountId), targetDigest = stableSettingsDigest(settings), beforeDigest = stableSettingsDigest(baseline);
   return withFileLock(file, () => {
@@ -710,7 +710,9 @@ export function writeDevelopmentSettings(accountId, input, { revision, before, t
     if (loaded.revision === revision + 1 && receipt?.id === transactionId && receipt.beforeRevision === revision &&
         receipt.beforeDigest === beforeDigest && receipt.targetDigest === targetDigest && isDeepStrictEqual(loaded.settings, settings))
       return { ...loaded, developmentReceipt: receipt, alreadyApplied: true };
-    if (loaded.revision !== revision || !isDeepStrictEqual(loaded.settings, baseline))
+    // An unsaved account may have effective native settings that differ from
+    // disk defaults. Its caller must recheck the live baseline under this lock.
+    if (loaded.revision !== revision || (revision === 0 ? current !== null : !isDeepStrictEqual(loaded.settings, baseline)))
       throw new Error('原配置已变化，请重新核对方案');
     if (assertCurrent() !== true) throw new Error('账号执行保护已变化，未保存配置');
     const nextReceipt = { id: transactionId, beforeRevision: revision, afterRevision: revision + 1, beforeDigest, targetDigest };

@@ -24,10 +24,12 @@ const config = { tables: {
   FormationTypePositionCfg: { data: [{ id: 1, position: [1, 1] }] }, FormationHeroNumCfg: { data: [{ mainlineStage: 0, heroNum: 1 }] },
   HeroStrategyFormationCfg: { data: [{ formId: 1, formInfo: '主线', heros: [['h']], heroPos: [['前']], heroStance: [['1,1']] }] },
 } };
-function fixture(accountId, playerId, transactionId, application = createDevelopmentApplication({ journalFile, settingsFile: settingsFile() })) {
+function fixture(accountId, playerId, transactionId, application = createDevelopmentApplication({ journalFile, settingsFile: settingsFile() }), { unsaved = false } = {}) {
   const roleKey = playerId + '@2', initial = defaultSettings(); initial.heroes.keepExp = 1;
-  saveAutomationSettings(accountId, initial, { revision: 0 });
-  const settingsEntry = loadAutomationSettings(accountId), growthBasis = { reserve: 1, revision: settingsEntry.revision, pending: false };
+  if (unsaved) initial.loop.everySeconds = 67;
+  else saveAutomationSettings(accountId, initial, { revision: 0 });
+  const settingsEntry = unsaved ? { settings: structuredClone(initial), revision: 0, baseRevision: 'a'.repeat(64) } : loadAutomationSettings(accountId);
+  const growthBasis = { reserve: 1, revision: settingsEntry.revision, pending: false };
   const profile = { account: { id: accountId }, connected: true, paused: false, reason: null, identity: { roleKey, level: 10 },
     generation: { session: 3 }, config: { generation: 1, version: 'cfg-1' }, snapshot: { id: 'snapshot-' + accountId, revision: 4,
       identity: { roleKey, level: 10 }, sessionGeneration: 3, configGeneration: 1, configVersion: 'cfg-1', groups: {
@@ -41,7 +43,7 @@ function fixture(accountId, playerId, transactionId, application = createDevelop
   const context = { profile, config, settingsEntry, growthBasis, advice, protocol: { HeroLevelUpRequest: {} } };
   const preview = buildDevelopmentPlanPreview({ ...context, expected, maxExp: 5 });
   assert.equal(preview.state, 'review_only'); assert.equal(preview.steps.length, 2);
-  const state = { level: 1, stock: 10, generation: 3, running: true, paused: false, writes: 0, wire: [] };
+  const state = { level: 1, stock: 10, generation: 3, running: true, paused: false, writes: 0, wire: [], liveSettingsEntry: structuredClone(settingsEntry) };
   const player = { playerId, worldId: 2, level: 10 }, client = new GameClient({ protocol: context.protocol });
   client.codec = { encode: (name, seq, body) => ({ name, seq, body }) }; client.rememberFrame = () => {};
   client.socket = { readyState: 1, send(frame) {
@@ -53,7 +55,7 @@ function fixture(accountId, playerId, transactionId, application = createDevelop
     queueMicrotask(() => { const index = client.pending.findIndex(item => item.name === frame.name); assert(index >= 0);
       const [entry] = client.pending.splice(index, 1); clearTimeout(entry.timer); entry.resolve(data); });
   }, close() { this.readyState = 3; } };
-  const getRuntime = () => ({ accountId, roleKey, client, player, generation: state.generation, configGeneration: 1, configVersion: 'cfg-1', running: state.running, paused: state.paused });
+  const getRuntime = () => ({ accountId, roleKey, client, player, generation: state.generation, configGeneration: 1, configVersion: 'cfg-1', running: state.running, paused: state.paused, settingsEntry: state.liveSettingsEntry });
   const args = { application, accountId, transactionId, stepId: transactionId, context, expected, maxExp: 5, fingerprint: preview.fingerprint, consent: true,
     client, player, getRuntime, priorTrafficVerified: proof, postTrafficVerified: proof };
   return { args, state, player, client, application, preview, initial, roleKey };
@@ -272,5 +274,46 @@ try {
   assert.equal(conflict.state.wire.length, 0);
   alias.stop({ consent: true });
   assert.equal((await startConfirmedDevelopment(conflict.args)).status, 'confirmed');
-  console.log('方案协调隔离测试通过：确认、配置、预算、连续执行、中断恢复和未知回执');
+  const fresh = fixture('fresh', 120, '14141414-1414-4414-8414-141414141414', undefined, { unsaved: true });
+  assert.equal(loadAutomationSettings('fresh').revision, 0);
+  const originalLive = structuredClone(fresh.state.liveSettingsEntry);
+  fresh.state.liveSettingsEntry.baseRevision = 'b'.repeat(64);
+  await assert.rejects(startConfirmedDevelopment(fresh.args), /变化|配置/);
+  assert.equal(fresh.application.activeId('fresh'), null); assert.equal(fresh.state.wire.length, 0);
+  fresh.state.liveSettingsEntry = structuredClone(originalLive); fresh.state.liveSettingsEntry.settings.loop.everySeconds++;
+  await assert.rejects(startConfirmedDevelopment(fresh.args), /变化|配置/);
+  assert.equal(loadAutomationSettings('fresh').revision, 0, '原生配置变化时不能初始化');
+  fresh.state.liveSettingsEntry = structuredClone(originalLive);
+  assert.equal((await startConfirmedDevelopment(fresh.args)).status, 'confirmed');
+  const savedFresh = loadAutomationSettings('fresh'); assert.equal(savedFresh.revision, 1);
+  assert.equal(savedFresh.settings.loop.everySeconds, 67, '初始化保留用户实际原生设置');
+  assert.equal(savedFresh.settings.heroes.keepExp, 1); assert.equal(fresh.state.writes, 1);
+  const changingFresh = fixture('fresh-changing', 122, '16161616-1616-4616-8616-161616161616', undefined, { unsaved: true });
+  await assert.rejects(startConfirmedDevelopment({ ...changingFresh.args, priorTrafficVerified: evidence => {
+    changingFresh.state.liveSettingsEntry.baseRevision = 'c'.repeat(64); return proof(evidence);
+  } }), /变化|连接|核对/);
+  assert.equal(changingFresh.application.activeId('fresh-changing'), null);
+  assert.equal(loadAutomationSettings('fresh-changing').revision, 0); assert.equal(changingFresh.state.wire.length, 0);
+  const crashFreshApp = createDevelopmentApplication({ journalFile, settingsFile: settingsFile(), afterWrite: phase => {
+    if (phase === 'apply') throw Error('模拟首次写入后中断');
+  } });
+  const crashFresh = fixture('fresh-crash', 123, '17171717-1717-4717-8717-171717171717', crashFreshApp, { unsaved: true });
+  await assert.rejects(startConfirmedDevelopment(crashFresh.args), /中断/);
+  assert.equal(crashFresh.application.inspect('fresh-crash', crashFresh.args.transactionId).status, 'needs_recovery');
+  assert.equal(loadAutomationSettings('fresh-crash').revision, 1); assert.equal(crashFresh.state.wire.length, 0);
+  const recoveryFreshApp = createDevelopmentApplication({ journalFile, settingsFile: settingsFile() });
+  const crashFreshView = readDevelopmentRecovery({ accountId: 'fresh-crash', roleKey: crashFresh.roleKey, application: recoveryFreshApp });
+  assert.ok(crashFreshView.restore);
+  restoreDevelopmentConfiguration({ accountId: 'fresh-crash', roleKey: crashFresh.roleKey, application: recoveryFreshApp, ...crashFreshView.restore });
+  assert.deepEqual(loadAutomationSettings('fresh-crash').settings, crashFresh.initial, '首次写入中断后仍可恢复原生设置');
+  assert.equal(crashFresh.state.wire.length, 0);
+  const restoredFresh = fixture('fresh-restore', 121, '15151515-1515-4515-8515-151515151515', undefined, { unsaved: true });
+  restoredFresh.application.prepare({ accountId: 'fresh-restore', transactionId: restoredFresh.args.transactionId, context: restoredFresh.args.context, expected: restoredFresh.args.expected, maxExp: 5, fingerprint: restoredFresh.args.fingerprint, consent: true });
+  restoredFresh.application.apply('fresh-restore', restoredFresh.args.transactionId, { assertCurrent: () => true });
+  const freshView = readDevelopmentRecovery({ accountId: 'fresh-restore', roleKey: restoredFresh.roleKey, application: restoredFresh.application });
+  assert.ok(freshView.restore); restoreDevelopmentConfiguration({ accountId: 'fresh-restore', roleKey: restoredFresh.roleKey, application: restoredFresh.application, ...freshView.restore });
+  const restoredSettings = loadAutomationSettings('fresh-restore');
+  assert.equal(restoredSettings.revision, 2); assert.deepEqual(restoredSettings.settings, restoredFresh.initial, '恢复实际原生配置');
+  assert.equal(restoredFresh.state.wire.length, 0);
+  console.log('方案协调隔离测试通过：确认、配置、预算、连续执行、中断恢复、未知回执和新账号');
 } finally { assert.equal(path.dirname(directory), root); fs.rmSync(directory, { recursive: true, force: true }); }

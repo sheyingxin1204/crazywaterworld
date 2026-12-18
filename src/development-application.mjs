@@ -53,7 +53,7 @@ function validRecord(record, account, id) {
   }
   if (preview.schemaVersion !== 1 || preview.state !== 'review_only' || preview.accountId !== account || !role(preview.roleKey) ||
       !plain(preview.configuration) || preview.configuration.state !== 'mapped' || preview.configuration.digestFormat !== 'stable-v1' || preview.fingerprint !== previewHash(preview) ||
-      !Number.isSafeInteger(preview.settingsRevision) || preview.settingsRevision < 1 || preview.settingsRevision >= Number.MAX_SAFE_INTEGER - 1 ||
+      !Number.isSafeInteger(preview.settingsRevision) || preview.settingsRevision < 0 || preview.settingsRevision >= Number.MAX_SAFE_INTEGER - 1 ||
       !natural(preview.sessionGeneration) || !natural(preview.configGeneration) ||
       typeof preview.configDigest !== 'string' || !/^[a-f0-9]{64}$/.test(preview.configDigest) ||
       typeof preview.recommendationRuleVersion !== 'string' || !preview.recommendationRuleVersion || preview.recommendationRuleVersion.length > 80 ||
@@ -148,6 +148,10 @@ export function createDevelopmentApplication({ journalFile, settingsFile, budget
     if (!record) throw new Error('方案应用记录不存在');
     return record;
   };
+  // Revision zero has no persisted entry; its effective native settings are
+  // verified by the caller's live account guard before any write.
+  const baselineMatches = (current, revision, before) => current.revision === revision &&
+    (revision === 0 ? !current.entryExists : isDeepStrictEqual(current.settings, before));
   const receiptMatches = (receipt, record) => receipt?.id === record.basis.transactionId &&
     receipt.beforeRevision === record.basis.preview.settingsRevision && receipt.afterRevision === receipt.beforeRevision + 1 &&
     receipt.beforeDigest === record.basis.preview.settingsDigest && receipt.targetDigest === record.basis.preview.configuration.settingsDigest;
@@ -193,7 +197,7 @@ export function createDevelopmentApplication({ journalFile, settingsFile, budget
       if (consent !== true || !txid(transactionId)) throw new Error('需要明确确认及有效事务标识');
       const preview = buildDevelopmentPlanPreview({ ...context, expected, maxExp, now: time() });
       if (preview.state !== 'review_only' || preview.accountId !== accountId || preview.fingerprint !== fingerprint ||
-          preview.configuration?.state !== 'mapped' || preview.settingsRevision < 1 || preview.settingsRevision >= Number.MAX_SAFE_INTEGER - 1 || typeof context.profile.snapshot.configVersion !== 'string' ||
+          preview.configuration?.state !== 'mapped' || preview.settingsRevision < 0 || preview.settingsRevision >= Number.MAX_SAFE_INTEGER - 1 || typeof context.profile.snapshot.configVersion !== 'string' ||
           !context.profile.snapshot.configVersion) throw new Error('方案、账号或配置版本尚未确认');
       const candidate = context.advice.candidates.find(item => item.candidateId === expected.candidateId);
       const mapped = buildDevelopmentConfiguration({ profile: context.profile, candidate, settingsEntry: context.settingsEntry, config: context.config });
@@ -204,7 +208,7 @@ export function createDevelopmentApplication({ journalFile, settingsFile, budget
         const store = load(true), preparedAt = time();
         if (preparedAt >= preview.expiresAt) throw new Error('方案资料已过期');
         const saved = readDevelopmentSettingsReceipt(accountId, { file: settingsFile });
-        if (saved.revision !== preview.settingsRevision || !isDeepStrictEqual(saved.settings, basis.before))
+        if (!baselineMatches(saved, preview.settingsRevision, basis.before))
           throw new Error('原配置已变化，请重新预览');
         const current = Object.hasOwn(store.accounts, accountId) ? store.accounts[accountId] : null;
         const existing = current?.transactions?.[transactionId];
@@ -240,7 +244,7 @@ export function createDevelopmentApplication({ journalFile, settingsFile, budget
       const record = find(load(), accountId, transactionId), current = readDevelopmentSettingsReceipt(accountId, { file: settingsFile });
       const matches = receiptMatches(current.developmentReceipt, record) && isDeepStrictEqual(current.settings, record.basis.after);
       const restored = restoreMatches(current.developmentReceipt, record) && isDeepStrictEqual(current.settings, record.basis.before);
-      const changed = current.revision !== record.basis.preview.settingsRevision || !isDeepStrictEqual(current.settings, record.basis.before);
+      const changed = !baselineMatches(current, record.basis.preview.settingsRevision, record.basis.before);
       const inProgress = ['prepared', 'applying'].includes(record.state);
       return { record: clone(record), status: record.state === 'restoring' && restored ? 'restore_needs_recovery' :
         record.state === 'restoring' && matches ? 'restore_not_written' :
@@ -363,7 +367,7 @@ export function createDevelopmentApplication({ journalFile, settingsFile, budget
         if (!['prepared', 'applying'].includes(record.state)) throw new Error('已应用的方案不能直接取消');
         const current = readDevelopmentSettingsReceipt(accountId, { file: settingsFile });
         if (receiptMatches(current.developmentReceipt, record)) throw new Error('配置可能已应用，请先恢复事务状态');
-        if (record.state === 'applying' && (current.revision !== record.basis.preview.settingsRevision || !isDeepStrictEqual(current.settings, record.basis.before)))
+        if (record.state === 'applying' && !baselineMatches(current, record.basis.preview.settingsRevision, record.basis.before))
           throw new Error('配置已变化，无法确认方案是否应用，请先核对');
         checkCurrent();
         record.state = 'aborted'; record.revision++; store.accounts[accountId].activeId = null;

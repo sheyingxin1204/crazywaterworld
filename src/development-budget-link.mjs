@@ -15,7 +15,7 @@ export function createBudgetForAppliedDevelopment({ application, accountId, tran
   const inspected = application.inspect(accountId, transactionId), record = inspected?.record, preview = record?.basis?.preview;
   if (inspected?.status !== 'applied' || record?.state !== 'applied' || record.basis.accountId !== accountId ||
       record.basis.transactionId !== transactionId || preview?.accountId !== accountId ||
-      !Number.isSafeInteger(preview.settingsRevision) || preview.settingsRevision < 1 || preview.settingsRevision >= Number.MAX_SAFE_INTEGER ||
+      !Number.isSafeInteger(preview.settingsRevision) || preview.settingsRevision < 0 || preview.settingsRevision >= Number.MAX_SAFE_INTEGER ||
       !Number.isSafeInteger(preview.expiresAt) || time() >= preview.expiresAt ||
       typeof preview.recommendationRuleVersion !== 'string' || !preview.recommendationRuleVersion ||
       typeof preview.growthRuleVersion !== 'string' || !preview.growthRuleVersion ||

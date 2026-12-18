@@ -5,7 +5,8 @@ import { isDeepStrictEqual } from 'node:util';
 import path from 'node:path';
 import { isDevelopmentApplication } from './development-application.mjs';
 import { GameClient } from './client.mjs';
-import { settingsFile, loadAutomationSettings, createUsageLedger } from './automation-settings.mjs';
+import { settingsFile, loadAutomationSettings, readDevelopmentSettingsReceipt, createUsageLedger } from './automation-settings.mjs';
+import { developmentSettingsToken } from './development-preview.mjs';
 import { exactAutomationId } from './automation-policy.mjs';
 import { stableSettingsDigest } from './development-settings-digest.mjs';
 import { buildDevelopmentPlanPreview } from './development-plan-preview.mjs';
@@ -89,7 +90,14 @@ export async function startConfirmedDevelopment({ application, accountId, transa
   };
   const settingsCurrent = revision => {
     try {
-      const saved = loadAutomationSettings(accountId, { file: settingsPath });
+      const saved = readDevelopmentSettingsReceipt(accountId, { file: settingsPath });
+      if (revision === 0 && preview.settingsRevision === 0) {
+        // Server-owned runtime must recompute this from the live native flags;
+        // the original request/context is not proof that they stayed unchanged.
+        const live = readRuntime()?.settingsEntry;
+        return !saved.entryExists && saved.revision === 0 && live?.revision === 0 && !live.recovery?.required &&
+          developmentSettingsToken(live) === preview.settingsToken && stableSettingsDigest(live.settings) === preview.settingsDigest;
+      }
       const desired = revision === preview.settingsRevision ? preview.settingsDigest : revision === preview.settingsRevision + 1 ? preview.configuration.settingsDigest : null;
       return desired !== null && saved.revision === revision && !saved.recovery?.required && stableSettingsDigest(saved.settings) === desired;
     } catch { return false; }
