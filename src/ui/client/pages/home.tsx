@@ -26,6 +26,10 @@ import {
 import { isRecord } from "../contracts/login-settings";
 import { ApiError, createAccountRequest } from "../lib/api";
 import { getConsoleStore } from "../lib/console-store";
+import {
+  lineupComparisonText,
+  lineupOccupancyUnknown,
+} from "../lib/lineup-comparison";
 import { navigate } from "../lib/navigation";
 import { formatGameTime } from "../lib/time";
 import { Report } from "./report";
@@ -410,6 +414,14 @@ function DevelopmentSummary({
                   ? "更新账号资料后，可以获得阵容和培养建议。"
                   : "正在查看账号资料…"}
         </p>
+        {fresh && lineupOccupancyUnknown(advice?.warnings) && (
+          <p>部分英雄占用尚未确认，请更新资料后再决定。</p>
+        )}
+        {fresh &&
+          isRecord(first.comparison) &&
+          first.comparison.state === "available" && (
+            <p>{lineupComparisonText(first.comparison)}</p>
+          )}
         {fresh &&
           step &&
           typeof step.name === "string" &&

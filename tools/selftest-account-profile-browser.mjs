@@ -388,6 +388,7 @@ try {
       assert.equal(full.snapshot.groups.inventory.data.reservationStatus, 'not_included');
       await root.getByRole('heading', { name: '主线阵容参考' }).waitFor();
       await root.getByText('主线稳健', { exact: false }).first().waitFor();
+      await root.getByText('英雄、站位和阵型与当前相同；海兽未纳入对比。').waitFor();
       assert.match(await root.innerText(), /攻略阵容与已拥有英雄/);
       await root.getByRole('heading', { name: '优先培养' }).waitFor();
       assert.match(await root.innerText(), /甲专属船长：42 级 → 50 级，预计需要 80 英雄经验/);
@@ -395,6 +396,7 @@ try {
       const beforeChoicePosts = posts().length, beforeChoiceGame = gameCount();
       const alternate = root.locator('details').filter({ has: page.locator('summary', { hasText: '备用搭配' }) });
       if (!(await alternate.evaluate(node => node.open))) await alternate.locator('summary').click();
+      await alternate.getByText(/相比当前阵容，上阵：未知字段船长；下阵：甲专属船长。海兽未纳入对比/).waitFor();
       await alternate.getByRole('button', { name: '查看这套的培养建议' }).click();
       await root.getByText('队员等级尚未确认，请更新英雄资料。').waitFor();
       const primary = root.locator('details').filter({ has: page.locator('summary', { hasText: '主线稳健' }) });
@@ -429,7 +431,8 @@ try {
       const beforePlanFiles = localSettings(), beforePlanGame = gameCount();
       await root.getByRole('button', { name: '查看培养方案' }).click();
       const planRegion = root.getByRole('region', { name: '培养方案预览' });
-      await planRegion.getByText(/预计使用 80 英雄经验，至少保留 20/).waitFor();
+      try { await planRegion.getByText(/预计使用 80 英雄经验，至少保留 20/).waitFor(); }
+      catch (error) { throw new Error('培养预览未显示：' + (await root.innerText()).slice(0, 6000), { cause: error }); }
       assert.match(await planRegion.innerText(), /8 次等级提升/);
       await planRegion.getByText(/甲专属船长：42 级 → 50 级，预计 80 英雄经验/).waitFor();
       assert.match(await planRegion.innerText(), /暂不能应用或启动/);

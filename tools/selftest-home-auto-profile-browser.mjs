@@ -69,6 +69,11 @@ try {
       await page.route('**/*', async route => {
         const url = new URL(route.request().url());
         if (url.origin !== origin) { external.push(url.origin); await route.abort(); return; }
+        if (url.pathname === '/api/lineup-advice') {
+          const response = await route.fetch(), advice = await response.json();
+          advice.warnings.push('1远征船编队未完整读取');
+          await route.fulfill({ response, json: advice }); return;
+        }
         if (url.pathname === '/api/dailies') { await route.fulfill({ json: { tasks: [] } }); return; }
         if (url.pathname === '/api/overview') { await route.fulfill({ json: { base: { ok: true, connected: true, player, resources: [], world: [] }, quests: { ok: true, list: [] } } }); return; }
         if (url.pathname === '/api/loop') { await route.fulfill({ json: { running: false, controls: [] } }); return; }
@@ -83,6 +88,8 @@ try {
       assert.equal(requests.length, 0, '安全同步期间不读取游戏');
       session.syncingProduction = false;
       await advice.getByText(/主线阵容参考：测试船长/).waitFor();
+      await advice.getByText('英雄、站位和阵型与当前相同；海兽未纳入对比。').waitFor();
+      await advice.getByText('部分英雄占用尚未确认，请更新资料后再决定。').waitFor();
       assert.match(await advice.innerText(), /优先培养参考：测试船长 提升至 2 级/);
       assert.deepEqual(writes.map(row => row.path), ['/api/account-profile/refresh']);
       assert.deepEqual(writes[0].body.groups, ['heroes', 'lineup', 'inventory', 'base', 'museum']);

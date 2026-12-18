@@ -13,6 +13,22 @@ export function lineupCandidateId(candidate) {
   return createHash('sha256').update(JSON.stringify([candidate.label, formation.presetId, slots])).digest('hex');
 }
 
+// Compare only the observed mainline heroes and positions; pet and battle outcome are not inferred.
+function compareLineup(current, proposed, roster) {
+  const slots = current?.heroPositions;
+  if (!Number.isSafeInteger(current?.presetId) || current.presetId < 1 || !Array.isArray(slots) || slots.length > 100 ||
+      slots.some(slot => typeof slot?.heroId !== 'string' || !slot.heroId || !Number.isSafeInteger(slot.pos?.x) || !Number.isSafeInteger(slot.pos?.y)) ||
+      new Set(slots.map(slot => slot.heroId)).size !== slots.length ||
+      new Set(slots.map(slot => slot.pos.x + ',' + slot.pos.y)).size !== slots.length) return { state: 'unknown' };
+  const before = new Map(slots.map(slot => [slot.heroId, slot.pos]));
+  const after = new Map(proposed.heroPositions.map(slot => [slot.heroId, slot.pos]));
+  const display = id => ({ heroId: id, name: roster.get(id)?.name || id });
+  return { state: 'available', added: [...after.keys()].filter(id => !before.has(id)).map(display),
+    removed: [...before.keys()].filter(id => !after.has(id)).map(display),
+    moved: [...after.keys()].filter(id => before.has(id) && (before.get(id).x !== after.get(id).x || before.get(id).y !== after.get(id).y)).map(display),
+    formationChanged: current.presetId !== proposed.presetId };
+}
+
 // Preview only. Profiles are separately timed observations, not an atomic game snapshot.
 export function recommendAccountLineups(profile, config, growthBasis = null, maxExp = null, settingsEntry = null) {
   const snapshot = profile?.snapshot, groups = snapshot?.groups;
@@ -24,7 +40,8 @@ export function recommendAccountLineups(profile, config, growthBasis = null, max
   if (!['heroes', 'lineup'].every(key => groups[key]?.status === 'fresh' && groups[key].data)) {
     result.message = '请先更新英雄和主线阵容资料，再查看建议。'; return result;
   }
-  if (![groups.heroes.expiresAt, groups.lineup.expiresAt].every(value => Number.isFinite(value) && value > Date.now())) {
+  const now = Date.now();
+  if (![groups.heroes.expiresAt, groups.lineup.expiresAt].every(value => Number.isFinite(value) && value > now)) {
     result.message = '英雄或主线阵容资料已过期，请重新读取。'; return result;
   }
   result.expiresAt = Math.min(groups.heroes.expiresAt, groups.lineup.expiresAt);
@@ -35,7 +52,8 @@ export function recommendAccountLineups(profile, config, growthBasis = null, max
   const roster = new Map(heroes.map(hero => [hero.heroId, hero]));
   const reserved = new Set();
   const base = groups.base;
-  if (base?.status === 'fresh' && Array.isArray(base.data?.buildings)) {
+  if (base?.status === 'fresh' && Number.isFinite(base.expiresAt) && base.expiresAt > now && Array.isArray(base.data?.buildings)) {
+    result.expiresAt = Math.min(result.expiresAt, base.expiresAt);
     const fleetBuildings = base.data.buildings.filter(row => /远征船$/.test(row.buildingId));
     if (fleetBuildings.some(row => row.level === null)) result.warnings.push('部分舰队建筑等级未确认');
     const docks = fleetBuildings.filter(row => row.level > 0);
@@ -45,7 +63,8 @@ export function recommendAccountLineups(profile, config, growthBasis = null, max
     }
   } else result.warnings.push('舰队编队尚未读取或已过期');
   const museum = groups.museum;
-  if (museum?.status === 'fresh' && Array.isArray(museum.data?.stages)) {
+  if (museum?.status === 'fresh' && Number.isFinite(museum.expiresAt) && museum.expiresAt > now && Array.isArray(museum.data?.stages)) {
+    result.expiresAt = Math.min(result.expiresAt, museum.expiresAt);
     for (const stage of museum.data.stages) {
       if (!stage.expedition) continue;
       if (!Array.isArray(stage.expedition.heroIds) || stage.expedition.endTime == null) result.warnings.push('博物馆探险队伍或结束时间未确认');
@@ -97,7 +116,9 @@ export function recommendAccountLineups(profile, config, growthBasis = null, max
   result.candidates = result.candidates.map(candidate => {
     const growth = recommendHeroLevels(profile, config, candidate, growthBasis, maxExp);
     const proposed = { ...candidate, growth };
-    return { ...proposed, candidateId: lineupCandidateId(proposed), development: developmentPreview(profile, proposed, settingsEntry) };
+    const candidateId = lineupCandidateId(proposed);
+    return { ...proposed, candidateId, comparison: candidateId ? compareLineup(lineup.formation, candidate.formation, roster) : { state: 'unknown' },
+      development: developmentPreview(profile, proposed, settingsEntry) };
   }).filter(candidate => candidate.candidateId !== null);
   result.growth = result.candidates[0]?.growth ?? recommendHeroLevels(profile, config, null, growthBasis, maxExp);
   result.growthExpiresAt = Number.isFinite(groups.inventory?.expiresAt) ? Math.min(result.expiresAt, groups.inventory.expiresAt) : null;

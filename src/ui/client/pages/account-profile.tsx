@@ -33,6 +33,10 @@ import { parseDevelopmentPlanPreview } from "../contracts/development-plan";
 import { isRecord } from "../contracts/login-settings";
 import { ApiError, createAccountRequest } from "../lib/api";
 import { type ConsoleState, getConsoleStore } from "../lib/console-store";
+import {
+  lineupComparisonText,
+  lineupOccupancyUnknown,
+} from "../lib/lineup-comparison";
 import { formatGameTime } from "../lib/time";
 import styles from "./account-profile.module.css";
 
@@ -1262,12 +1266,14 @@ function LineupAdvice({
   revision,
   roleKey,
   inventoryFresh,
+  clock,
 }: {
   account: string;
   snapshotId: string;
   revision: number;
   roleKey: string;
   inventoryFresh: boolean;
+  clock: number;
 }) {
   const [advice, setAdvice] = useState<Record<string, unknown> | null>(null);
   const [selectedCandidateId, setSelectedCandidateId] = useState<string | null>(
@@ -1345,7 +1351,9 @@ function LineupAdvice({
     liveSettingsRevision,
     settingsRecovery,
   ]);
-  const candidates = rows(advice?.candidates);
+  const adviceExpired =
+    typeof advice?.expiresAt === "number" && advice.expiresAt <= clock;
+  const candidates = adviceExpired ? [] : rows(advice?.candidates);
   const selected =
     candidates.find(
       (candidate) => candidate.candidateId === selectedCandidateId,
@@ -1530,8 +1538,16 @@ function LineupAdvice({
       </CardHeader>
       <CardContent className={styles.advice}>
         <p>
-          {error || (advice ? show(advice.message) : "正在分析已读取资料…")}
+          {error ||
+            (adviceExpired
+              ? "建议所依据的资料已过期，请更新资料后重新查看。"
+              : advice
+                ? show(advice.message)
+                : "正在分析已读取资料…")}
         </p>
+        {candidates.length > 0 && lineupOccupancyUnknown(advice?.warnings) && (
+          <p>部分英雄占用尚未确认，请更新舰队和博物馆资料后再决定。</p>
+        )}
         {candidates.map((candidate, index) => (
           <details
             className={styles.adviceCandidate}
@@ -1545,6 +1561,7 @@ function LineupAdvice({
               {show(candidate.reason)}。
               {show(candidate.note) === "未知" ? "" : show(candidate.note)}
             </p>
+            <p>{lineupComparisonText(candidate.comparison)}</p>
             <p>
               阵型：{show(candidate.presetName)} · 已知战力合计：
               {show(candidate.power)}
@@ -1910,6 +1927,7 @@ function ProfileView({ account, scope }: { account: string; scope: string }) {
             revision={model.snapshot.revision}
             roleKey={model.snapshot.identity?.roleKey ?? ""}
             inventoryFresh={profileStatus(groups?.inventory, clock) === "fresh"}
+            clock={clock}
           />
         ) : (
           <Card>

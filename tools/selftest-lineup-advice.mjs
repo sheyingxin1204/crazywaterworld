@@ -29,6 +29,42 @@ assert.equal(lineupCandidateId(badHero), null, '重复英雄不可生成候选�
 assert.equal(matched.candidates[0].power, '9007199254741010');
 assert.equal(JSON.stringify(profile), before, '预览不修改资料');
 assert(matched.warnings.some(warning => warning.includes('其他玩法')));
+const compared = structuredClone(profile);
+compared.snapshot.groups.lineup.data.formation = { presetId: 1, petUid: '0', heroPositions: [
+  { heroId: 'a', pos: { x: 1, y: 1 } }, { heroId: 'b', pos: { x: 2, y: 2 } }, { heroId: 'old', pos: { x: 3, y: 3 } },
+] };
+const comparison = recommendAccountLineups(compared, config).candidates[0].comparison;
+assert.deepEqual(comparison, { state: 'available', added: [{ heroId: 'c', name: '医师' }],
+  removed: [{ heroId: 'old', name: 'old' }], moved: [{ heroId: 'b', name: '火炮手' }], formationChanged: false });
+const same = structuredClone(compared);
+same.snapshot.groups.lineup.data.formation.heroPositions = structuredClone(matched.candidates[0].formation.heroPositions);
+assert.deepEqual(recommendAccountLineups(same, config).candidates[0].comparison,
+  { state: 'available', added: [], removed: [], moved: [], formationChanged: false });
+same.snapshot.groups.lineup.data.formation.presetId = 2;
+assert.equal(recommendAccountLineups(same, config).candidates[0].comparison.formationChanged, true);
+const incomplete = structuredClone(compared); incomplete.snapshot.groups.lineup.data.formation.heroPositions[0].pos = null;
+assert.equal(recommendAccountLineups(incomplete, config).candidates[0].comparison.state, 'unknown');
+assert.equal(matched.candidates[0].comparison.state, 'unknown', '无当前阵容不能推断变更');
+const oldOccupancy = structuredClone(profile);
+oldOccupancy.snapshot.groups.base.data.buildings.push({ buildingId: '1远征船', level: 1, formation: { heroes: [{ heroId: 'a' }] } });
+oldOccupancy.snapshot.groups.base.expiresAt = Date.now() - 1;
+const expiredOccupancyAdvice = recommendAccountLineups(oldOccupancy, config);
+assert(expiredOccupancyAdvice.warnings.some(warning => warning.includes('舰队编队')));
+assert.equal(expiredOccupancyAdvice.candidates[0].label, '常规推关', '过期占用不能当作当前事实');
+const expiringOccupancy = structuredClone(profile); expiringOccupancy.snapshot.groups.base.expiresAt = Date.now() + 10000;
+assert.equal(recommendAccountLineups(expiringOccupancy, config).expiresAt, expiringOccupancy.snapshot.groups.base.expiresAt);
+const expiredMuseum = structuredClone(profile);
+expiredMuseum.snapshot.groups.museum = { status: 'fresh', expiresAt: Date.now() - 1,
+  data: { stages: [{ expedition: { heroIds: ['a'], endTime: '100' } }] } };
+const expiredMuseumAdvice = recommendAccountLineups(expiredMuseum, config);
+assert(expiredMuseumAdvice.warnings.some(warning => warning.includes('博物馆探险占用')));
+assert.equal(expiredMuseumAdvice.candidates[0].label, '常规推关');
+const expiringMuseum = structuredClone(profile);
+expiringMuseum.snapshot.groups.museum = { status: 'fresh', expiresAt: Date.now() + 10000, data: { stages: [] } };
+assert.equal(recommendAccountLineups(expiringMuseum, config).expiresAt, expiringMuseum.snapshot.groups.museum.expiresAt);
+const duplicatedCurrent = structuredClone(compared);
+duplicatedCurrent.snapshot.groups.lineup.data.formation.heroPositions[1].heroId = 'a';
+assert.equal(recommendAccountLineups(duplicatedCurrent, config).candidates[0].comparison.state, 'unknown');
 const occupied = structuredClone(profile);
 occupied.snapshot.groups.base.data.buildings.push({ buildingId: '1远征船', level: 1, formation: { heroes: [{ heroId: 'a' }] } });
 const fallback = recommendAccountLineups(occupied, config);
