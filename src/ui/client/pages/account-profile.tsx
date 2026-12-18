@@ -29,7 +29,10 @@ import {
   profileStatusNames,
   profileTaskRunning,
 } from "../contracts/account-profile";
-import { parseDevelopmentPlanPreview } from "../contracts/development-plan";
+import {
+  parseDevelopmentPlanPreview,
+  parseSavedDevelopmentDraft,
+} from "../contracts/development-plan";
 import { isRecord } from "../contracts/login-settings";
 import { ApiError, createAccountRequest } from "../lib/api";
 import { type ConsoleState, getConsoleStore } from "../lib/console-store";
@@ -1290,6 +1293,34 @@ function LineupAdvice({
   const [planBusy, setPlanBusy] = useState(false);
   const [planError, setPlanError] = useState("");
   const planController = useRef<AbortController | null>(null);
+  const [savedDraft, setSavedDraft] = useState<{
+    scope: string;
+    value: Record<string, unknown>;
+  } | null>(null);
+  const [saveBusy, setSaveBusy] = useState(false);
+  const [saveMessage, setSaveMessage] = useState("");
+  const saveController = useRef<AbortController | null>(null);
+  const savedSequence = useRef(0);
+  const savedScope = JSON.stringify([account, roleKey]);
+  useEffect(() => {
+    if (!roleKey) return;
+    const controller = new AbortController(),
+      sequence = ++savedSequence.current;
+    const query = new URLSearchParams({ role: roleKey });
+    createAccountRequest(account)(`/api/development-plans/saved?${query}`, {
+      signal: controller.signal,
+    })
+      .then((value) => {
+        const parsed = parseSavedDevelopmentDraft(value, account, roleKey);
+        if (!controller.signal.aborted && savedSequence.current === sequence)
+          setSavedDraft(parsed ? { scope: savedScope, value: parsed } : null);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted && savedSequence.current === sequence)
+          setSaveMessage("已保存方案暂时无法读取。请稍后重新查看。");
+      });
+    return () => controller.abort();
+  }, [account, roleKey, savedScope]);
   const liveSettingsRevision = useStore(
     getConsoleStore(),
     (state) => state.gameByAccount[account]?.loop?.settingsRevision,
@@ -1417,12 +1448,17 @@ function LineupAdvice({
       previousPlanScope.current = planScope;
       planController.current?.abort();
       planController.current = null;
+      saveController.current?.abort();
+      saveController.current = null;
+      setSaveBusy(false);
+      setSaveMessage("");
       setPlan(null);
       setPlanError("");
       setPlanBusy(false);
     }
     return () => {
       planController.current?.abort();
+      saveController.current?.abort();
     };
   }, [planScope]);
   useEffect(() => {
@@ -1518,6 +1554,63 @@ function LineupAdvice({
       }
     }
   };
+  const savePlan = async () => {
+    if (
+      visiblePlan?.state !== "review_only" ||
+      typeof visiblePlan.fingerprint !== "string" ||
+      typeof visiblePlan.expiresAt !== "number" ||
+      visiblePlan.expiresAt <= Date.now() ||
+      typeof settingsRevision !== "number" ||
+      saveController.current ||
+      !canPreview
+    )
+      return;
+    const controller = new AbortController(),
+      fingerprint = visiblePlan.fingerprint;
+    saveController.current = controller;
+    ++savedSequence.current;
+    setSaveBusy(true);
+    setSaveMessage("");
+    try {
+      const value = await createAccountRequest(account)(
+        "/api/development-plans/save",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            candidateId,
+            snapshotId,
+            snapshotRevision: revision,
+            settingsRevision,
+            settingsToken,
+            maxExp,
+            fingerprint,
+          }),
+        },
+      );
+      if (controller.signal.aborted) return;
+      const parsed = parseSavedDevelopmentDraft(value, account, roleKey);
+      if (!parsed || parsed.id !== fingerprint)
+        throw new Error("保存结果不匹配");
+      setSavedDraft({ scope: savedScope, value: parsed });
+      setSaveMessage("培养预览已保存，尚未应用或启动托管。");
+    } catch (error) {
+      if (!controller.signal.aborted)
+        setSaveMessage(
+          error instanceof ApiError && error.status < 500
+            ? error.message
+            : "保存结果未确认，请重新进入页面查看已保存方案。",
+        );
+    } finally {
+      if (saveController.current === controller) {
+        saveController.current = null;
+        setSaveBusy(false);
+      }
+    }
+  };
+  const saved = savedDraft?.scope === savedScope ? savedDraft.value : null;
+  const savedPreview = record(saved?.preview);
   const names = new Map(
     rows(selected?.heroes).map((hero) => [hero.heroId, show(hero.name)]),
   );
@@ -1671,6 +1764,17 @@ function LineupAdvice({
         )}
         {selected && (
           <section className={styles.adviceGrowth} aria-label="发展方案">
+            {saved && (
+              <p>
+                已保存的培养预览：{show(record(savedPreview.team).label)} · 预计{" "}
+                {show(record(savedPreview.budget).estimatedExp)} 英雄经验。
+                {saved.expired === true ||
+                (typeof savedPreview.expiresAt === "number" &&
+                  savedPreview.expiresAt <= clock)
+                  ? "资料已过期，使用前需重新生成。"
+                  : "尚未应用或启动托管。"}
+              </p>
+            )}
             <Button
               type="button"
               variant="outline"
@@ -1689,6 +1793,7 @@ function LineupAdvice({
               </p>
             )}
             {planError && <p role="alert">{planError}</p>}
+            {saveMessage && <p role="status">{saveMessage}</p>}
             {visiblePlan && (
               <section aria-label="培养方案预览">
                 <h3>培养方案预览</h3>
@@ -1714,6 +1819,14 @@ function LineupAdvice({
                     <p>
                       本方案仅供核对；阵容绑定和托管执行尚未完成，暂不能应用或启动。
                     </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={saveBusy}
+                      onClick={() => void savePlan()}
+                    >
+                      {saveBusy ? "正在保存…" : "保存这份预览"}
+                    </Button>
                   </>
                 )}
               </section>
@@ -1781,6 +1894,93 @@ function LineupAdvice({
   );
 }
 
+// Saved reviews remain visible after a restart, even before the current role is known.
+function SavedDraftFallback({
+  account,
+  roleKey,
+  clock,
+}: {
+  account: string;
+  roleKey: string;
+  clock: number;
+}) {
+  const [result, setResult] = useState<{
+    scope: string;
+    draft: Record<string, unknown> | null;
+    error?: boolean;
+  } | null>(null);
+  const scope = JSON.stringify([account, roleKey]);
+  useEffect(() => {
+    const controller = new AbortController();
+    const query = roleKey ? `?${new URLSearchParams({ role: roleKey })}` : "";
+    createAccountRequest(account)(`/api/development-plans/saved${query}`, {
+      signal: controller.signal,
+    })
+      .then((value) => {
+        if (controller.signal.aborted || !isRecord(value)) return;
+        const raw = record(record(value.record).preview);
+        const role =
+          roleKey ||
+          (typeof raw.roleKey === "string" &&
+          /^[1-9]\d{0,18}@[1-9]\d{0,18}$/.test(raw.roleKey)
+            ? raw.roleKey
+            : "");
+        if (value.record === null) {
+          setResult({ scope, draft: null });
+          return;
+        }
+        if (!role) throw new Error("角色未确认");
+        setResult({
+          scope,
+          draft: parseSavedDevelopmentDraft(value, account, role),
+        });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted)
+          setResult({ scope, draft: null, error: true });
+      });
+    return () => controller.abort();
+  }, [account, roleKey, scope]);
+  const saved = result?.scope === scope ? result.draft : null;
+  if (result?.scope === scope && result.error)
+    return (
+      <Card>
+        <CardContent>
+          <p role="alert">已保存方案暂时无法读取，请稍后重试。</p>
+        </CardContent>
+      </Card>
+    );
+  if (!saved) return null;
+  const preview = record(saved.preview);
+  const expired =
+    saved.expired === true ||
+    (typeof preview.expiresAt === "number" && preview.expiresAt <= clock);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <h2>已保存的培养预览</h2>
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        <p>
+          {show(record(preview.team).label)} · 预计{" "}
+          {show(record(preview.budget).estimatedExp)} 英雄经验。
+        </p>
+        {!roleKey && (
+          <p>当前角色尚未核对，连接后再确认这份预览是否属于当前角色。</p>
+        )}
+        <p>
+          {expired
+            ? "资料已过期，使用前需重新读取并生成。"
+            : "这是已保存的参考，使用前需重新核对资料。"}
+        </p>
+        <p>尚未应用配置或启动托管。</p>
+      </CardContent>
+    </Card>
+  );
+}
+
 function ProfileView({ account, scope }: { account: string; scope: string }) {
   const { model, pending, error, unverified, clock, commands } = useProfile(
     account,
@@ -1824,7 +2024,7 @@ function ProfileView({ account, scope }: { account: string; scope: string }) {
         <CardContent>
           <div className={styles.notes}>
             <p>
-              进入此页只查看内存缓存。更新资料仅复用已有连接；不会自动登录、改配置、切换阵容、启动托管或消费资源。
+              进入此页查看内存资料和已保存预览。更新资料仅复用已有连接；不会自动登录、改配置、切换阵容、启动托管或消费资源。
             </p>
             <p>
               各组依次读取，不是同一时刻的完整快照。页面关闭或切号会停止本页轮询；已提交的后台只读任务可能继续完成。
@@ -1915,6 +2115,17 @@ function ProfileView({ account, scope }: { account: string; scope: string }) {
           )}
         </CardContent>
       </Card>
+      {(!model?.snapshot ||
+        unverified ||
+        taskRunning ||
+        profileStatus(groups?.heroes, clock) !== "fresh" ||
+        profileStatus(groups?.lineup, clock) !== "fresh") && (
+        <SavedDraftFallback
+          account={account}
+          roleKey={model?.identity?.roleKey ?? ""}
+          clock={clock}
+        />
+      )}
       {model?.snapshot &&
         !unverified &&
         !taskRunning &&

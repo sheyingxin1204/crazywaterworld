@@ -60,7 +60,7 @@ const accounts = ['a', 'b'].map((id, index) => ({
   automation: { enabled: false, autoStart: false },
 }));
 const endpoint = '/api/account-profile';
-const refreshPath = endpoint + '/refresh', statusPath = endpoint + '/refresh-status', previewPath = '/api/development-plans/preview';
+const refreshPath = endpoint + '/refresh', statusPath = endpoint + '/refresh-status', previewPath = '/api/development-plans/preview', savePath = '/api/development-plans/save';
 const output = path.resolve('output/account-profile');
 const executablePath = [process.env.CW_BROWSER_TEST_EXECUTABLE, chromium.executablePath(),
   'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
@@ -202,7 +202,7 @@ try {
         const original = window.fetch.bind(window); window.__profileFetchAudit = [];
         window.fetch = (input, init) => {
           const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, location.href);
-          if (url.pathname.startsWith('/api/account-profile') || url.pathname === '/api/development-plans/preview') {
+          if (url.pathname.startsWith('/api/account-profile') || ['/api/development-plans/preview', '/api/development-plans/save'].includes(url.pathname)) {
             const signal = init?.signal || (input instanceof Request ? input.signal : null);
             const row = { path: url.pathname, account: url.searchParams.get('account'), taskId: url.searchParams.get('taskId'), method: init?.method || 'GET', signal: Boolean(signal), aborted: Boolean(signal?.aborted) };
             window.__profileFetchAudit.push(row); signal?.addEventListener('abort', () => { row.aborted = true; }, { once: true });
@@ -238,10 +238,10 @@ try {
             finally { hold?.done.resolve(); }
             return;
           }
-          if (url.pathname === previewPath && request.method() === 'POST') {
+          if ([previewPath, savePath].includes(url.pathname) && request.method() === 'POST') {
             const response = await route.fetch();
             const row = { status: response.status(), account: url.searchParams.get('account'), data: await response.json() };
-            planReplies.push(row);
+            if (url.pathname === previewPath) planReplies.push(row);
             const hold = [...gates].find(candidate => !candidate.used && candidate.path === url.pathname && candidate.account === row.account);
             if (hold) { hold.used = true; hold.entered.resolve(row); await hold.release.promise; }
             try { await route.fulfill({ response }); }
@@ -350,7 +350,7 @@ try {
       const reloadStart = browserRequests.length; const restored = await cacheByUi('a', () => page.reload());
       assert.equal(restored.snapshot.id, initial.snapshot.id, 'F5/历史恢复只复用已有资料缓存');
       assert.deepEqual(browserRequests.slice(reloadStart).filter(row => ['/api/overview', '/api/world/overview', '/api/dailies'].includes(row.path)), [], '资料页F5不能先激活总览并间接读取游戏');
-      const restoreSafePaths = new Set([endpoint, '/api/lineup-advice', '/api/accounts', '/api/events', '/api/loop', '/api/capture', '/api/lineup-presets']);
+      const restoreSafePaths = new Set([endpoint, '/api/lineup-advice', '/api/development-plans/saved', '/api/accounts', '/api/events', '/api/loop', '/api/capture', '/api/lineup-presets']);
       assert.deepEqual(browserRequests.slice(reloadStart).filter(row => !restoreSafePaths.has(row.path)), [], 'F5不得旁路到任何非缓存/本地元数据API，即使外壳夹具拦截也判失败');
       assert.equal(posts().length, 0); assert.equal(gameCount(), 0); report(stage);
       a.client.connected = true;
@@ -436,6 +436,24 @@ try {
       assert.match(await planRegion.innerText(), /8 次等级提升/);
       await planRegion.getByText(/甲专属船长：42 级 → 50 级，预计 80 英雄经验/).waitFor();
       assert.match(await planRegion.innerText(), /暂不能应用或启动/);
+      await planRegion.getByRole('button', { name: '保存这份预览' }).click();
+      await root.getByText('培养预览已保存，尚未应用或启动托管。').waitFor();
+      await root.getByText(/已保存的培养预览：主线稳健 · 预计 80 英雄经验/).waitFor();
+      assert.equal(gameCount(), beforePlanGame, '保存预览不能发送游戏请求');
+      assert.deepEqual(localSettings(), beforePlanFiles, '保存预览不能修改已有设置或执行账本');
+      const draftFile = path.join(directory, 'development-plan-drafts.json');
+      assert(fs.existsSync(draftFile));
+      for (const secret of ['profile-secret-token', 'profile-secret-frame', 'profile-secret-openid', 'profile-secret-player'])
+        assert(!fs.readFileSync(draftFile, 'utf8').includes(secret));
+      const heldSave = holdResponse(savePath, 'a'), saveAudit = await auditLength();
+      await planRegion.getByRole('button', { name: '保存这份预览' }).click();
+      assert.equal((await bounded(heldSave.entered.promise, '必须真的发出待切号的保存请求')).status, 200);
+      await switchProfile('b'); await assertAborted(saveAudit, savePath, 'a'); heldSave.release.resolve();
+      await bounded(heldSave.done.promise, '迟到保存响应没有结束');
+      assert.equal(await root.getByText(/已保存的培养预览：主线稳健/).count(), 0, '迟到的保存响应不能显示在其他账号');
+      await switchProfile('a'); await root.getByText(/已保存的培养预览：主线稳健 · 预计 80 英雄经验/).waitFor();
+      await root.getByRole('button', { name: '查看培养方案' }).click();
+      await planRegion.getByText(/预计使用 80 英雄经验，至少保留 20/).waitFor();
       const pageTime = await page.evaluate(() => Date.now()), planExpiry = planReplies.at(-1).data.expiresAt;
       assert(Number.isSafeInteger(planExpiry) && planExpiry > pageTime);
       await page.clock.setSystemTime(planExpiry + 1);
@@ -481,9 +499,11 @@ try {
       const delayedPlanRow = await bounded(delayedPlan.entered.promise, '必须真的发出旧账号方案预览');
       assert.equal(delayedPlanRow.status, 200); assert.equal(delayedPlanRow.account, 'a');
       await switchProfile('b'); await assertAborted(delayedAudit, previewPath, 'a'); delayedPlan.release.resolve();
+      assert.equal(await root.getByText(/已保存的培养预览：主线稳健/).count(), 0, '切换账号不能显示其他角色保存的方案');
       await bounded(delayedPlan.done.promise, '迟到方案响应没有完成释放');
       assert.equal(await root.getByRole('region', { name: '培养方案预览' }).count(), 0, '旧账号方案不能显示在新账号');
       await switchProfile('a'); await root.getByText(/甲专属船长：42 级 → 50 级/).waitFor();
+      await root.getByText(/已保存的培养预览：主线稳健 · 预计 80 英雄经验/).waitFor();
       const development = root.locator('details').filter({ has: page.locator('summary', { hasText: '查看托管前需要调整什么' }) });
       if (!(await development.evaluate(node => node.open))) await development.locator('summary').click();
       await development.getByText(/以下是按当前建议推算的配置变化/).waitFor();
@@ -580,11 +600,20 @@ try {
       stage = 'N04 账号隔离、断开/暂停、缺协议与真实迟到缓存GET';
       a.session.paused = true; const paused = await readCache('a'); assert.equal(paused.reason.code, 'paused'); await disabledRefresh();
       assert.match(await root.innerText(), /已暂停/); assert.equal(paused.snapshot.groups.heroes.data.heroes[0].level, 43);
+      await root.getByRole('heading', { name: '已保存的培养预览' }).waitFor();
+      const oldPlayer = a.session.player; a.session.player = null;
+      try {
+        await readCache('a');
+        await root.getByText('当前角色尚未核对，连接后再确认这份预览是否属于当前角色。').waitFor();
+        assert.match(await root.innerText(), /尚未应用配置或启动托管/);
+      } finally { a.session.player = oldPlayer; }
+      await readCache('a');
       a.session.paused = false; a.client.connected = false; const disconnected = await readCache('a');
       assert.equal(disconnected.reason.code, 'disconnected'); await disabledRefresh(); assert.match(await root.innerText(), /尚未连接|未连接/);
       a.client.connected = true; await readCache('a');
       const bEmpty = await switchProfile('b'); assert.equal(bEmpty.connected, false); assert.equal(bEmpty.snapshot.groups.heroes.data, null);
       await disabledRefresh(); assert.doesNotMatch(await root.innerText(), /甲专属船长|9007199254740993|9007199254740997/);
+      assert.equal(await root.getByRole('heading', { name: '已保存的培养预览' }).count(), 0, '另一个账号不能看到旧账号保存的方案');
       const b = installClient(app, 'b'); clients.set('b', b);
       // Synchronize the real shell status after changing the fixture connection, before opening details.
       await page.waitForFunction(() => document.getElementById('busy')?.textContent === '已连接 · 未挂机');
@@ -667,7 +696,9 @@ try {
       await page.clock.fastForward(PROFILE_TTL_MS + 2000);
       await root.locator('[data-profile-group="heroes"][data-profile-status="stale"]').waitFor();
       await root.getByText('更新英雄和主线阵容资料后，可以查看基于当前账号的建议。').waitFor();
-      assert.equal(await root.getByText('主线稳健', { exact: false }).count(), 0, '资料过期后不能继续展示旧建议');
+      assert.equal(await root.locator('details > summary').filter({ hasText: '主线稳健' }).count(), 0, '资料过期后不能继续展示当前建议');
+      await root.getByRole('heading', { name: '已保存的培养预览' }).waitFor();
+      await root.getByText('资料已过期，使用前需重新读取并生成。').waitFor();
       await page.waitForTimeout(1200); assert.equal(profileRows().length, beforeExpiry, 'TTL到期只更新本地标签，不GET/POST/轮询');
       assert.equal(gameCount(), beforeExpiryGame); assert.match(await group('heroes').innerText(), /过期|较旧/);
       assert.match(await group('inventory').innerText(), new RegExp(exact.stock));
@@ -732,7 +763,7 @@ try {
       assert(profileTraffic.every(row => ['a', 'b'].includes(row.account)), '资料每个HTTP请求必须显式绑定账号');
       assert(profileTraffic.every(row => row.path === endpoint && row.method === 'GET' || row.path === refreshPath && row.method === 'POST' || row.path === statusPath && row.method === 'GET' && row.taskId), '资料页只能使用三路约定API');
       assert.equal(posts().length, 8, '全组甲/乙、甲失败/重试、缺失海兽和三个生命周期任务恰好八次显式更新');
-      const allowedWrites = new Set([refreshPath, '/api/accounts/active', previewPath]);
+      const allowedWrites = new Set([refreshPath, '/api/accounts/active', previewPath, savePath]);
       assert.deepEqual(browserRequests.filter(row => row.method !== 'GET' && !allowedWrites.has(row.path)), []);
       assert.deepEqual(serverWrites.filter(row => !allowedWrites.has(row.path)), []);
       assert.equal(serverWrites.filter(row => row.path === refreshPath).length, 8, '真实后端不能收到重复POST');

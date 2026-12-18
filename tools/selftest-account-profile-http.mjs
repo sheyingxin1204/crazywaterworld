@@ -119,6 +119,9 @@ try {
   for (const payload of [{ groups: [] }, { groups: ['unknown'] }, { groups: null }, { groups: 'heroes' }, { groups: ['heroes'], confirm: true }, [], null]) { const result = await api('account-profile/refresh', payload); assert.equal(result.status, 400); assert.equal(typeof result.data.error, 'string'); }
   const malformed = await fetch(base + '/api/account-profile/refresh?account=' + aId, { method: 'POST', body: '{', headers: { 'x-cw-console-version': version } }); assert.equal(malformed.status, 400); assert.equal(typeof (await malformed.json()).error, 'string');
   assert.equal(app.sessions.size, 0); assert.deepEqual(localFiles(), before);
+  assert.equal(ok(await api('development-plans/saved')).record, null);
+  assert.equal(app.sessions.size, 0, '读取空的本地预览不能创建会话');
+  assert.equal(fs.existsSync(path.join(directory, 'development-plan-drafts.json')), false, '查看空记录不能创建存储文件');
   const disconnectedPlan = { candidateId: 'a'.repeat(64), snapshotId: 'none', snapshotRevision: 0, settingsRevision: 0, settingsToken: 'b'.repeat(64), maxExp: 0 };
   assert.equal((await api('development-plans/preview', disconnectedPlan)).status, 409);
   assert.equal((await api('development-plans/preview', disconnectedPlan, 'missing-account')).status, 404);
@@ -193,6 +196,42 @@ try {
   assert.equal(a.client.requests.length, beforePreviewReads, '方案预览不能查询或操作游戏');
   assert.deepEqual(localFiles(), beforePreviewFiles, '方案预览不能保存配置或账本');
   assert.equal(fs.existsSync(path.join(directory, 'development-plans')), false);
+  // Saving a review is explicit, idempotent, account/role-scoped and never authorizes execution.
+  const roleQuery = 'development-plans/saved?role=' + encodeURIComponent(largeId + '@18');
+  assert.equal(ok(await api(roleQuery)).record, null);
+  const saveBody = { ...previewBody, fingerprint: preview.data.fingerprint };
+  assert.equal((await api('development-plans/save', { ...saveBody, fingerprint: '0'.repeat(64) })).status, 409);
+  assert.equal((await api('development-plans/save', { ...saveBody, extra: true })).status, 400);
+  assert.equal((await api('development-plans/save', saveBody, bId)).status, 409);
+  assert.equal((await api('development-plans/save', saveBody, aId, { 'x-cw-console-version': 'old-version', origin: base })).status, 409);
+  assert.equal(fs.existsSync(path.join(directory, 'development-plan-drafts.json')), false);
+  const storedPlan = ok(await api('development-plans/save', saveBody));
+  assert.equal(storedPlan.record.id, preview.data.fingerprint); assert.equal(storedPlan.record.preview.state, 'review_only');
+  assert.equal(storedPlan.record.expired, false);
+  assert.deepEqual(ok(await api('development-plans/save', saveBody)).record, storedPlan.record);
+  assert.deepEqual(ok(await api(roleQuery)).record, storedPlan.record);
+  assert.deepEqual(ok(await api('development-plans/saved')).record, storedPlan.record, '尚未连接时可查看属于账号的最近预览');
+  const restarted = createConsole({ port: 0, protocol, resourceUpdates: false });
+  try {
+    await new Promise((resolve, reject) => { restarted.server.once('error', reject); restarted.server.listen(0, '127.0.0.1', resolve); });
+    const restartedBase = 'http://127.0.0.1:' + restarted.server.address().port, sessionsBefore = restarted.sessions.size, forbiddenBefore = forbiddenConnections;
+    const restored = await fetch(restartedBase + '/api/development-plans/saved?account=' + aId);
+    assert.equal(restored.status, 200); assert.deepEqual((await restored.json()).record, storedPlan.record);
+    assert.equal(restarted.sessions.size, sessionsBefore, '查看保存记录不能额外创建会话');
+    assert.equal(forbiddenConnections, forbiddenBefore, '查看保存记录不能登录游戏');
+  } finally { restarted.server.closeAllConnections(); await restarted.close(); }
+  assert.equal(ok(await api(roleQuery, undefined, bId)).record, null);
+  assert.equal(ok(await api('development-plans/saved?role=22%4018')).record, null);
+  assert.equal((await api('development-plans/saved?role=bad')).status, 400);
+  const duplicateSavedAccount = await fetch(base + '/api/development-plans/saved?account=' + aId + '&account=' + bId);
+  assert.equal(duplicateSavedAccount.status, 400); await duplicateSavedAccount.text();
+  const duplicateSavedRole = await fetch(base + '/api/development-plans/saved?account=' + aId + '&role=1%402&role=9%402');
+  assert.equal(duplicateSavedRole.status, 400); await duplicateSavedRole.text();
+  assert.equal(a.client.requests.length, beforePreviewReads, '保存预览不能读取或操作游戏');
+  assert.deepEqual(localFiles(), beforePreviewFiles, '保存预览不能修改账号、设置或阵容');
+  assert.equal(a.session.loop.running, false); assert.equal(fs.existsSync(path.join(directory, 'development-plans')), false, '保存不能创建执行账本');
+  for (const secret of ['secret-token', 'secret-openid', 'secret-frame', 'secret-player', 'secret-url'])
+    assert(!fs.readFileSync(path.join(directory, 'development-plan-drafts.json'), 'utf8').includes(secret), secret);
   const readCount = a.client.requests.length; const unchanged = ok(await api('account-profile')); assert.equal(unchanged.taskId, complete.taskId); assert.equal(a.client.requests.length, readCount); assert.deepEqual(localFiles(), pendingFiles);
   assert.equal((await api('account-profile/refresh-status?taskId=' + complete.taskId, undefined, bId)).status, 404);
   assert.equal((await api('account-profile/refresh', { groups: ['heroes'] })).status, 429);

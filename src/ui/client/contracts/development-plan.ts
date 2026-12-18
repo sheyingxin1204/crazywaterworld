@@ -107,3 +107,54 @@ export function parseDevelopmentPlanPreview(
   if (cost !== budget.estimatedExp) return invalid();
   return value;
 }
+
+// A saved review is informational; it is never accepted as current execution consent.
+export function parseSavedDevelopmentDraft(
+  value: unknown,
+  accountId: string,
+  roleKey: string,
+): Record<string, unknown> | null {
+  const invalid = () => {
+    throw new Error("已保存方案无法读取，请重新查看。");
+  };
+  if (!isRecord(value) || value.schemaVersion !== 1) return invalid();
+  if (value.record === null) return null;
+  const saved = value.record;
+  if (
+    !isRecord(saved) ||
+    typeof saved.id !== "string" ||
+    !/^[a-f0-9]{64}$/.test(saved.id) ||
+    !integer(saved.savedAt) ||
+    typeof saved.expired !== "boolean" ||
+    !isRecord(saved.preview)
+  )
+    return invalid();
+  const plan = saved.preview;
+  if (
+    plan.state !== "review_only" ||
+    plan.fingerprint !== saved.id ||
+    !identifier(plan.snapshotId) ||
+    !integer(plan.snapshotRevision) ||
+    !integer(plan.settingsRevision) ||
+    typeof plan.settingsToken !== "string" ||
+    typeof plan.candidateId !== "string" ||
+    !isRecord(plan.budget) ||
+    !(
+      plan.budget.requestedMaxExp === null ||
+      integer(plan.budget.requestedMaxExp)
+    )
+  )
+    return invalid();
+  parseDevelopmentPlanPreview(plan, {
+    accountId,
+    roleKey,
+    snapshotId: plan.snapshotId,
+    snapshotRevision: plan.snapshotRevision,
+    candidateId: plan.candidateId,
+    settingsRevision: plan.settingsRevision,
+    settingsToken: plan.settingsToken,
+    maxExp: plan.budget.requestedMaxExp,
+    now: 0,
+  });
+  return saved;
+}

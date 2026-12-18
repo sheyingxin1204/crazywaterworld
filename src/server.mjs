@@ -5,6 +5,7 @@ import { createConsoleVersion, renderVersionedPage, consoleVersionError } from '
 import { createAccountProfile } from './account-profile.mjs';
 import { recommendAccountLineups } from './lineup-advice.mjs';
 import { buildDevelopmentPlanPreview, DevelopmentPreviewError } from './development-plan-preview.mjs';
+import { createDevelopmentDrafts } from './development-plan-drafts.mjs';
 import { createTraceLog, traceJson, redactLog } from './trace-log.mjs';
 import { createProtocolDiagnostics } from './protocol-diagnostics.mjs';
 import { createResourceUpdater } from './resource-updater.mjs';
@@ -2166,6 +2167,42 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
         const store = loadStore(), selector = parsed.searchParams.get('account');
         const account = parsed.searchParams.has('account') ? store.accounts.find(row => row.id === selector) : pickAccount(store);
         json(lineupAdviceContext(account, selector, maxExp).advice); return;
+      }
+      if (route === 'GET /api/development-plans/saved') {
+        const accounts = parsed.searchParams.getAll('account'), roles = parsed.searchParams.getAll('role');
+        if (accounts.length !== 1 || !accounts[0] || roles.length > 1 || roles.length === 1 &&
+            (!/^[1-9]\d{0,18}@[1-9]\d{0,18}$/.test(roles[0]) || roles[0].split('@').some(part => BigInt(part) > (1n << 63n) - 1n))) {
+          json({ error: '请选择账号及角色后查看已保存的培养方案。' }, 400); return;
+        }
+        if (!loadStore().accounts.some(row => row.id === accounts[0])) { json({ error: '账号不存在。' }, 404); return; }
+        json({ schemaVersion: 1, record: createDevelopmentDrafts().latest(accounts[0], roles[0] ?? null) }); return;
+      }
+      if (route === 'POST /api/development-plans/save') {
+        let payload;
+        try { payload = body.length <= 4096 ? jsonBody() : null; } catch { payload = null; }
+        const keys = ['candidateId', 'snapshotId', 'snapshotRevision', 'settingsRevision', 'settingsToken', 'maxExp', 'fingerprint'];
+        if (!payload || typeof payload !== 'object' || Array.isArray(payload) ||
+            Object.keys(payload).length !== keys.length || Object.keys(payload).some(key => !keys.includes(key)) ||
+            typeof payload.fingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(payload.fingerprint) ||
+            parsed.searchParams.getAll('account').length !== 1 || !parsed.searchParams.get('account')) {
+          json({ code: 'invalid_preview', error: '请使用当前账号重新预览后保存。' }, 400); return;
+        }
+        const selector = parsed.searchParams.get('account');
+        const account = loadStore().accounts.find(row => row.id === selector);
+        if (!account) { json({ code: 'account_unavailable', error: '账号不存在，请重新选择。' }, 404); return; }
+        try {
+          const context = lineupAdviceContext(account, selector, payload.maxExp);
+          const preview = buildDevelopmentPlanPreview({ ...context, expected: payload, maxExp: payload.maxExp });
+          if (preview.state !== 'review_only' || preview.fingerprint !== payload.fingerprint) {
+            json({ code: 'preview_changed', error: '方案或资料已变化，请重新预览。' }, 409); return;
+          }
+          const record = createDevelopmentDrafts().save(account.id, preview, payload.fingerprint);
+          json({ schemaVersion: 1, record: { ...record, expired: record.preview.expiresAt <= Date.now() } });
+        } catch (error) {
+          if (!(error instanceof DevelopmentPreviewError)) throw error;
+          json({ code: error.code, error: error.message }, error.status);
+        }
+        return;
       }
       if (route === 'POST /api/development-plans/preview') {
         let payload;
