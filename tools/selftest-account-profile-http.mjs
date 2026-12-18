@@ -173,6 +173,7 @@ try {
   assert.equal(preview.data.budget.maxExp, 40); assert.equal(preview.data.budget.reserve, 20); assert.equal(preview.data.budget.estimatedExp, 40);
   assert.equal(preview.data.steps.length, 4); assert.match(preview.data.fingerprint, /^[a-f0-9]{64}$/);
   assert.equal(preview.data.configuration.state, 'mapped'); assert.equal(preview.data.configuration.lineup.previous, '使用当前阵容');
+  assert.equal(preview.data.configuration.digestFormat, 'stable-v1');
   assert.equal(preview.data.configuration.lineup.pet, '当前未携带海兽'); assert.equal(preview.data.configuration.proposedSettings, undefined);
   const repeatPreview = await api('development-plans/preview', previewBody); assert.equal(repeatPreview.data.fingerprint, preview.data.fingerprint);
   const smallerPreview = await api('development-plans/preview', { ...previewBody, maxExp: 20 });

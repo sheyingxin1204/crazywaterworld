@@ -1,6 +1,6 @@
 // Pure configuration proposal for a server-generated review. It does not save,
 // authorize, bind a game formation or start the existing automation loop.
-import { createHash } from 'node:crypto';
+import { stableSettingsDigest } from './development-settings-digest.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { validateSettings } from './automation-settings.mjs';
 import { normalizeFormation, formationSignature } from './saved-lineups.mjs';
@@ -10,7 +10,6 @@ import { lineupCandidateId } from './lineup-advice.mjs';
 const fields = new Set(['loop.heroes', 'heroes.enabled', 'heroes.level', 'heroes.star', 'heroes.skill',
   'heroes.skillAdvance', 'heroes.exclusiveLevel', 'heroes.exclusiveStar', 'heroes.equipment', 'heroes.badge',
   'heroes.showSkillReward', 'heroes.universal', 'heroes.needsSelection', 'heroes.targetLevel', 'heroes.heroIds']);
-const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const read = (obj, key) => key.split('.').reduce((value, part) => value?.[part], obj);
 const positiveId = value => typeof value === 'string' && /^(?:0|[1-9]\d{0,18})$/.test(value) && BigInt(value) <= (1n << 63n) - 1n;
 const blocked = (code, message) => ({ state: 'blocked', code, message });
@@ -68,7 +67,7 @@ export function buildDevelopmentConfiguration({ profile, candidate, settingsEntr
   catch { return blocked('settings_invalid', '推荐配置未通过现有设置校验。'); }
   if (!isDeepStrictEqual(checked, proposed)) return blocked('settings_changed', '推荐配置不能无损保留现有字段。');
   return { state: 'ready', message: '已生成配置映射；尚未保存、应用或启动。',
-    proposedSettings: proposed, settingsDigest: hash(proposed),
+    proposedSettings: proposed, settingsDigest: stableSettingsDigest(proposed),
     lineup: { action: existing ? 'reuse' : 'create', name: existing?.name ?? presetName,
       previous: beforeName, pet: formation.petUid === '0' ? '当前未携带海兽' : '保留当前海兽',
       message: '绑定和海兽仍需在应用前重新核对。' } };

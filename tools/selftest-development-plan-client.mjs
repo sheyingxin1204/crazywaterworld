@@ -21,6 +21,9 @@ try {
   const mapped = structuredClone(valid); mapped.configuration = { state: 'mapped', message: '只读', settingsDigest: 'd'.repeat(64),
     lineup: { action: 'create', name: '推荐主线', previous: '当前阵容', pet: '保留当前海兽', message: '需核对' } };
   assert.equal(parseDevelopmentPlanPreview(mapped, expected).configuration.state, 'mapped');
+  const canonicalMapping = structuredClone(mapped); canonicalMapping.configuration.digestFormat = 'stable-v1';
+  assert.equal(parseDevelopmentPlanPreview(canonicalMapping, expected).configuration.digestFormat, 'stable-v1');
+  canonicalMapping.configuration.digestFormat = 'unknown'; assert.throws(() => parseDevelopmentPlanPreview(canonicalMapping, expected), /无效/);
   const badMapping = structuredClone(mapped); badMapping.configuration.proposedSettings = { secret: true };
   assert.throws(() => parseDevelopmentPlanPreview(badMapping, expected), /无效/);
   const blockedMapping = structuredClone(valid); blockedMapping.configuration = { state: 'blocked', code: 'pet_unknown', message: '海兽未确认' };

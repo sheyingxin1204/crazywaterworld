@@ -76,7 +76,9 @@ export function parseDevelopmentPlanPreview(
         typeof config.lineup.pet !== "string" ||
         typeof config.lineup.message !== "string" ||
         typeof config.settingsDigest !== "string" ||
-        !/^[a-f0-9]{64}$/.test(config.settingsDigest)
+        !/^[a-f0-9]{64}$/.test(config.settingsDigest) ||
+        (config.digestFormat !== undefined &&
+          config.digestFormat !== "stable-v1")
       )
         return invalid();
     } else if (config.state !== "blocked" || typeof config.code !== "string")

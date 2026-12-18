@@ -22,6 +22,8 @@ const cases = [
   ['selftest-development-configuration.mjs'],
   ['selftest-development-plan-preview.mjs'],
   ['selftest-development-plan-client.mjs'],
+  ['selftest-development-settings-receipt.mjs'],
+  ['selftest-development-application.mjs'],
   ['selftest-development-budget.mjs'],
   ['selftest-development-runner.mjs'],
   ['selftest-account-backup-http.mjs'],

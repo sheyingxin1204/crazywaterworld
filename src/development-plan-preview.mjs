@@ -3,6 +3,7 @@ import { compileDevelopmentSteps } from './development-plan-steps.mjs';
 import { lineupCandidateId } from './lineup-advice.mjs';
 import { developmentSettingsToken } from './development-preview.mjs';
 import { buildDevelopmentConfiguration } from './development-configuration.mjs';
+import { stableSettingsDigest } from './development-settings-digest.mjs';
 
 export class DevelopmentPreviewError extends Error {
   constructor(code, message, status = 409) { super(message); this.code = code; this.status = status; }
@@ -68,10 +69,10 @@ export function buildDevelopmentPlanPreview({ profile, advice, config, settingsE
     throw new DevelopmentPreviewError('config_unavailable', '英雄配置尚未完整读取，请稍后重试。');
   }
   const configDigest = hash(tables.map(name => [name, config.tables[name]?.data ?? null]));
-  const settingsDigest = hash(settingsEntry.settings);
+  const settingsDigest = stableSettingsDigest(settingsEntry.settings);
   const mapped = buildDevelopmentConfiguration({ profile, candidate, settingsEntry, config });
   const configuration = mapped.state === 'ready'
-    ? { state: 'mapped', message: mapped.message, lineup: mapped.lineup, settingsDigest: mapped.settingsDigest }
+    ? { state: 'mapped', message: mapped.message, lineup: mapped.lineup, settingsDigest: mapped.settingsDigest, digestFormat: 'stable-v1' }
     : { state: 'blocked', code: mapped.code, message: mapped.message };
   const semantic = { accountId: profile.account.id, roleKey: identity.roleKey, playerLevel: identity.level, snapshotId: snapshot.id,
     snapshotRevision: snapshot.revision, sessionGeneration: snapshot.sessionGeneration, configGeneration: snapshot.configGeneration,

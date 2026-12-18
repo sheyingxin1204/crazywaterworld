@@ -10,6 +10,7 @@ import { createDevelopmentDrafts } from '../src/development-plan-drafts.mjs';
 import { defaultSettings } from '../src/automation-settings.mjs';
 import { recommendAccountLineups } from '../src/lineup-advice.mjs';
 import { buildDevelopmentPlanPreview } from '../src/development-plan-preview.mjs';
+import { buildDevelopmentConfiguration } from '../src/development-configuration.mjs';
 
 const now = Date.now(), group = data => ({ status: 'fresh', expiresAt: now + 60_000, data });
 const profile = { account: { id: 'a' }, connected: true, paused: false, reason: null,
@@ -41,6 +42,7 @@ assert.equal(preview.configuration.state, 'blocked'); assert.equal(preview.confi
 const withPet = structuredClone(profile); withPet.snapshot.groups.lineup.data.formation = { presetId: 1, petUid: '9007199254740997', heroPositions: [] };
 const mapped = buildDevelopmentPlanPreview({ ...args, profile: withPet });
 assert.equal(mapped.configuration.state, 'mapped'); assert.equal(mapped.configuration.lineup.pet, '保留当前海兽');
+assert.equal(mapped.configuration.digestFormat, 'stable-v1');
 assert.equal(mapped.configuration.lineup.previous, '使用当前阵容'); assert.match(mapped.configuration.settingsDigest, /^[a-f0-9]{64}$/);
 assert.equal(mapped.configuration.proposedSettings, undefined, '预览不得发送完整配置');
 assert.notEqual(mapped.fingerprint, preview.fingerprint, '海兽和绑定变化必须纳入预览指纹');
@@ -98,6 +100,15 @@ try {
   const oldStore = createDevelopmentDrafts({ file: path.join(temp, 'old-review.json'), now: () => now });
   oldStore.save('a', oldPreview, oldPreview.fingerprint);
   assert.equal(oldStore.latest('a', '1@2').preview.configuration, undefined, '历史预览缺少新映射时仍可读取');
+  const oldMapped = structuredClone(mapped); delete oldMapped.configuration.digestFormat;
+  const oldMapping = buildDevelopmentConfiguration({ profile: withPet, candidate: advice.candidates[0], settingsEntry, config });
+  oldMapped.settingsDigest = createHash('sha256').update(JSON.stringify(settingsEntry.settings)).digest('hex');
+  oldMapped.configuration.settingsDigest = createHash('sha256').update(JSON.stringify(oldMapping.proposedSettings)).digest('hex');
+  const oldMappedSemantic = { ...oldMapped };
+  for (const key of ['schemaVersion', 'state', 'message', 'fingerprint']) delete oldMappedSemantic[key];
+  oldMapped.fingerprint = createHash('sha256').update(JSON.stringify(oldMappedSemantic)).digest('hex');
+  oldStore.save('a', oldMapped, oldMapped.fingerprint);
+  assert.equal(oldStore.latest('a', '1@2').preview.configuration.digestFormat, undefined, '旧版映射摘要仍可只读查看');
   const saved = drafts.save('a', preview, preview.fingerprint);
   assert.equal(saved.id, preview.fingerprint); assert.equal(saved.savedAt, now);
   assert.deepEqual(drafts.save('a', preview, preview.fingerprint), saved, '重复保存保持幂等');

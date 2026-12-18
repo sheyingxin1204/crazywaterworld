@@ -2,6 +2,8 @@ import { automationControlFields, automationControls, idleAutomationControls, id
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { stableSettingsDigest } from './development-settings-digest.mjs';
+import { isDeepStrictEqual } from 'node:util';
 import { atomicJson, readJson, withFileLock } from './json-store.mjs';
 import { accountKey, dataDirectory } from './usage-ledger.mjs';
 export { beijingDay, createUsageLedger, usageFile } from './usage-ledger.mjs';
@@ -659,6 +661,65 @@ export function saveAutomationSettings(accountId, input, { revision, file = sett
     store.version = newestSettingsVersion(store);
     atomicJson(file, store);
     return { revision: entry.revision, savedAt: entry.savedAt, settings: copy(settings) };
+  });
+}
+
+// Internal atomic receipt for a future development-plan coordinator. No route
+// invokes this yet; callers must hold the account execution gate and revalidate
+// the server-generated plan before touching settings.
+const developmentTransactionId = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
+function checkedDevelopmentReceipt(entry, loaded) {
+  const receipt = entry?.developmentReceipt;
+  if (receipt === undefined) return null;
+  if (!plain(receipt) || !developmentTransactionId(receipt.id) || !Number.isSafeInteger(receipt.beforeRevision) ||
+      receipt.beforeRevision < 1 || !Number.isSafeInteger(receipt.afterRevision) || receipt.afterRevision !== receipt.beforeRevision + 1 ||
+      typeof receipt.beforeDigest !== 'string' || !/^[a-f0-9]{64}$/.test(receipt.beforeDigest) ||
+      typeof receipt.targetDigest !== 'string' || !/^[a-f0-9]{64}$/.test(receipt.targetDigest))
+    throw new Error('方案配置凭据损坏，已停止操作');
+  // Ordinary settings saves may preserve unknown metadata. An older receipt is
+  // never evidence about a newer manual save, even if settings happen to match.
+  if (loaded.revision !== receipt.afterRevision) return null;
+  if (stableSettingsDigest(loaded.settings) !== receipt.targetDigest) throw new Error('方案配置凭据与当前设置不一致');
+  return copy(receipt);
+}
+
+export function readDevelopmentSettingsReceipt(accountId, { file = settingsFile() } = {}) {
+  const key = accountKey(accountId), store = readJson(file, { version: SETTINGS_SCHEMA_VERSION, accounts: {} });
+  validateSettingsStore(store);
+  const entry = Object.hasOwn(store.accounts, key) ? store.accounts[key] : null;
+  const loaded = loadedSettingsEntry(entry);
+  if (!Number.isSafeInteger(loaded.revision) || loaded.revision < 0) throw new Error('配置版本无效，不能核对方案');
+  if (loaded.recovery?.required) throw new Error('配置需要恢复，不能核对方案');
+  const developmentReceipt = checkedDevelopmentReceipt(entry, loaded);
+  return { ...loaded, developmentReceipt, developmentMarker: entry?.developmentReceipt ? copy(entry.developmentReceipt) : null };
+}
+
+export function writeDevelopmentSettings(accountId, input, { revision, before, transactionId, assertCurrent, file = settingsFile(), catalog = null } = {}) {
+  const settings = validateSettings(input, { catalog }), baseline = validateSettings(before, { catalog });
+  if (!isDeepStrictEqual(settings, input) || !isDeepStrictEqual(baseline, before) ||
+      !developmentTransactionId(transactionId) || typeof assertCurrent !== 'function' || !Number.isSafeInteger(revision) || revision < 1 || revision >= Number.MAX_SAFE_INTEGER)
+    throw new Error('方案配置、事务标识或版本不完整');
+  const key = accountKey(accountId), targetDigest = stableSettingsDigest(settings), beforeDigest = stableSettingsDigest(baseline);
+  return withFileLock(file, () => {
+    const store = readJson(file, { version: SETTINGS_SCHEMA_VERSION, accounts: {} });
+    validateSettingsStore(store);
+    const current = Object.hasOwn(store.accounts, key) ? store.accounts[key] : null;
+    const loaded = loadedSettingsEntry(current);
+    if (loaded.recovery?.required) throw new Error('配置需要恢复，不能应用方案');
+    const receipt = checkedDevelopmentReceipt(current, loaded);
+    if (loaded.revision === revision + 1 && receipt?.id === transactionId && receipt.beforeRevision === revision &&
+        receipt.beforeDigest === beforeDigest && receipt.targetDigest === targetDigest && isDeepStrictEqual(loaded.settings, settings))
+      return { ...loaded, developmentReceipt: receipt, alreadyApplied: true };
+    if (loaded.revision !== revision || !isDeepStrictEqual(loaded.settings, baseline))
+      throw new Error('原配置已变化，请重新核对方案');
+    if (assertCurrent() !== true) throw new Error('账号执行保护已变化，未保存配置');
+    const nextReceipt = { id: transactionId, beforeRevision: revision, afterRevision: revision + 1, beforeDigest, targetDigest };
+    const entry = { ...current, revision: revision + 1, savedAt: new Date().toISOString(),
+      settingsVersion: Math.max(SETTINGS_SCHEMA_VERSION, current ? entrySettingsVersion(current) : 1), settings, developmentReceipt: nextReceipt };
+    delete entry.recovery;
+    Object.defineProperty(store.accounts, key, { value: entry, enumerable: true, configurable: true, writable: true });
+    store.version = newestSettingsVersion(store); atomicJson(file, store);
+    return { revision: entry.revision, savedAt: entry.savedAt, settings: copy(settings), developmentReceipt: copy(nextReceipt), alreadyApplied: false };
   });
 }
 
