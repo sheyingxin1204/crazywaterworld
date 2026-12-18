@@ -498,6 +498,31 @@ function GroupDetails({
           )}
         />
         <DataTable
+          title="舰队编队"
+          headings={["舰队编号", "阵型", "英雄编号和站位", "海兽 UID"]}
+          data={rows(data.buildings)
+            .filter((building) => building.formation !== null)
+            .map((building) => {
+              const formation = record(building.formation);
+              return {
+                key: show(building.buildingId),
+                cells: [
+                  show(building.buildingId),
+                  show(formation.presetId),
+                  Array.isArray(formation.heroes)
+                    ? rows(formation.heroes)
+                        .map(
+                          (hero) =>
+                            `${show(hero.heroId)} (${show(hero.x)}, ${show(hero.y)})`,
+                        )
+                        .join("、") || "无"
+                    : "未知",
+                  formation.petUid === "0" ? "未携带" : show(formation.petUid),
+                ],
+              };
+            })}
+        />
+        <DataTable
           title="生产队列"
           headings={["建筑", "队列位置", "产物", "预计完成时间"]}
           data={rows(data.buildings).flatMap((building) =>
@@ -517,15 +542,49 @@ function GroupDetails({
   if (id === "fleets")
     return (
       <>
-        <p>状态来自游戏读取，是否可派遣还需核对任务占用。</p>
+        <p>
+          状态和位置来自游戏读取，占用提示来自工具记录。派遣前仍会重新核对。
+        </p>
         <DataTable
           title="舰队"
-          headings={["舰队编号", "状态", "耐久 / 上限", "战力"]}
+          headings={[
+            "舰队编号",
+            "状态",
+            "当前位置 / 目标",
+            "自动作战",
+            "工具占用",
+            "耐久 / 上限",
+            "战力",
+          ]}
           data={rows(data.fleets).map((fleet) => ({
             key: show(fleet.buildingId),
             cells: [
               show(fleet.buildingId),
-              fleetState(fleet.state),
+              fleet.state === 1 &&
+              fleet.currentGrid !== null &&
+              fleet.currentGrid !== "0"
+                ? "驻守在外"
+                : fleetState(fleet.state),
+              `${show(fleet.currentGrid)} / ${show(fleet.targetGrid)}`,
+              fleet.autoFight === true
+                ? "开启"
+                : fleet.autoFight === false
+                  ? "关闭"
+                  : "未知",
+              fleet.toolOccupancy === null
+                ? "未核实"
+                : [
+                    typeof record(fleet.toolOccupancy).reason === "string"
+                      ? record(fleet.toolOccupancy).reason
+                      : "",
+                    ...(Array.isArray(record(fleet.toolOccupancy).reserved)
+                      ? (record(fleet.toolOccupancy).reserved as unknown[]).map(
+                          show,
+                        )
+                      : []),
+                  ]
+                    .filter(Boolean)
+                    .join("、") || "暂无占用记录",
               `${show(fleet.durability)} / ${show(fleet.maxDurability)}`,
               show(fleet.power),
             ],

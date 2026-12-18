@@ -184,8 +184,19 @@ function projectBase(reply, observedAt) {
     const farm = ownField(building, 'farm'), factory = ownField(building, 'factory');
     const queue = ownField(factory, 'factoryQ');
     const finished = ownField(factory, 'finishedProducts');
+    const formation = ownField(ownField(building, 'fleet'), 'formation');
+    const positions = ownField(formation, 'heroPositions');
     return {
       buildingId, level: number(ownField(building, 'level')),
+      formation: formation == null ? null : {
+        presetId: number(ownField(formation, 'presetId')),
+        petUid: profileInteger(ownField(formation, 'petUid'), { zero: true }),
+        heroes: positions == null ? null : unique(list(positions, 100).map(slot => ({
+          heroId: identifier(ownField(slot, 'heroId')),
+          x: Number.isSafeInteger(ownField(ownField(slot, 'pos'), 'x')) ? ownField(ownField(slot, 'pos'), 'x') : null,
+          y: Number.isSafeInteger(ownField(ownField(slot, 'pos'), 'y')) ? ownField(ownField(slot, 'pos'), 'y') : null,
+        })), slot => slot.heroId),
+      },
       buildFinishTime: profileInteger(ownField(building, 'buildFinishTime'), { zero: true }),
       farm: farm == null ? null : { productId: text(ownField(farm, 'productId')), ripeTime: profileInteger(ownField(farm, 'ripeTime'), { zero: true }) },
       factory: factory == null ? null : {
@@ -205,13 +216,17 @@ function projectBase(reply, observedAt) {
   });
   return { count: buildings.length, buildings, orders, source: 'game', observedAt };
 }
-function projectFleets(reply, observedAt) {
+function projectFleets(reply, observedAt, occupancy) {
   const fleets = unique(list(ownField(reply, 'fleets')).map(fleet => ({
     buildingId: identifier(ownField(fleet, 'buildingId')),
     state: number(ownField(fleet, 'state')),
+    currentGrid: profileInteger(ownField(fleet, 'curGridIdx'), { zero: true }),
+    targetGrid: profileInteger(ownField(fleet, 'targetGridIdx'), { zero: true }),
+    autoFight: typeof ownField(ownField(fleet, 'autoFight'), 'isOn') === 'boolean' ? ownField(ownField(fleet, 'autoFight'), 'isOn') : null,
     durability: profileInteger(ownField(fleet, 'durability'), { zero: true }),
     maxDurability: profileInteger(ownField(fleet, 'maxDura'), { zero: true }),
     power: profileInteger(ownField(fleet, 'power'), { zero: true }),
+    toolOccupancy: occupancy?.[ownField(fleet, 'buildingId')] ?? null,
   })), fleet => fleet.buildingId);
   return { count: fleets.length, fleets, source: 'game', observedAt };
 }
@@ -409,7 +424,10 @@ export function createAccountProfile({ getContext, schedule, now = Date.now, ttl
       if (playerLevel < requiredLevel)
         throw new ProfileError('world_locked', '世界功能在 ' + requiredLevel + ' 级开放', { status: 'locked' });
       const reply = await request('MyFleetsRequest'), readAt = now();
-      return { data: projectFleets(reply, readAt), readAt, kind: 'game' };
+      let occupancy = null;
+      try { occupancy = context.readFleetOccupancy?.(list(ownField(reply, 'fleets'))) ?? null; } catch { /* Unknown tool occupancy is never treated as free. */ }
+      current(accountId, active);
+      return { data: projectFleets(reply, readAt, occupancy), readAt, kind: 'mixed' };
     }
     if (key === 'inventory') {
       const items = await request('AllItemRequest'), resources = await request('AllResourceRequest'), readAt = now();

@@ -51,7 +51,7 @@ function fixture(options = {}) {
   const session = { generation: 1, player, client, paused: false };
   const service = createAccountProfile({
     getContext: id => ({ account: id === account.id ? account : null, session: id === account.id ? session : null, config: state.config,
-      protocol: session.client?.protocol, playerObservedAt: state.observedAt, closed: state.closed }),
+      protocol: session.client?.protocol, readFleetOccupancy: state.readFleetOccupancy, playerObservedAt: state.observedAt, closed: state.closed }),
     schedule: async (context, work, enabled) => {
       state.scheduled++; const custom = state.scheduleHook?.(context, work, enabled);
       if (custom !== undefined) return custom;
@@ -149,6 +149,31 @@ assert.equal(profileInteger(-1, { zero: true }), null); assert.equal(profileInte
   const locked = await f.refresh(['fleets']);
   assert.equal(locked.snapshot.groups.fleets.status, 'locked');
   assert.equal(f.state.requests.length, before);
+}
+// Fleet formations preserve exact IDs and distinguish absent positions from an empty lineup.
+{
+  const f = fixture();
+  f.state.hook = name => name === 'OnWaterRequest' ? { building: [
+    { buildingId: '1远征船', fleet: { formation: { presetId: 1, petUid: '9007199254740997', heroPositions: [{ heroId: 'captain', pos: { x: 1, y: 2 } }] } } },
+    { buildingId: '2远征船', fleet: { formation: { presetId: 1 } } },
+  ] } : undefined;
+  const view = await f.refresh(['base']);
+  assert.equal(view.snapshot.groups.base.data.buildings[0].formation.petUid, '9007199254740997');
+  assert.equal(view.snapshot.groups.base.data.buildings[0].formation.heroes[0].heroId, 'captain');
+  assert.equal(view.snapshot.groups.base.data.buildings[1].formation.heroes, null);
+}
+// Occupancy is sourced from tool records, never inferred as free when unavailable.
+{
+  const f = fixture();
+  f.state.hook = name => name === 'MyFleetsRequest' ? { fleets: [{ buildingId: '1远征船', state: 1, curGridIdx: 9 }] } : undefined;
+  f.state.readFleetOccupancy = () => ({ '1远征船': { reason: '舰队的城战任务尚未结束', reserved: ['城战接续'] } });
+  const view = await f.refresh(['fleets']);
+  assert.equal(view.snapshot.groups.fleets.data.fleets[0].currentGrid, '9');
+  assert.equal(view.snapshot.groups.fleets.data.fleets[0].toolOccupancy.reason, '舰队的城战任务尚未结束');
+  f.state.time += 2_000;
+  f.state.readFleetOccupancy = () => { throw Error('账本不可读'); };
+  const unknown = await f.refresh(['fleets']);
+  assert.equal(unknown.snapshot.groups.fleets.data.fleets[0].toolOccupancy, null);
 }
 // Equipment remains locked below its configured level and never sends a query.
 {

@@ -47,7 +47,7 @@ import { previewRadarSweep } from './radar-sweep.mjs';
 import { planRadarPreview, pendingPetrol } from './dispatch-preview.mjs';
 import { inspectHunt } from './pirates.mjs';
 import { selectPirateAdvance, runSinglePirateHunt } from './pirate-advance.mjs';
-import { fleetRecordReason, dispatchReservationReason, fleetDispatchView, dispatchLabels, bridgeFleetReservations } from './fleet-availability.mjs';
+import { fleetRecordReason, dispatchReservationReason, fleetDispatchView, dispatchLabels, bridgeFleetReservations, legacyFleetReservationReason } from './fleet-availability.mjs';
 import { watchFreeRewardClock } from './extra-free-rewards.mjs';
 import { createPirateAdvanceTask } from './pirate-advance.mjs';
 import { automationControlView, setAutomationControl } from './automation-controls.mjs';
@@ -202,7 +202,15 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
       const session = account ? sessions.get(account.id) : null;
       let config = null;
       try { config = getConfig({ allowStale: true }); } catch { /* Each group reports missing local configuration explicitly. */ }
-      return { account, session, config, protocol: protocolFor(session?.client), closed: closing,
+      const readFleetOccupancy = fleets => {
+        if (!session?.client || !session.preferences || !session.player?.worldId) return null;
+        const view = fleetDispatchView(session.client, session.preferences, usageFor(session), fleets, exactAutomationId(session.player.worldId));
+        return Object.fromEntries(view.map(row => [row.buildingId, {
+          reason: row.reason || legacyFleetReservationReason(session.client, row.buildingId) || null,
+          reserved: row.reserved,
+        }]));
+      };
+      return { account, session, config, protocol: protocolFor(session?.client), closed: closing, readFleetOccupancy,
         playerObservedAt: session?.profilePlayerObservation?.player === session?.player ? session?.profilePlayerObservation?.at : null };
     },
     schedule: (context, work, whileCurrent) => readJob(context.session, work, { recoverFormation: false, requireReadGate: true, whileCurrent }),

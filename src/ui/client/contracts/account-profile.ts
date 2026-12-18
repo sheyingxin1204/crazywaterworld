@@ -214,7 +214,8 @@ function dataValid(id: ProfileGroupId, data: Record<string, unknown>): boolean {
           nullableInteger(building.level) &&
           nullableQuantity(building.buildFinishTime) &&
           (building.farm === null || isRecord(building.farm)) &&
-          (building.factory === null || isRecord(building.factory)),
+          (building.factory === null || isRecord(building.factory)) &&
+          (building.formation === null || isRecord(building.formation)),
       )
     );
   if (id === "fleets")
@@ -225,9 +226,19 @@ function dataValid(id: ProfileGroupId, data: Record<string, unknown>): boolean {
         (fleet) =>
           identifier(fleet.buildingId) &&
           nullableInteger(fleet.state) &&
+          nullableQuantity(fleet.currentGrid) &&
+          nullableQuantity(fleet.targetGrid) &&
+          (fleet.autoFight === null || typeof fleet.autoFight === "boolean") &&
           nullableQuantity(fleet.durability) &&
           nullableQuantity(fleet.maxDurability) &&
-          nullableQuantity(fleet.power),
+          nullableQuantity(fleet.power) &&
+          (fleet.toolOccupancy === null ||
+            (isRecord(fleet.toolOccupancy) &&
+              nullableString(fleet.toolOccupancy.reason) &&
+              Array.isArray(fleet.toolOccupancy.reserved) &&
+              fleet.toolOccupancy.reserved.every(
+                (value) => typeof value === "string",
+              ))),
       )
     );
   if (id === "inventory")
