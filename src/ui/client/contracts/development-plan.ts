@@ -124,6 +124,8 @@ export function parseSavedDevelopmentDraft(
     !isRecord(saved) ||
     typeof saved.id !== "string" ||
     !/^[a-f0-9]{64}$/.test(saved.id) ||
+    typeof saved.instance !== "string" ||
+    !/^(?:[a-f0-9]{48}|[a-f0-9]{64})$/.test(saved.instance) ||
     !integer(saved.savedAt) ||
     typeof saved.expired !== "boolean" ||
     !isRecord(saved.preview)
@@ -157,4 +159,72 @@ export function parseSavedDevelopmentDraft(
     now: 0,
   });
   return saved;
+}
+
+export interface SavedDraftSummary {
+  id: string;
+  instance: string;
+  accountId: string;
+  roleKey: string;
+  savedAt: number;
+  expiresAt: number;
+  expired: boolean;
+  label: string;
+  estimatedExp: number;
+  steps: number;
+}
+
+export function parseSavedDraftHistory(
+  value: unknown,
+  accountId: string,
+  roleKey: string,
+): SavedDraftSummary[] {
+  const invalid = () => {
+    throw new Error("已保存记录无法读取，请重新查看。");
+  };
+  if (
+    !isRecord(value) ||
+    value.schemaVersion !== 1 ||
+    !Array.isArray(value.records) ||
+    value.records.length > 50
+  )
+    return invalid();
+  const seen = new Set<string>();
+  return value.records.map((item): SavedDraftSummary => {
+    if (
+      !isRecord(item) ||
+      typeof item.id !== "string" ||
+      !/^[a-f0-9]{64}$/.test(item.id) ||
+      seen.has(item.id) ||
+      typeof item.instance !== "string" ||
+      !/^(?:[a-f0-9]{48}|[a-f0-9]{64})$/.test(item.instance) ||
+      item.accountId !== accountId ||
+      typeof item.roleKey !== "string" ||
+      !/^[1-9]\d{0,18}@[1-9]\d{0,18}$/.test(item.roleKey) ||
+      (roleKey && item.roleKey !== roleKey) ||
+      !integer(item.savedAt) ||
+      !integer(item.expiresAt) ||
+      item.savedAt >= item.expiresAt ||
+      typeof item.expired !== "boolean" ||
+      typeof item.label !== "string" ||
+      !integer(item.estimatedExp) ||
+      !integer(item.steps) ||
+      item.steps < 1 ||
+      item.steps > 1000
+    )
+      return invalid();
+    seen.add(item.id);
+    return {
+      id: item.id,
+      instance: item.instance,
+      accountId,
+      roleKey: item.roleKey,
+      savedAt: item.savedAt,
+      expiresAt: item.expiresAt,
+      expired: item.expired,
+      label: item.label,
+      estimatedExp: item.estimatedExp,
+      steps: item.steps,
+    };
+  });
 }

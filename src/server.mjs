@@ -2168,6 +2168,44 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
         const account = parsed.searchParams.has('account') ? store.accounts.find(row => row.id === selector) : pickAccount(store);
         json(lineupAdviceContext(account, selector, maxExp).advice); return;
       }
+      if (route === 'GET /api/development-plans/history') {
+        const accounts = parsed.searchParams.getAll('account'), roles = parsed.searchParams.getAll('role');
+        if (accounts.length !== 1 || !accounts[0] || roles.length > 1 || roles.length === 1 &&
+            (!/^[1-9]\d{0,18}@[1-9]\d{0,18}$/.test(roles[0]) || roles[0].split('@').some(part => BigInt(part) > (1n << 63n) - 1n))) {
+          json({ error: '请选择账号及角色后查看保存记录。' }, 400); return;
+        }
+        if (!loadStore().accounts.some(row => row.id === accounts[0])) { json({ error: '账号不存在。' }, 404); return; }
+        json({ schemaVersion: 1, records: createDevelopmentDrafts().list(accounts[0], roles[0] ?? null) }); return;
+      }
+      if (route === 'GET /api/development-plans/saved-detail') {
+        const accounts = parsed.searchParams.getAll('account'), ids = parsed.searchParams.getAll('id');
+        if (accounts.length !== 1 || !accounts[0] || ids.length !== 1 || !/^[a-f0-9]{64}$/.test(ids[0])) {
+          json({ error: '请选择账号和保存记录。' }, 400); return;
+        }
+        if (!loadStore().accounts.some(row => row.id === accounts[0])) { json({ error: '账号不存在。' }, 404); return; }
+        const record = createDevelopmentDrafts().get(accounts[0], ids[0]);
+        if (!record) { json({ error: '该保存记录不存在。' }, 404); return; }
+        json({ schemaVersion: 1, record }); return;
+      }
+      if (route === 'POST /api/development-plans/delete') {
+        let payload;
+        try { payload = body.length <= 4096 ? jsonBody() : null; } catch { payload = null; }
+        if (!payload || typeof payload !== 'object' || Array.isArray(payload) ||
+            Object.keys(payload).length !== 3 || Object.keys(payload).some(key => !['id', 'instance', 'confirm'].includes(key)) ||
+            typeof payload.id !== 'string' || !/^[a-f0-9]{64}$/.test(payload.id) ||
+            typeof payload.instance !== 'string' || !/^(?:[a-f0-9]{48}|[a-f0-9]{64})$/.test(payload.instance) || payload.confirm !== true ||
+            parsed.searchParams.getAll('account').length !== 1 || !parsed.searchParams.get('account')) {
+          json({ error: '请重新选择并确认要删除的保存记录。' }, 400); return;
+        }
+        const accountId = parsed.searchParams.get('account');
+        if (!loadStore().accounts.some(row => row.id === accountId)) { json({ error: '账号不存在。' }, 404); return; }
+        try { json({ schemaVersion: 1, ...createDevelopmentDrafts().remove(accountId, payload.id, payload.instance) }); }
+        catch (error) {
+          if (error.code !== 'DRAFT_CHANGED') throw error;
+          json({ code: error.code, error: error.message }, 409);
+        }
+        return;
+      }
       if (route === 'GET /api/development-plans/saved') {
         const accounts = parsed.searchParams.getAll('account'), roles = parsed.searchParams.getAll('role');
         if (accounts.length !== 1 || !accounts[0] || roles.length > 1 || roles.length === 1 &&

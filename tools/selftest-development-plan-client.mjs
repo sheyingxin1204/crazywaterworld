@@ -9,7 +9,7 @@ const root = fs.realpathSync(os.tmpdir()), dir = fs.mkdtempSync(path.join(root, 
 try {
   const outfile = path.join(dir, 'contract.mjs');
   await build({ entryPoints: [path.resolve('src/ui/client/contracts/development-plan.ts')], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' });
-  const { parseDevelopmentPlanPreview, parseSavedDevelopmentDraft } = await import(pathToFileURL(outfile));
+  const { parseDevelopmentPlanPreview, parseSavedDevelopmentDraft, parseSavedDraftHistory } = await import(pathToFileURL(outfile));
   const expected = { accountId: 'a', roleKey: '1@2', snapshotId: 'snapshot', snapshotRevision: 4,
     candidateId: 'a'.repeat(64), settingsRevision: 0, settingsToken: 'b'.repeat(64), maxExp: 10, now: 1000 };
   const valid = { schemaVersion: 1, state: 'review_only', accountId: 'a', roleKey: '1@2', snapshotId: 'snapshot', snapshotRevision: 4,
@@ -32,7 +32,7 @@ try {
     candidateId: expected.candidateId, settingsRevision: 0, settingsToken: expected.settingsToken, requestedMaxExp: 10, message: '经验不足' };
   assert.equal(parseDevelopmentPlanPreview(blocked, expected).state, 'blocked');
   assert.throws(() => parseDevelopmentPlanPreview({ ...blocked, requestedMaxExp: 0 }, expected), /无效/);
-  const saved = { schemaVersion: 1, record: { id: valid.fingerprint, savedAt: 500, expired: true, preview: valid } };
+  const saved = { schemaVersion: 1, record: { id: valid.fingerprint, instance: 'd'.repeat(48), savedAt: 500, expired: true, preview: valid } };
   assert.equal(parseSavedDevelopmentDraft({ schemaVersion: 1, record: null }, 'a', '1@2'), null);
   assert.equal(parseSavedDevelopmentDraft(saved, 'a', '1@2').id, valid.fingerprint, '过期草稿仍可展示但不能当作当前预览');
   assert.throws(() => parseSavedDevelopmentDraft(saved, 'b', '1@2'), /无效/);
@@ -40,5 +40,11 @@ try {
   assert.throws(() => parseSavedDevelopmentDraft({ ...saved, record: { ...saved.record, id: '0'.repeat(64) } }, 'a', '1@2'), /无法读取/);
   const savedBadCost = structuredClone(saved); savedBadCost.record.preview.steps[0].exp = 99;
   assert.throws(() => parseSavedDevelopmentDraft(savedBadCost, 'a', '1@2'), /无效/);
+  const row = { id: valid.fingerprint, instance: 'd'.repeat(48), accountId: 'a', roleKey: '1@2', savedAt: 500,
+    expiresAt: 2000, expired: true, label: '主线', estimatedExp: 5, steps: 2 };
+  assert.equal(parseSavedDraftHistory({ schemaVersion: 1, records: [row] }, 'a', '1@2').length, 1);
+  assert.throws(() => parseSavedDraftHistory({ schemaVersion: 1, records: [row] }, 'b', ''), /无法读取/);
+  assert.throws(() => parseSavedDraftHistory({ schemaVersion: 1, records: [row] }, 'a', '9@2'), /无法读取/);
+  assert.throws(() => parseSavedDraftHistory({ schemaVersion: 1, records: [row, row] }, 'a', ''), /无法读取/);
   console.log('方案预览客户端契约通过：账号、角色、版本、有效期与预算一致性');
 } finally { assert.equal(path.dirname(dir), root); fs.rmSync(dir, { recursive: true, force: true }); }

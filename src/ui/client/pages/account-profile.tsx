@@ -42,6 +42,7 @@ import {
 } from "../lib/lineup-comparison";
 import { formatGameTime } from "../lib/time";
 import styles from "./account-profile.module.css";
+import { SavedDraftHistory } from "./saved-draft-history";
 
 const titles: Record<ProfileGroupId, string> = {
   identity: "角色信息",
@@ -1270,6 +1271,8 @@ function LineupAdvice({
   roleKey,
   inventoryFresh,
   clock,
+  savedRefresh,
+  onSaved,
 }: {
   account: string;
   snapshotId: string;
@@ -1277,8 +1280,13 @@ function LineupAdvice({
   roleKey: string;
   inventoryFresh: boolean;
   clock: number;
+  savedRefresh: number;
+  onSaved: () => void;
 }) {
-  const [advice, setAdvice] = useState<Record<string, unknown> | null>(null);
+  const [adviceResult, setAdvice] = useState<{
+    scope: string;
+    value: Record<string, unknown>;
+  } | null>(null);
   const [selectedCandidateId, setSelectedCandidateId] = useState<string | null>(
     null,
   );
@@ -1293,6 +1301,7 @@ function LineupAdvice({
   const [planBusy, setPlanBusy] = useState(false);
   const [planError, setPlanError] = useState("");
   const planController = useRef<AbortController | null>(null);
+  const planControllerScope = useRef("");
   const [savedDraft, setSavedDraft] = useState<{
     scope: string;
     value: Record<string, unknown>;
@@ -1300,8 +1309,10 @@ function LineupAdvice({
   const [saveBusy, setSaveBusy] = useState(false);
   const [saveMessage, setSaveMessage] = useState("");
   const saveController = useRef<AbortController | null>(null);
+  const saveControllerScope = useRef("");
   const savedSequence = useRef(0);
   const savedScope = JSON.stringify([account, roleKey]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refresh saved state after deletion
   useEffect(() => {
     if (!roleKey) return;
     const controller = new AbortController(),
@@ -1320,7 +1331,7 @@ function LineupAdvice({
           setSaveMessage("已保存方案暂时无法读取。请稍后重新查看。");
       });
     return () => controller.abort();
-  }, [account, roleKey, savedScope]);
+  }, [account, roleKey, savedScope, savedRefresh]);
   const liveSettingsRevision = useStore(
     getConsoleStore(),
     (state) => state.gameByAccount[account]?.loop?.settingsRevision,
@@ -1330,10 +1341,46 @@ function LineupAdvice({
     (state) =>
       state.gameByAccount[account]?.loop?.settingsRecovery?.required === true,
   );
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reload advice when saved settings status changes
+  const adviceScope = JSON.stringify([
+    account,
+    roleKey,
+    snapshotId,
+    revision,
+    maxExp,
+    settingsRecovery,
+  ]);
+  const rawAdvice =
+    adviceResult?.scope === adviceScope ? adviceResult.value : null;
+  const rawCandidates = rows(rawAdvice?.candidates);
+  const rawRevision = record(rawCandidates[0]?.development).settingsRevision;
+  const settingsConflict =
+    typeof liveSettingsRevision === "number" &&
+    typeof rawRevision === "number" &&
+    liveSettingsRevision !== rawRevision;
+  const advice = settingsConflict ? null : rawAdvice;
+  const [adviceReload, setAdviceReload] = useState(0);
+  const requestedConflict = useRef("");
+  const revisionUnknown =
+    rawCandidates.length > 0 &&
+    typeof rawRevision !== "number" &&
+    typeof liveSettingsRevision === "number";
+  const conflictKey =
+    settingsConflict || revisionUnknown
+      ? JSON.stringify([adviceScope, liveSettingsRevision])
+      : "";
+  useEffect(() => {
+    if (!conflictKey) {
+      requestedConflict.current = "";
+      return;
+    }
+    if (requestedConflict.current !== conflictKey) {
+      requestedConflict.current = conflictKey;
+      setAdviceReload((value) => value + 1);
+    }
+  }, [conflictKey]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refresh after a real saved-settings revision conflict
   useEffect(() => {
     const controller = new AbortController();
-    setAdvice(null);
     setError("");
     const route =
       maxExp === null
@@ -1367,7 +1414,7 @@ function LineupAdvice({
           setError("资料已更新，请重新查看阵容建议。");
           return;
         }
-        setAdvice(value);
+        setAdvice({ scope: adviceScope, value });
       })
       .catch(() => {
         if (!controller.signal.aborted)
@@ -1379,8 +1426,9 @@ function LineupAdvice({
     snapshotId,
     revision,
     maxExp,
-    liveSettingsRevision,
     settingsRecovery,
+    adviceScope,
+    adviceReload,
   ]);
   const adviceExpired =
     typeof advice?.expiresAt === "number" && advice.expiresAt <= clock;
@@ -1408,7 +1456,7 @@ function LineupAdvice({
     settingsRevision,
     settingsToken,
     inventoryFresh,
-    liveSettingsRevision,
+    settingsConflict,
     settingsRecovery,
   ]);
   const visiblePlan = plan?.scope === planScope ? plan.value : null;
@@ -1444,23 +1492,43 @@ function LineupAdvice({
   }
   const previousPlanScope = useRef(planScope);
   useEffect(() => {
+    const effectScope = planScope;
     if (previousPlanScope.current !== planScope) {
       previousPlanScope.current = planScope;
-      planController.current?.abort();
-      planController.current = null;
-      saveController.current?.abort();
-      saveController.current = null;
-      setSaveBusy(false);
-      setSaveMessage("");
-      setPlan(null);
-      setPlanError("");
-      setPlanBusy(false);
+      if (planController.current && planControllerScope.current !== planScope) {
+        planController.current.abort();
+        planController.current = null;
+        planControllerScope.current = "";
+      }
+      if (saveController.current && saveControllerScope.current !== planScope) {
+        saveController.current.abort();
+        saveController.current = null;
+        saveControllerScope.current = "";
+      }
+      if (!saveController.current) {
+        setSaveBusy(false);
+        setSaveMessage("");
+      }
+      setPlan((current) => (current?.scope === planScope ? current : null));
+      if (!planController.current) {
+        setPlanError("");
+        setPlanBusy(false);
+      }
     }
     return () => {
-      planController.current?.abort();
-      saveController.current?.abort();
+      if (planControllerScope.current === effectScope)
+        planController.current?.abort();
+      if (saveControllerScope.current === effectScope)
+        saveController.current?.abort();
     };
   }, [planScope]);
+  useEffect(
+    () => () => {
+      planController.current?.abort();
+      saveController.current?.abort();
+    },
+    [],
+  );
   useEffect(() => {
     if (
       visiblePlan?.state !== "review_only" ||
@@ -1484,10 +1552,6 @@ function LineupAdvice({
       document.removeEventListener("visibilitychange", expire);
     };
   }, [visiblePlan]);
-  const settingsConflict =
-    typeof liveSettingsRevision === "number" &&
-    typeof settingsRevision === "number" &&
-    liveSettingsRevision !== settingsRevision;
   const canPreview =
     inventoryFresh &&
     !settingsRecovery &&
@@ -1507,6 +1571,7 @@ function LineupAdvice({
       return;
     const controller = new AbortController();
     planController.current = controller;
+    planControllerScope.current = planScope;
     setPlan(null);
     setPlanError("");
     setPlanBusy(true);
@@ -1550,6 +1615,7 @@ function LineupAdvice({
     } finally {
       if (planController.current === controller) {
         planController.current = null;
+        planControllerScope.current = "";
         setPlanBusy(false);
       }
     }
@@ -1568,6 +1634,7 @@ function LineupAdvice({
     const controller = new AbortController(),
       fingerprint = visiblePlan.fingerprint;
     saveController.current = controller;
+    saveControllerScope.current = planScope;
     ++savedSequence.current;
     setSaveBusy(true);
     setSaveMessage("");
@@ -1594,6 +1661,7 @@ function LineupAdvice({
       if (!parsed || parsed.id !== fingerprint)
         throw new Error("保存结果不匹配");
       setSavedDraft({ scope: savedScope, value: parsed });
+      onSaved();
       setSaveMessage("培养预览已保存，尚未应用或启动托管。");
     } catch (error) {
       if (!controller.signal.aborted)
@@ -1605,6 +1673,7 @@ function LineupAdvice({
     } finally {
       if (saveController.current === controller) {
         saveController.current = null;
+        saveControllerScope.current = "";
         setSaveBusy(false);
       }
     }
@@ -1899,10 +1968,12 @@ function SavedDraftFallback({
   account,
   roleKey,
   clock,
+  refresh,
 }: {
   account: string;
   roleKey: string;
   clock: number;
+  refresh: number;
 }) {
   const [result, setResult] = useState<{
     scope: string;
@@ -1910,6 +1981,7 @@ function SavedDraftFallback({
     error?: boolean;
   } | null>(null);
   const scope = JSON.stringify([account, roleKey]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refresh saved state after deletion
   useEffect(() => {
     const controller = new AbortController();
     const query = roleKey ? `?${new URLSearchParams({ role: roleKey })}` : "";
@@ -1940,7 +2012,7 @@ function SavedDraftFallback({
           setResult({ scope, draft: null, error: true });
       });
     return () => controller.abort();
-  }, [account, roleKey, scope]);
+  }, [account, roleKey, scope, refresh]);
   const saved = result?.scope === scope ? result.draft : null;
   if (result?.scope === scope && result.error)
     return (
@@ -1986,6 +2058,8 @@ function ProfileView({ account, scope }: { account: string; scope: string }) {
     account,
     scope,
   );
+  const [savedRefresh, setSavedRefresh] = useState(0);
+  const onSavedChanged = () => setSavedRefresh((value) => value + 1);
   const taskRunning = profileTaskRunning(model?.task);
   const cooldown = !!model?.nextRefreshAt && model.nextRefreshAt > clock;
   const reasonCode = model?.reason?.code;
@@ -2115,6 +2189,14 @@ function ProfileView({ account, scope }: { account: string; scope: string }) {
           )}
         </CardContent>
       </Card>
+      <SavedDraftHistory
+        key={JSON.stringify([account, model?.identity?.roleKey ?? ""])}
+        account={account}
+        roleKey={model?.identity?.roleKey ?? ""}
+        refresh={savedRefresh}
+        clock={clock}
+        onChanged={onSavedChanged}
+      />
       {(!model?.snapshot ||
         unverified ||
         taskRunning ||
@@ -2124,6 +2206,7 @@ function ProfileView({ account, scope }: { account: string; scope: string }) {
           account={account}
           roleKey={model?.identity?.roleKey ?? ""}
           clock={clock}
+          refresh={savedRefresh}
         />
       )}
       {model?.snapshot &&
@@ -2139,6 +2222,8 @@ function ProfileView({ account, scope }: { account: string; scope: string }) {
             roleKey={model.snapshot.identity?.roleKey ?? ""}
             inventoryFresh={profileStatus(groups?.inventory, clock) === "fresh"}
             clock={clock}
+            savedRefresh={savedRefresh}
+            onSaved={onSavedChanged}
           />
         ) : (
           <Card>
