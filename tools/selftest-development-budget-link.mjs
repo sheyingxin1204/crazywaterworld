@@ -5,6 +5,7 @@ import path from 'node:path';
 import { defaultSettings, saveAutomationSettings, loadAutomationSettings, createUsageLedger } from '../src/automation-settings.mjs';
 import { GameClient } from '../src/client.mjs';
 import { runDevelopmentLevelStep } from '../src/development-runner.mjs';
+import { createDevelopmentExecutionLeases } from '../src/development-execution-lease.mjs';
 import { createHash } from 'node:crypto';
 import { recommendAccountLineups } from '../src/lineup-advice.mjs';
 import { buildDevelopmentPlanPreview } from '../src/development-plan-preview.mjs';
@@ -13,6 +14,7 @@ import { createDevelopmentBudget } from '../src/development-budget.mjs';
 import { createBudgetForAppliedDevelopment } from '../src/development-budget-link.mjs';
 
 const root = fs.realpathSync(os.tmpdir()), dir = fs.mkdtempSync(path.join(root, 'cw-plan-link-'));
+process.env.CW_DATA_DIR = dir;
 const journalFile = path.join(dir, 'applications.json'), settingsFile = path.join(dir, 'settings.json'), budgetFile = path.join(dir, 'budget.json');
 const transactionId = '11111111-1111-4111-8111-111111111111';
 const group = data => ({ status: 'fresh', expiresAt: Date.now() + 120000, data });
@@ -108,11 +110,15 @@ try {
   };
   const live = { accountId: 'a', roleKey: basis.roleKey, client, player, generation: 3, queueLease: 'fake-lease',
     settingsRevision: basis.settingsRevision, configVersion: basis.configVersion, ruleVersion: basis.ruleVersion, running: true, paused: false };
-  const run = await runDevelopmentLevelStep({ budget, client, protocol: { HeroLevelUpRequest: {} }, config, player,
+  const leases = createDevelopmentExecutionLeases();
+  const executionLease = leases.acquire({ accountId: 'a', roleKey: basis.roleKey, mode: 'managed' });
+  assert.throws(() => leases.acquire({ accountId: 'alias', roleKey: basis.roleKey, mode: 'legacy' }), /互斥/, '同角色旧操作不能与托管单步并行');
+  const run = await runDevelopmentLevelStep({ budget, client, executionLease, protocol: { HeroLevelUpRequest: {} }, config, player,
     getContext: () => live, getSettings: () => loadAutomationSettings('a', { file: settingsFile }).settings,
     usageLedger: createUsageLedger('a', { file: path.join(dir, 'usage.json') }), allowMutate: true });
   assert.equal(run.status, 'confirmed', JSON.stringify(run)); assert.equal(state.level, 2); assert.equal(state.writes, 1);
-  assert.equal(budget.read().state, 'completed'); assert.equal(budget.read().spent, 2);
+  assert.equal(budget.read().state, 'completed'); assert.equal(budget.read().spent, 2); executionLease.release();
+  const laterLegacy = leases.acquire({ accountId: 'alias', roleKey: basis.roleKey, mode: 'legacy' }); laterLegacy.release();
   const changed = loadAutomationSettings('a', { file: settingsFile }); changed.settings.heroes.keepExp++;
   saveAutomationSettings('a', changed.settings, { revision: changed.revision, file: settingsFile });
   assert.throws(() => createBudgetForAppliedDevelopment(input), /未完整应用/, '手动修改后不能沿用预算');

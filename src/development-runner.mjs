@@ -6,12 +6,14 @@ import { createActionGuard, exactAutomationId } from './automation-policy.mjs';
 import { guardRuntimeActions, validateRuntimeSettings } from './settings-runtime.mjs';
 import { HERO_EXP_ITEM, runHeroPlan } from './heroes.mjs';
 import { normalize } from './worlds.mjs';
+import { isManagedExecutionLease } from './development-execution-lease.mjs';
 
-export async function runDevelopmentLevelStep({ budget, client, protocol, config, player, getContext, getSettings, usageLedger, allowMutate = false }) {
+export async function runDevelopmentLevelStep({ budget, client, protocol, config, player, getContext, getSettings, usageLedger, executionLease, allowMutate = false }) {
   if (allowMutate !== true || !budget || !client || typeof client.request !== 'function' || typeof client.sendWatch !== 'function' ||
       typeof getContext !== 'function' || typeof getSettings !== 'function' || !usageLedger ||
       ['reserve', 'confirm', 'cancel'].some(key => typeof usageLedger[key] !== 'function')) throw new Error('缺少明确授权或执行保护');
   const original = budget.read(), basis = original.basis;
+  if (!isManagedExecutionLease(executionLease, basis?.accountId, basis?.roleKey)) throw new Error('缺少有效的账号角色执行租约');
   if (original.state !== 'authorized' || original.pending || !basis?.steps?.[original.cursor]) {
     return { status: original.pending ? 'pending' : original.state, message: '方案当前不能执行下一步。' };
   }
@@ -34,7 +36,7 @@ export async function runDevelopmentLevelStep({ budget, client, protocol, config
   const live = pending => {
     try {
       const context = getContext(), settings = getSettings(), pref = settings?.heroes;
-      if (!context || context.accountId !== basis.accountId || context.roleKey !== basis.roleKey || role() !== basis.roleKey ||
+      if (!isManagedExecutionLease(executionLease, basis.accountId, basis.roleKey) || !context || context.accountId !== basis.accountId || context.roleKey !== basis.roleKey || role() !== basis.roleKey ||
           context.client !== client || context.player !== player || context.generation !== generation || context.queueLease !== queueLease ||
           context.settingsRevision !== basis.settingsRevision || context.configVersion !== basis.configVersion || context.ruleVersion !== basis.ruleVersion ||
           context.running !== true || context.paused !== false || client.connected !== true ||

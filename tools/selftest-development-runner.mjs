@@ -6,12 +6,14 @@ import { GameClient } from '../src/client.mjs';
 import { defaultSettings, createUsageLedger } from '../src/automation-settings.mjs';
 import { createDevelopmentBudget } from '../src/development-budget.mjs';
 import { runDevelopmentLevelStep } from '../src/development-runner.mjs';
+import { createDevelopmentExecutionLeases } from '../src/development-execution-lease.mjs';
 import { runHeroPlan } from '../src/heroes.mjs';
 import { beginOrderMaterialSpend, cancelOrderMaterialSpend, refreshOrderMaterialSpends } from '../src/order-reservations.mjs';
 import { reserveGold, cancelUnsentGold, refreshGoldSpend } from '../src/gold-reservations.mjs';
 
 const root = fs.realpathSync(os.tmpdir());
 const directory = fs.mkdtempSync(path.join(root, 'cw-plan-runner-'));
+process.env.CW_DATA_DIR = directory;
 let sequence = 0;
 function fixture(mode = 'success') {
   const n = ++sequence, account = 'test-' + n;
@@ -62,9 +64,10 @@ function fixture(mode = 'success') {
     send(name, body) {
       assert.equal(name, 'HeroLevelUpRequest'); assert.equal(body.heroId, 'hero-a');
       state.writes.push(name);
-      if (['success', 'timeout', 'readback-fails', 'switch-after-send', 'pause-after-send', 'interleave-after-send'].includes(state.mode)) { state.level++; state.stock -= state.level === 2 ? 2 : 3; }
+      if (['success', 'timeout', 'readback-fails', 'switch-after-send', 'pause-after-send', 'interleave-after-send', 'lease-release-after-send'].includes(state.mode)) { state.level++; state.stock -= state.level === 2 ? 2 : 3; }
       if (state.mode === 'switch-after-send') { state.readsAtSend = state.reads.length; context.generation++; }
       if (state.mode === 'pause-after-send') { state.readsAtSend = state.reads.length; budget.pause(); }
+      if (state.mode === 'lease-release-after-send') executionLease.release();
       if (state.mode === 'wrong-level') { state.level += 2; state.stock -= 2; }
       if (state.mode === 'timeout' || state.mode === 'prompt') {
         queueMicrotask(() => {
@@ -81,12 +84,22 @@ function fixture(mode = 'success') {
   const context = { accountId: account, roleKey, client, player, generation: 1, queueLease: 'lease-' + n, settingsRevision: 4,
     configVersion: 'cfg', ruleVersion: 'rule', running: true, paused: false };
   const ledger = createUsageLedger(account, { file: path.join(directory, account + '-usage.json') });
-  const args = { budget, client, protocol: { HeroLevelUpRequest: {} }, config, player,
+  const executionLease = createDevelopmentExecutionLeases().acquire({ accountId: account, roleKey, mode: 'managed' });
+  const args = { budget, client, executionLease, protocol: { HeroLevelUpRequest: {} }, config, player,
     getContext: () => context, getSettings: () => settings, usageLedger: ledger, allowMutate: true };
-  return { budget, client, state, context, settings, args, player };
+  return { budget, client, state, context, settings, args, player, executionLease };
 }
 
 try {
+  const noLease = fixture();
+  await assert.rejects(() => runDevelopmentLevelStep({ ...noLease.args, executionLease: undefined }), /执行租约/);
+  await assert.rejects(() => runDevelopmentLevelStep({ ...noLease.args, executionLease: { mode: 'managed', accountId: noLease.context.accountId, roleKey: noLease.context.roleKey, isCurrent: () => true } }), /执行租约/);
+  const wrongRegistry = createDevelopmentExecutionLeases({ file: path.join(directory, 'other-registry.json') }).acquire({ accountId: noLease.context.accountId, roleKey: noLease.context.roleKey, mode: 'managed' });
+  await assert.rejects(() => runDevelopmentLevelStep({ ...noLease.args, executionLease: wrongRegistry }), /执行租约/, '其他目录的真实租约也不能冒充权威租约');
+  wrongRegistry.release();
+  assert.equal(noLease.state.reads.length, 0); assert.equal(noLease.state.writes.length, 0);
+  const revoked = fixture(); revoked.executionLease.release();
+  await assert.rejects(() => runDevelopmentLevelStep(revoked.args), /执行租约/); assert.equal(revoked.state.reads.length, 0);
   const success = fixture();
   Object.assign(success.settings.heroes, { star: true, skill: true, universal: true, skillAdvance: true, equipment: true });
   assert.equal((await runDevelopmentLevelStep(success.args)).status, 'confirmed');
@@ -114,6 +127,12 @@ try {
     assert.equal(changed.budget.summary().awaitingConfirmation, true);
     assert.equal(changed.state.writes.length, 1);
   }
+  const lostAfterSend = fixture('lease-release-after-send');
+  assert.equal((await runDevelopmentLevelStep(lostAfterSend.args)).status, 'pending');
+  assert.equal(lostAfterSend.budget.summary().awaitingConfirmation, true, '发送后租约失效必须保留待确认预算');
+  await assert.rejects(() => runDevelopmentLevelStep(lostAfterSend.args), /执行租约/);
+  assert.equal(lostAfterSend.state.writes.length, 1, '结果不明不能重复发送');
+
   const asyncHook = fixture();
   const hookResult = await runHeroPlan(asyncHook.client, asyncHook.args.protocol, { steps: [{ kind: 'level', heroId: 'hero-a', from: 1, to: 2, count: 1, exp: 2, levelCosts: [2] }] },
     { allowMutate: true, getSettings: () => asyncHook.settings, beforeWatchSend: () => Promise.reject(new Error('async')) });
@@ -126,6 +145,12 @@ try {
   assert.equal((await waiting).status, 'not_sent');
   assert.equal(paused.state.writes.length, 0, '读门等待期间暂停必须在发送前拦截');
   assert.equal(paused.budget.read().state, 'paused'); assert.equal(paused.budget.read().pending, null);
+
+  const leaseLost = fixture(); leaseLost.state.armGate = true;
+  const waitingLeaseLost = runDevelopmentLevelStep(leaseLost.args);
+  await leaseLost.state.gateEntered; leaseLost.executionLease.release(); leaseLost.state.release();
+  assert.equal((await waitingLeaseLost).status, 'not_sent');
+  assert.equal(leaseLost.state.writes.length, 0, '发送前租约失效不能发出升级');
 
   const stopped = fixture(); stopped.state.armGate = true;
   const waitingStop = runDevelopmentLevelStep(stopped.args);

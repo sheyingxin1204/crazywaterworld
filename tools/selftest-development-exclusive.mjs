@@ -7,6 +7,7 @@ import { GameClient } from '../src/client.mjs';
 import { defaultSettings, createUsageLedger } from '../src/automation-settings.mjs';
 import { createDevelopmentBudget } from '../src/development-budget.mjs';
 import { runDevelopmentLevelStep } from '../src/development-runner.mjs';
+import { createDevelopmentExecutionLeases } from '../src/development-execution-lease.mjs';
 
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 const verify = evidence => ({ ...evidence, verified: true });
@@ -23,6 +24,7 @@ function respond(client, name, value = {}) {
   const [entry] = client.pending.splice(index, 1); clearTimeout(entry.timer); entry.resolve(value);
 }
 const root = fs.realpathSync(os.tmpdir()), dir = fs.mkdtempSync(path.join(root, 'cw-exclusive-'));
+process.env.CW_DATA_DIR = dir;
 try {
   {
     const { client, wire } = fixture(); let entered = false;
@@ -383,15 +385,17 @@ try {
       expiresAt: Date.now() + 60000, minReserve: 1, maxExp: 2, steps: [{ heroId: 'hero-a', from: 1, to: 2, exp: 2 }] });
     budget.authorize({ digest: draft.digest, roleKey, snapshotId: 'snapshot', snapshotRevision: 1, settingsRevision: 1, configVersion: 'cfg', ruleVersion: 'rule', consent: true });
     const ledger = createUsageLedger('a', { file: path.join(dir, 'usage.json') });
+    const executionLease = createDevelopmentExecutionLeases().acquire({ accountId: 'a', roleKey, mode: 'managed' });
     let leaseId = '';
     const result = await client.withExclusiveOperation(async lease => {
       leaseId = lease.id;
-      return runDevelopmentLevelStep({ budget, client, protocol: { HeroLevelUpRequest: {} }, config, player,
+      return runDevelopmentLevelStep({ budget, client, executionLease, protocol: { HeroLevelUpRequest: {} }, config, player,
         getContext: () => ({ accountId: 'a', roleKey, client, player, generation: 1, queueLease: leaseId,
           settingsRevision: 1, configVersion: 'cfg', ruleVersion: 'rule', running: lease.isCurrent(), paused: false }),
         getSettings: () => settings, usageLedger: ledger, allowMutate: true });
     }, { whileCurrent: () => true, priorTrafficVerified: verify, postTrafficVerified: verify, mayResumeQueued: () => true });
     assert.equal(result.status, 'confirmed'); assert.equal(budget.summary().completed, 1); await observer;
+    executionLease.release();
     const names = wire.map(frame => frame.name), actionIndex = names.indexOf('HeroLevelUpRequest'), observerIndex = names.indexOf('ObserverRequest');
     assert(actionIndex >= 0 && observerIndex > actionIndex && names.slice(actionIndex + 1, observerIndex).includes('AllHeroRequest'),
       '观察者读取必须等待升级结果回读完成');
