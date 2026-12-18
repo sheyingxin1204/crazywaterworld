@@ -1723,6 +1723,15 @@ function LineupAdvice({
               {show(candidate.reason)}。
               {show(candidate.note) === "未知" ? "" : show(candidate.note)}
             </p>
+            {isRecord(candidate.ranking) &&
+              typeof candidate.ranking.summary === "string" && (
+                <p>
+                  参考依据：{candidate.ranking.summary}。
+                  {typeof candidate.ranking.limitation === "string"
+                    ? candidate.ranking.limitation
+                    : ""}
+                </p>
+              )}
             <p>{lineupComparisonText(candidate.comparison)}</p>
             <p>
               阵型：{show(candidate.presetName)} · 已知战力合计：

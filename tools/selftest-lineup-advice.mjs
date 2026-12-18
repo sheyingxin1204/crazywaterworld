@@ -27,6 +27,12 @@ assert.equal(lineupCandidateId(badFormation), null, '重复站位不可生成候
 const badHero = structuredClone(matched.candidates[0]); badHero.formation.heroPositions[1].heroId = badHero.formation.heroPositions[0].heroId;
 assert.equal(lineupCandidateId(badHero), null, '重复英雄不可生成候选标识');
 assert.equal(matched.candidates[0].power, '9007199254741010');
+const lockedGuide = structuredClone(config);
+lockedGuide.tables.FormationTypePositionCfg.data.push(...slots.map(position => ({ id: 2, position })));
+lockedGuide.tables.HeroStrategyFormationCfg.data[0].formId = 2;
+const unlockedFallback = recommendAccountLineups(profile, lockedGuide);
+assert.equal(unlockedFallback.candidates[0].formation.presetId, 1);
+assert.equal(unlockedFallback.candidates[0].presetName, '基础阵型', '未解锁阵型回退后应展示实际使用的阵型');
 assert.equal(JSON.stringify(profile), before, '预览不修改资料');
 assert(matched.warnings.some(warning => warning.includes('其他玩法')));
 const compared = structuredClone(profile);
@@ -70,6 +76,22 @@ occupied.snapshot.groups.base.data.buildings.push({ buildingId: '1远征船', le
 const fallback = recommendAccountLineups(occupied, config);
 assert.equal(fallback.candidates[0].label, '按现有培养程度组成的候选');
 assert(!fallback.candidates[0].heroes.some(hero => hero.heroId === 'a'));
+const noGuideConfig = structuredClone(config); noGuideConfig.tables.HeroStrategyFormationCfg.data = [];
+const fallbackProfile = structuredClone(profile); fallbackProfile.snapshot.groups.lineup.data.capacity = 2;
+fallbackProfile.snapshot.groups.heroes.data.heroes = [
+  { heroId: 'a', name: '射手', career: '射手', level: 10, power: '100' },
+  { heroId: 'b', name: '法师', career: '法师', level: 10, power: '90' },
+  { heroId: 'c', name: '坦克', career: '坦克', level: 1, power: '10' },
+];
+const fallbackChoices = recommendAccountLineups(fallbackProfile, noGuideConfig);
+assert.equal(fallbackChoices.candidates.length, 2);
+assert.equal(fallbackChoices.candidates[0].label, '按现有培养程度组成的候选', '职业备选不应被无条件视为更强');
+assert.equal(fallbackChoices.candidates[1].label, '兼顾职业的备选');
+assert(fallbackChoices.candidates[1].heroes.some(hero => hero.career === '坦克'));
+assert.match(fallbackChoices.candidates[1].ranking.summary, /职业与战力存在取舍/);
+const occupiedTank = structuredClone(fallbackProfile);
+occupiedTank.snapshot.groups.base.data.buildings.push({ buildingId: '1远征船', level: 1, formation: { heroes: [{ heroId: 'c' }] } });
+assert(!recommendAccountLineups(occupiedTank, noGuideConfig).candidates.some(item => item.label === '兼顾职业的备选'), '不能使用已知占用的英雄');
 assert(fallback.candidates[0].note.includes('尚未验证'));
 const expired = structuredClone(profile); expired.snapshot.groups.heroes.expiresAt = Date.now() - 1;
 assert.equal(recommendAccountLineups(expired, config).state, 'waiting');
@@ -81,6 +103,51 @@ const noCapacity = structuredClone(profile); noCapacity.snapshot.groups.lineup.d
 assert.equal(recommendAccountLineups(noCapacity, config).state, 'waiting');
 const noConfig = recommendAccountLineups(profile, { tables: {} });
 assert.equal(noConfig.state, 'no_candidate');
+const partialGuideConfig = structuredClone(config);
+partialGuideConfig.tables.HeroStrategyFormationCfg.data = [{ formId: 1, formInfo: '小队推关', heros: [['a'], ['b']], heroPos: [['前'], ['后']], heroStance: [['1,1'], ['4,4']] }];
+const currentProfile = structuredClone(profile);
+currentProfile.snapshot.groups.lineup.data.formation = { presetId: 1, petUid: '0', heroPositions: [
+  { heroId: 'a', pos: { x: 1, y: 1 } }, { heroId: 'b', pos: { x: 4, y: 4 } }, { heroId: 'c', pos: { x: 2, y: 2 } },
+] };
+const currentAdvice = recommendAccountLineups(currentProfile, partialGuideConfig);
+assert.equal(currentAdvice.candidates[0].source, 'current', '满员的合法现用队不能被不满员攻略忽略');
+assert.equal(currentAdvice.candidates[0].label, '当前主线队伍');
+assert.match(currentAdvice.candidates[0].ranking.summary, /上阵 3\/3 人/);
+assert.deepEqual(currentAdvice.candidates[0].comparison.added, []);
+const sameAsGuide = recommendAccountLineups(currentProfile, config);
+assert.equal(sameAsGuide.candidates.length, 1, '当前队伍与攻略站位一致时不能重复展示');
+const unicodeProfile = structuredClone(profile), composed = 'é', decomposed = 'e\u0301';
+unicodeProfile.snapshot.groups.heroes.data.heroes = [composed, decomposed].map(heroId => ({ heroId, name: heroId, career: '战士', level: 1, power: '1' }));
+unicodeProfile.snapshot.groups.lineup.data.capacity = 2;
+unicodeProfile.snapshot.groups.lineup.data.formation = { presetId: 1, heroPositions: [
+  { heroId: decomposed, pos: { x: 4, y: 4 } }, { heroId: composed, pos: { x: 1, y: 1 } },
+] };
+const unicodeConfig = structuredClone(config);
+unicodeConfig.tables.HeroCfg.data = [composed, decomposed].map(id => ({ id, name: id, career: '战士' }));
+unicodeConfig.tables.HeroStrategyFormationCfg.data = [{ formId: 1, formInfo: '字符测试', heros: [[composed], [decomposed]],
+  heroPos: [['前'], ['后']], heroStance: [['1,1'], ['4,4']] }];
+assert.equal(recommendAccountLineups(unicodeProfile, unicodeConfig).candidates.length, 1, '相同站位的不同顺序应精确去重');
+const manyProfile = structuredClone(profile);
+manyProfile.snapshot.groups.heroes.data.heroes = ['a', 'b', 'c', 'd', 'e'].map((heroId, index) => ({ heroId, name: heroId,
+  career: '战士', level: 10, power: String([1000, 900, 800, 10, 1][index]) }));
+manyProfile.snapshot.groups.lineup.data.capacity = 2;
+manyProfile.snapshot.groups.lineup.data.formation = { presetId: 1, heroPositions: [
+  { heroId: 'd', pos: { x: 1, y: 1 } }, { heroId: 'e', pos: { x: 4, y: 4 } },
+] };
+const manyConfig = structuredClone(config);
+manyConfig.tables.HeroCfg.data = manyProfile.snapshot.groups.heroes.data.heroes.map(hero => ({ id: hero.heroId, name: hero.name, career: hero.career }));
+manyConfig.tables.HeroStrategyFormationCfg.data = ['b', 'c', 'd'].map((id, index) => ({ formId: 1, formInfo: '推关' + index,
+  heros: [['a'], [id]], heroPos: [['前'], ['后']], heroStance: [['1,1'], ['4,4']] }));
+const manyAdvice = recommendAccountLineups(manyProfile, manyConfig);
+assert.equal(manyAdvice.candidates.length, 3); assert.equal(manyAdvice.candidates[0].source, 'guide');
+assert(manyAdvice.candidates.some(item => item.source === 'current'), '多个攻略候选时仍应保留合法现用队');
+const invalidCurrent = structuredClone(currentProfile); invalidCurrent.snapshot.groups.lineup.data.formation.heroPositions[2].heroId = 'missing';
+assert(!recommendAccountLineups(invalidCurrent, partialGuideConfig).candidates.some(item => item.source === 'current'), '未持有英雄不能作为当前可用队');
+const reservedCurrent = structuredClone(currentProfile);
+reservedCurrent.snapshot.groups.base.data.buildings.push({ buildingId: '1远征船', level: 1, formation: { heroes: [{ heroId: 'c' }] } });
+assert(!recommendAccountLineups(reservedCurrent, partialGuideConfig).candidates.some(item => item.source === 'current'), '已知占用队员不可纳入候选');
+const lockedCurrent = structuredClone(currentProfile); lockedCurrent.snapshot.groups.lineup.data.unlockedPresetIds = [];
+assert(!recommendAccountLineups(lockedCurrent, partialGuideConfig).candidates.some(item => item.source === 'current'));
 const multiConfig = structuredClone(config);
 multiConfig.tables.HeroUpgradeCfg = { data: Array.from({ length: 12 }, (_, index) => ({ level: index + 1, reqPlayerLv: 1, exp: 1 })) };
 multiConfig.tables.HeroStrategyFormationCfg.data.push({ formId: 1, formInfo: '另一套推关', heros: [['b'], ['c']], heroPos: [['前'], ['后']], heroStance: [['1,1'], ['4,4']] });

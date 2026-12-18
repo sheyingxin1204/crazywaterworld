@@ -414,6 +414,11 @@ function DevelopmentSummary({
                   ? "更新账号资料后，可以获得阵容和培养建议。"
                   : "正在查看账号资料…"}
         </p>
+        {fresh &&
+          isRecord(first.ranking) &&
+          typeof first.ranking.summary === "string" && (
+            <p>参考依据：{first.ranking.summary}；未评估实战。</p>
+          )}
         {fresh && lineupOccupancyUnknown(advice?.warnings) && (
           <p>部分英雄占用尚未确认，请更新资料后再决定。</p>
         )}

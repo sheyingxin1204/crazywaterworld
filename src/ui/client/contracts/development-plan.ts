@@ -58,6 +58,12 @@ export function parseDevelopmentPlanPreview(
     value.expiresAt <= expected.now
   )
     return invalid();
+  if (
+    value.recommendationRuleVersion !== undefined &&
+    (typeof value.recommendationRuleVersion !== "string" ||
+      !/^[a-z0-9-]{1,80}$/.test(value.recommendationRuleVersion))
+  )
+    return invalid();
   // Older saved reviews do not contain a configuration mapping.
   if (value.configuration !== undefined) {
     const config = value.configuration;

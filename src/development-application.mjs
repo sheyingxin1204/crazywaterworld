@@ -34,6 +34,7 @@ function validRecord(record, account, id) {
       !Number.isSafeInteger(preview.settingsRevision) || preview.settingsRevision < 1 || preview.settingsRevision >= Number.MAX_SAFE_INTEGER - 1 ||
       !natural(preview.sessionGeneration) || !natural(preview.configGeneration) ||
       typeof preview.configDigest !== 'string' || !/^[a-f0-9]{64}$/.test(preview.configDigest) ||
+      typeof preview.recommendationRuleVersion !== 'string' || !preview.recommendationRuleVersion || preview.recommendationRuleVersion.length > 80 ||
       typeof preview.settingsToken !== 'string' || !/^[a-f0-9]{64}$/.test(preview.settingsToken) ||
       !natural(preview.expiresAt) || record.preparedAt >= preview.expiresAt ||
       stableSettingsDigest(before) !== preview.settingsDigest || stableSettingsDigest(after) !== preview.configuration.settingsDigest ||
@@ -203,7 +204,7 @@ export function createDevelopmentApplication({ journalFile, settingsFile, now = 
           if (time() >= preview.expiresAt) throw new Error('方案资料已过期，请重新预览');
           const guard = () => time() < preview.expiresAt && assertCurrent({ accountId, roleKey: preview.roleKey,
             sessionGeneration: preview.sessionGeneration, configGeneration: preview.configGeneration, configVersion: record.basis.configVersion,
-            configDigest: preview.configDigest, settingsToken: preview.settingsToken, expiresAt: preview.expiresAt,
+            configDigest: preview.configDigest, recommendationRuleVersion: preview.recommendationRuleVersion, settingsToken: preview.settingsToken, expiresAt: preview.expiresAt,
             transactionId, settingsRevision: preview.settingsRevision, fingerprint: preview.fingerprint }) === true;
           if (!guard()) throw new Error('账号执行保护已变化，未保存配置');
           if (record.state === 'prepared') {
@@ -243,7 +244,7 @@ export function createDevelopmentApplication({ journalFile, settingsFile, now = 
           if (!matches) throw new Error('配置已变化，不能覆盖用户修改');
           const guard = () => assertCurrent({ accountId, roleKey: preview.roleKey, sessionGeneration: preview.sessionGeneration,
             configGeneration: preview.configGeneration, configVersion: record.basis.configVersion, configDigest: preview.configDigest,
-            transactionId, restoreId, settingsRevision: preview.settingsRevision + 1, fingerprint: preview.fingerprint }) === true;
+            recommendationRuleVersion: preview.recommendationRuleVersion, transactionId, restoreId, settingsRevision: preview.settingsRevision + 1, fingerprint: preview.fingerprint }) === true;
           if (!guard()) throw new Error('账号执行保护已变化，未恢复配置');
           if (record.state === 'applied') {
             for (const data of Object.values(store.accounts)) {

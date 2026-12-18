@@ -411,6 +411,7 @@ try {
       assert.equal(full.snapshot.groups.inventory.data.reservationStatus, 'not_included');
       await root.getByRole('heading', { name: '主线阵容参考' }).waitFor();
       await root.locator('summary').filter({ hasText: /^首选参考 · 主线稳健/ }).waitFor();
+      await root.getByText(/参考依据：上阵 1\/3 人/).first().waitFor();
       await root.getByText('英雄、站位和阵型与当前相同；海兽未纳入对比。').waitFor();
       assert.match(await root.innerText(), /攻略阵容与已拥有英雄/);
       await root.getByRole('heading', { name: '优先培养' }).waitFor();

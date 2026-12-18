@@ -78,7 +78,7 @@ try {
   const guarded = scope => {
     assert.deepEqual(scope, { accountId: 'a', roleKey: '1@2', sessionGeneration: 3,
       configGeneration: 1, configVersion: 'cfg-1', configDigest: prepared.basis.preview.configDigest,
-      settingsToken: prepared.basis.preview.settingsToken, expiresAt: prepared.basis.preview.expiresAt,
+      recommendationRuleVersion: prepared.basis.preview.recommendationRuleVersion, settingsToken: prepared.basis.preview.settingsToken, expiresAt: prepared.basis.preview.expiresAt,
       transactionId: id, settingsRevision: 1, fingerprint: input.fingerprint });
     return true;
   };

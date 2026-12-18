@@ -88,6 +88,7 @@ try {
       assert.equal(requests.length, 0, '安全同步期间不读取游戏');
       session.syncingProduction = false;
       await advice.getByText(/主线阵容参考：测试船长/).waitFor();
+      await advice.getByText(/参考依据：上阵 1\/1 人；未评估实战/).waitFor();
       await advice.getByText('英雄、站位和阵型与当前相同；海兽未纳入对比。').waitFor();
       await advice.getByText('部分英雄占用尚未确认，请更新资料后再决定。').waitFor();
       assert.match(await advice.innerText(), /优先培养参考：测试船长 提升至 2 级/);

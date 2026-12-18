@@ -4,6 +4,7 @@ import { lineupCandidateId } from './lineup-advice.mjs';
 import { developmentSettingsToken } from './development-preview.mjs';
 import { buildDevelopmentConfiguration } from './development-configuration.mjs';
 import { stableSettingsDigest } from './development-settings-digest.mjs';
+import { MAINLINE_RANKING_VERSION } from './lineup-ranking.mjs';
 
 export class DevelopmentPreviewError extends Error {
   constructor(code, message, status = 409) { super(message); this.code = code; this.status = status; }
@@ -34,6 +35,7 @@ export function buildDevelopmentPlanPreview({ profile, advice, config, settingsE
       !growthBasis || growthBasis.revision !== expected.settingsRevision) {
     throw new DevelopmentPreviewError('preview_changed', '账号资料或配置已变化，请重新查看建议。');
   }
+  if (advice?.ruleVersion !== MAINLINE_RANKING_VERSION) throw new DevelopmentPreviewError('preview_changed', '推荐规则已变化，请重新查看建议。');
   const matches = Array.isArray(advice?.candidates) ? advice.candidates.filter(candidate =>
     candidate.candidateId === expected.candidateId && lineupCandidateId(candidate) === expected.candidateId) : [];
   if (matches.length !== 1) throw new DevelopmentPreviewError('candidate_changed', '队伍建议已变化，请重新选择。');
@@ -77,7 +79,7 @@ export function buildDevelopmentPlanPreview({ profile, advice, config, settingsE
   const semantic = { accountId: profile.account.id, roleKey: identity.roleKey, playerLevel: identity.level, snapshotId: snapshot.id,
     snapshotRevision: snapshot.revision, sessionGeneration: snapshot.sessionGeneration, configGeneration: snapshot.configGeneration,
     settingsRevision: settingsEntry.revision, settingsToken: expected.settingsToken, configDigest, settingsDigest, expiresAt, candidateId: expected.candidateId,
-    configuration, goal: 'mainline_growth', team: { label: candidate.label, heroes: candidate.heroes.map(hero => ({ heroId: hero.heroId, name: hero.name, level: hero.level })) },
+    recommendationRuleVersion: advice.ruleVersion, configuration, goal: 'mainline_growth', team: { label: candidate.label, heroes: candidate.heroes.map(hero => ({ heroId: hero.heroId, name: hero.name, level: hero.level })) },
     formation: candidate.formation, budget: { requestedMaxExp: maxExp, maxExp: growth.budget, reserve: growth.reserve, estimatedExp: growth.total },
     steps, changes: development.changes, warnings: [...new Set([...(advice.warnings ?? []), ...(development.warnings ?? []), ...(growth.warnings ?? [])])],
     blockers: development.blockers };

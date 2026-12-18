@@ -166,6 +166,7 @@ try {
   const beforePreviewReads = a.client.requests.length, beforePreviewFiles = localFiles();
   const advice = ok(await api('lineup-advice'));
   assert.equal(advice.candidates.length, 1); assert.match(advice.candidates[0].candidateId, /^[a-f0-9]{64}$/);
+  assert.match(advice.candidates[0].ranking.summary, /上阵 1\/3 人/);
   const previewBody = { candidateId: advice.candidates[0].candidateId, snapshotId: advice.snapshotId, snapshotRevision: advice.revision, settingsRevision: savedRevision, settingsToken: advice.candidates[0].development.settingsToken, maxExp: 40 };
   const preview = await api('development-plans/preview', previewBody);
   assert.equal(preview.status, 200, JSON.stringify(preview.data)); assert.equal(preview.data.state, 'review_only');
