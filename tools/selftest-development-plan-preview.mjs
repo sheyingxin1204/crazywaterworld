@@ -99,6 +99,46 @@ conflict({ ...args, growthBasis: pendingBasis, advice: pendingAdvice }, 'budget_
 const zeroAdvice = recommendAccountLineups(profile, config, growthBasis, 0, settingsEntry);
 const blocked = buildDevelopmentPlanPreview({ ...args, advice: zeroAdvice, maxExp: 0 });
 assert.equal(blocked.state, 'blocked'); assert.equal(blocked.candidateId, expected.candidateId); assert.equal(blocked.steps, undefined);
+const skillProfile = structuredClone(profile);
+skillProfile.snapshot.groups.heroes.data.heroes[0].star = 1;
+skillProfile.snapshot.groups.heroes.data.heroes[0].skillLevels = [1];
+skillProfile.snapshot.groups.inventory.data.items.push({ itemId: 'book', quantity: '5' });
+const skillConfig = structuredClone(config);
+skillConfig.tables.HeroCfg.data[0].quality = 'BLUE'; skillConfig.tables.HeroCfg.data[0].skillNames = ['海浪'];
+skillConfig.tables.HeroStarCfg = { data: [{ star: 1, maxSkillLevel: [2] }] };
+skillConfig.tables.HeroSkillUpCfg = { data: [{ quality: 'BLUE', level: 2, costArr: [['book', 2]] }] };
+skillConfig.tables.ItemCfg = { data: [{ id: 'book', show_name: '技能书' }] };
+const materials = { allBlocked: false, blockedIds: [] };
+const skillZero = recommendAccountLineups(skillProfile, skillConfig, growthBasis, 0, settingsEntry, materials);
+const skillExpected = { ...expected, candidateId: skillZero.candidates[0].candidateId };
+const manualPlan = buildDevelopmentPlanPreview({ ...args, profile: skillProfile, config: skillConfig, advice: skillZero, expected: skillExpected, maxExp: 0 });
+assert.equal(manualPlan.state, 'manual_only'); assert.equal(manualPlan.manual.kind, 'skill');
+assert.match(manualPlan.manual.title, /船长「海浪」.*技能书 2/); assert.match(manualPlan.manual.reason, /经验上限不足/);
+assert.equal(manualPlan.fingerprint, undefined); assert.equal(manualPlan.steps, undefined); assert.equal(manualPlan.configuration, undefined);
+const starProfile = structuredClone(skillProfile); starProfile.snapshot.groups.inventory.data.items.push({ itemId: 'a碎片', quantity: '2' });
+const starConfig = structuredClone(skillConfig); starConfig.tables.HeroStarCfg.data = [
+  { star: 1, consumeBlue: 1, maxSkillLevel: [1] }, { star: 2, consumeBlue: 2, maxSkillLevel: [2] }];
+const starAdvice = recommendAccountLineups(starProfile, starConfig, growthBasis, 0, settingsEntry, materials);
+const starManual = buildDevelopmentPlanPreview({ ...args, profile: starProfile, config: starConfig, advice: starAdvice,
+  expected: { ...expected, candidateId: starAdvice.candidates[0].candidateId }, maxExp: 0 });
+assert.equal(starManual.state, 'manual_only'); assert.equal(starManual.manual.kind, 'star');
+assert.match(starManual.manual.title, /船长.*a碎片 2/); assert.match(starManual.manual.reason, /星级门槛/);
+const xpPending = { ...growthBasis, pending: true };
+const skillPending = recommendAccountLineups(skillProfile, skillConfig, xpPending, 0, settingsEntry, { allBlocked: false, blockedIds: ['英雄经验'] });
+const pendingManual = buildDevelopmentPlanPreview({ ...args, profile: skillProfile, config: skillConfig, growthBasis: xpPending, advice: skillPending, expected: skillExpected, maxExp: 0 });
+assert.equal(pendingManual.state, 'manual_only'); assert.match(pendingManual.manual.reason, /材料消费待核对/);
+const freshSkillAdvice = recommendAccountLineups(skillProfile, skillConfig, growthBasis, maxExp, settingsEntry, materials);
+const levelAndSkill = buildDevelopmentPlanPreview({ ...args, profile: skillProfile, config: skillConfig, advice: freshSkillAdvice,
+  expected: { ...expected, candidateId: freshSkillAdvice.candidates[0].candidateId } });
+assert.equal(levelAndSkill.state, 'review_only'); assert.equal(levelAndSkill.manual.kind, 'skill');
+assert.match(levelAndSkill.manual.reason, /未计入等级预算/);
+const changedSkillConfig = structuredClone(skillConfig); changedSkillConfig.tables.HeroSkillUpCfg.data[0].costArr[0][1] = 3;
+const changedSkillAdvice = recommendAccountLineups(skillProfile, changedSkillConfig, growthBasis, maxExp, settingsEntry, materials);
+const changedManualPlan = buildDevelopmentPlanPreview({ ...args, profile: skillProfile, config: changedSkillConfig, advice: changedSkillAdvice,
+  expected: { ...expected, candidateId: changedSkillAdvice.candidates[0].candidateId } });
+assert.notEqual(changedManualPlan.fingerprint, levelAndSkill.fingerprint, '后续手动建议变化须改变保存指纹');
+const staleManualProfile = structuredClone(skillProfile); staleManualProfile.snapshot.groups.inventory.status = 'stale';
+conflict({ ...args, profile: staleManualProfile, config: skillConfig, advice: skillZero, expected: skillExpected, maxExp: 0 }, 'preview_changed');
 const defaultEntry = { settings: structuredClone(settings), revision: 0, baseRevision: 'a'.repeat(64) };
 const defaultBasis = { reserve: 1, revision: 0, pending: false };
 const defaultAdvice = recommendAccountLineups(profile, config, defaultBasis, maxExp, defaultEntry);
@@ -112,6 +152,9 @@ try {
   let current = now;
   const file = path.join(temp, 'drafts.json'), drafts = createDevelopmentDrafts({ file, now: () => current });
   assert.equal(drafts.latest('a', '1@2'), null); assert.equal(fs.existsSync(file), false, '读取空草稿不能写盘');
+  assert.throws(() => drafts.save('a', manualPlan, '0'.repeat(64)), /变化/, '手动核对不能保存为可授权等级方案');
+  const alteredManual = structuredClone(levelAndSkill); alteredManual.manual.title = '篡改的后续提示';
+  assert.throws(() => drafts.save('a', alteredManual, alteredManual.fingerprint), /变化/, '保存记录必须绑定手动参考内容');
   assert.throws(() => drafts.save('a', preview, '0'.repeat(64)), /变化/);
   assert.throws(() => drafts.save('b', preview, preview.fingerprint), /变化/);
   assert.equal(fs.existsSync(file), false);

@@ -122,6 +122,14 @@ try {
   } finally { cancelOrderMaterialSpend(unscopedPending); }
   const releasedAdvice = await api('lineup-advice');
   assert.equal(releasedAdvice.body.candidates[0].skills.suggestions.length, 1);
+  const zeroAdvice = await api('lineup-advice?maxExp=0'), zeroCandidate = zeroAdvice.body.candidates[0];
+  const zeroRequest = { candidateId: zeroCandidate.candidateId, snapshotId: zeroAdvice.body.snapshotId, snapshotRevision: zeroAdvice.body.revision,
+    settingsRevision: zeroCandidate.development.settingsRevision, settingsToken: zeroCandidate.development.settingsToken, maxExp: 0 };
+  const manualPreview = await api('development-plans/preview', zeroRequest);
+  assert.equal(manualPreview.status, 200); assert.equal(manualPreview.body.state, 'manual_only'); assert.equal(manualPreview.body.manual.kind, 'skill');
+  assert.equal(manualPreview.body.fingerprint, undefined); assert.equal(manualPreview.body.steps, undefined);
+  const manualSave = await api('development-plans/save', { ...zeroRequest, fingerprint: '0'.repeat(64) });
+  assert.equal(manualSave.status, 409, '手动核对不能保存为等级方案');
   const request = { candidateId: candidate.candidateId, snapshotId: advice.body.snapshotId, snapshotRevision: advice.body.revision,
     settingsRevision: candidate.development.settingsRevision, settingsToken: candidate.development.settingsToken, maxExp: null };
   const preview = await api('development-plans/preview', request); assert.equal(preview.status, 200, JSON.stringify(preview.body));

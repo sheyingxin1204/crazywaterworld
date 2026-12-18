@@ -482,6 +482,28 @@ try {
       });
       assert.equal(cappedResponse.valid.growth.budget, 0); assert.equal(cappedResponse.valid.growth.total, 0);
       assert.deepEqual(cappedResponse.invalid, [400, 400, 400, 400]);
+      const beforeManualGame = gameCount(), beforeManualFiles = localSettings();
+      if (!(await budget.evaluate(node => node.open))) await budget.locator('summary').click();
+      await budgetInput.fill('0'); await budget.getByRole('button', { name: '重新估算' }).click();
+      await root.getByText(/本次预览的经验上限不足/).waitFor();
+      await root.getByRole('button', { name: '查看培养方案' }).click();
+      const manualRegion = root.getByRole('region', { name: '培养方案预览' });
+      await manualRegion.getByText(/下一步：甲专属船长「海浪」.*铁矿 2/).waitFor();
+      await manualRegion.getByText(/尚未纳入自动托管或可保存的等级预算/).waitFor();
+      if (width === 320 || width === 1440) await manualRegion.screenshot({ path: path.join(output, 'manual-plan-' + width + '.png'), animations: 'disabled' });
+      assert.equal(await manualRegion.getByRole('button', { name: '保存这份预览' }).count(), 0);
+      const manualClock = await page.evaluate(() => Date.now()), manualExpiry = planReplies.at(-1).data.expiresAt;
+      assert(Number.isSafeInteger(manualExpiry) && manualExpiry > manualClock);
+      await page.clock.setSystemTime(manualExpiry + 1);
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await root.getByText('方案已过期，请重新生成。').waitFor();
+      assert.equal(await root.getByRole('region', { name: '培养方案预览' }).count(), 0, '手动参考过期后不能继续显示');
+      await page.clock.setSystemTime(manualClock);
+      assert.equal(gameCount(), beforeManualGame, '手动核对预览不能读取或操作游戏');
+      assert.deepEqual(localSettings(), beforeManualFiles, '手动核对预览不能修改设置');
+      if (!(await budget.evaluate(node => node.open))) await budget.locator('summary').click();
+      await budgetInput.fill('40'); await budget.getByRole('button', { name: '重新估算' }).click();
+      await root.getByText(/甲专属船长：42 级 → 46 级，预计需要 40 英雄经验/).waitFor();
       await page.evaluate(revision => {
         const store = window.cwConsoleStore, state = store.getState(), current = state.gameByAccount.a ?? {};
         store.setState({ gameByAccount: { ...state.gameByAccount, a: { ...current, loop: { ...current.loop, settingsRevision: revision } } } });
@@ -510,6 +532,7 @@ try {
       try { await planRegion.getByText(/预计使用 80 英雄经验，至少保留 20/).waitFor(); }
       catch (error) { throw new Error('培养预览未显示：' + (await root.innerText()).slice(0, 6000), { cause: error }); }
       assert.match(await planRegion.innerText(), /8 次等级提升/);
+      await planRegion.getByText(/后续手动核对：甲专属船长「海浪」.*此项不会随等级方案自动执行/).waitFor();
       await planRegion.getByText(/甲专属船长：42 级 → 50 级，预计 80 英雄经验/).waitFor();
       assert.match(await planRegion.innerText(), /暂不能应用或启动/);
       await planRegion.getByText(/甲专属船长是当前参考队伍的唯一队员/).waitFor();
@@ -538,6 +561,7 @@ try {
       await savedEntry.locator('summary').focus(); await page.keyboard.press('Space');
       await savedEntry.getByText('队伍：甲专属船长').waitFor();
       await savedEntry.getByText('甲专属船长是当前参考队伍的唯一队员。').waitFor();
+      await savedEntry.getByText(/保存时的后续手动参考：甲专属船长「海浪」.*此项不会随等级方案自动执行/).waitFor();
       await savedEntry.getByText(/主线阵容绑定计划：使用当前阵容 → 推荐主线 · 主线稳健；当前未携带海兽/).waitFor();
       if (width === 320 || width === 1440) await historySection.screenshot({ path: path.join(output, 'saved-history-' + width + '.png'), animations: 'disabled' });
       await savedEntry.getByText(/预计使用 80 英雄经验，至少保留 20/).waitFor();

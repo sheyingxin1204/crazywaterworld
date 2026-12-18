@@ -1544,7 +1544,8 @@ function LineupAdvice({
   );
   useEffect(() => {
     if (
-      visiblePlan?.state !== "review_only" ||
+      (visiblePlan?.state !== "review_only" &&
+        visiblePlan?.state !== "manual_only") ||
       typeof visiblePlan.expiresAt !== "number"
     )
       return;
@@ -2071,6 +2072,15 @@ function LineupAdvice({
                 <h3>培养方案预览</h3>
                 {visiblePlan.state === "blocked" ? (
                   <p>{show(visiblePlan.message)}</p>
+                ) : visiblePlan.state === "manual_only" ? (
+                  <>
+                    <p>{show(visiblePlan.message)}</p>
+                    <p>下一步：{show(record(visiblePlan.manual).title)}</p>
+                    <p>{show(record(visiblePlan.manual).reason)}</p>
+                    <p>
+                      此项尚未纳入自动托管或可保存的等级预算；如决定培养，请确认材料后在游戏内操作，工具不会自动执行。
+                    </p>
+                  </>
                 ) : (
                   <>
                     {typeof visiblePlan.growthPriorityReason === "string" && (
@@ -2116,6 +2126,13 @@ function LineupAdvice({
                       <p>
                         阵容绑定待核对：
                         {show(record(visiblePlan.configuration).message)}
+                      </p>
+                    )}
+                    {isRecord(visiblePlan.manual) && (
+                      <p>
+                        后续手动核对：{show(visiblePlan.manual.title)}{" "}
+                        {show(visiblePlan.manual.reason)}{" "}
+                        此项不会随等级方案自动执行。
                       </p>
                     )}
                     <p>

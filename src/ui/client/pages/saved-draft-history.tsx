@@ -255,6 +255,13 @@ export function SavedDraftHistory({
                           typeof config.message === "string" && (
                             <p>阵容绑定待核对：{config.message}</p>
                           )}
+                        {isRecord(plan?.manual) && (
+                          <p>
+                            保存时的后续手动参考：{String(plan.manual.title)}{" "}
+                            {String(plan.manual.reason)}{" "}
+                            此项不会随等级方案自动执行。
+                          </p>
+                        )}
                         <p>
                           仅为保存时的参考，未应用或启动；使用前需要重新核对。
                         </p>

@@ -15,6 +15,16 @@ const integer = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 const identifier = (value: unknown): value is string =>
   typeof value === "string" && value.length > 0 && value.length <= 128;
+const manualSuggestion = (value: unknown): boolean =>
+  isRecord(value) &&
+  ["skill", "star"].includes(String(value.kind)) &&
+  typeof value.title === "string" &&
+  value.title.length > 0 &&
+  value.title.length <= 600 &&
+  typeof value.reason === "string" &&
+  value.reason.length > 0 &&
+  value.reason.length <= 600 &&
+  Object.keys(value).every((key) => ["kind", "title", "reason"].includes(key));
 
 // A preview is never executable authority. Reject stale/cross-account or
 // internally inconsistent summaries before presenting them to the user.
@@ -42,6 +52,22 @@ export function parseDevelopmentPlanPreview(
     if (value.requestedMaxExp !== expected.maxExp) return invalid();
     return value;
   }
+  if (value.state === "manual_only") {
+    if (
+      value.requestedMaxExp !== expected.maxExp ||
+      !integer(value.expiresAt) ||
+      value.expiresAt <= expected.now ||
+      !manualSuggestion(value.manual) ||
+      "steps" in value ||
+      "budget" in value ||
+      "configuration" in value ||
+      "fingerprint" in value
+    )
+      return invalid();
+    return value;
+  }
+  if (value.manual !== undefined && !manualSuggestion(value.manual))
+    return invalid();
   if (
     value.state !== "review_only" ||
     !isRecord(value.budget) ||

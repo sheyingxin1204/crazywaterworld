@@ -59,6 +59,18 @@ try {
     candidateId: expected.candidateId, settingsRevision: 0, settingsToken: expected.settingsToken, requestedMaxExp: 10, message: '经验不足' };
   assert.equal(parseDevelopmentPlanPreview(blocked, expected).state, 'blocked');
   assert.throws(() => parseDevelopmentPlanPreview({ ...blocked, requestedMaxExp: 0 }, expected), /无效/);
+  const manual = { ...blocked, state: 'manual_only', expiresAt: 2000, message: '只供手动核对',
+    manual: { kind: 'skill', title: '船长升级技能需技能书 2', reason: '先确认材料' } };
+  assert.equal(parseDevelopmentPlanPreview(manual, expected).state, 'manual_only');
+  for (const change of [v => { v.expiresAt = 1000; }, v => { v.manual.kind = 'level'; },
+    v => { v.manual.title = ''; }, v => { v.manual.extra = true; }, v => { v.steps = []; },
+    v => { v.fingerprint = 'c'.repeat(64); }, v => { v.requestedMaxExp = 0; }]) {
+    const invalidManual = structuredClone(manual); change(invalidManual);
+    assert.throws(() => parseDevelopmentPlanPreview(invalidManual, expected), /无效/);
+  }
+  const enriched = { ...valid, manual: { kind: 'star', title: '船长升星需碎片 2', reason: '未计入等级预算' } };
+  assert.equal(parseDevelopmentPlanPreview(enriched, expected).manual.kind, 'star');
+  assert.throws(() => parseDevelopmentPlanPreview({ ...enriched, manual: { kind: 'other', title: 'x', reason: 'x' } }, expected), /无效/);
   const saved = { schemaVersion: 1, record: { id: valid.fingerprint, instance: 'd'.repeat(48), savedAt: 500, expired: true, preview: valid } };
   assert.equal(parseSavedDevelopmentDraft({ schemaVersion: 1, record: null }, 'a', '1@2'), null);
   assert.equal(parseSavedDevelopmentDraft(saved, 'a', '1@2').id, valid.fingerprint, '过期草稿仍可展示但不能当作当前预览');
