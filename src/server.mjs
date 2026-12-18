@@ -7,6 +7,7 @@ import { recommendAccountLineups } from './lineup-advice.mjs';
 import { recommendTrialLineups } from './trial-lineup-advice.mjs';
 import { buildDevelopmentPlanPreview, DevelopmentPreviewError } from './development-plan-preview.mjs';
 import { createDevelopmentDrafts } from './development-plan-drafts.mjs';
+import { createDevelopmentApplication } from './development-application.mjs';
 import { createTraceLog, traceJson, redactLog } from './trace-log.mjs';
 import { createProtocolDiagnostics } from './protocol-diagnostics.mjs';
 import { createResourceUpdater } from './resource-updater.mjs';
@@ -689,6 +690,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     const generation = session.generation;
     const run = async () => {
       if (closing || session.connectionDrain || session.paused || generation !== session.generation) throw new Error('账号已暂停，已取消排队操作');
+      if (label) assertLegacyActionsAllowed(session);
       if (recoverFormation && !session.lineupJob && session.client?.connected && session.player
         && readLineupRuntime(session.id).pending) {
         await recoverSessionLineup(session);
@@ -898,9 +900,36 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     } finally { session.settingsReading = false; }
   }
 
+  function assertLegacyActionsAllowed(session) {
+    const settings = settingsFile(), directory = path.dirname(settings), journalFile = path.join(directory, 'development-applications.json');
+    const player = session.player, id = player && exactAutomationId(player.playerId ?? player.id);
+    const world = player && exactAutomationId(player.worldId), roleKey = id && world ? id + '@' + world : null;
+    const stamp = file => {
+      try { const stat = fs.statSync(file, { bigint: true }); return [stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':'); }
+      catch (error) { if (error.code === 'ENOENT') return 'missing'; throw error; }
+    };
+    const budgetFile = path.join(directory, 'development-plans', 'ledger-v3.json');
+    const signature = () => JSON.stringify([roleKey, stamp(settings), stamp(journalFile), stamp(journalFile + '.initialized'),
+      stamp(budgetFile), stamp(budgetFile + '.initialized'), stamp(path.dirname(budgetFile))]);
+    const before = signature();
+    let status = session.developmentGateCache?.signature === before ? session.developmentGateCache.status : null;
+    if (!status) {
+      status = fs.existsSync(directory) ? createDevelopmentApplication({ journalFile, settingsFile: settings }).legacyStatus(session.id, roleKey) : { blocked: false };
+      if (signature() !== before) throw new Error('方案或配置正在变化，请稍后重试');
+      session.developmentGateCache = { signature: before, status };
+    }
+    if (signature() !== before) throw new Error('方案或配置正在变化，请稍后重试');
+    if (status.blocked) throw Object.assign(new Error(status.reason), { code: 'DEVELOPMENT_PLAN_ACTIVE' });
+  }
+
+  function legacyActionsAllowed(session) {
+    try { assertLegacyActionsAllowed(session); return true; } catch { return false; }
+  }
+
   function assertSettingsReady(session) {
     const entry = refreshSessionSettings(session);
     if (entry.recovery?.required) throw Object.assign(new Error(entry.recovery.message), { code: 'SETTINGS_RECOVERY_REQUIRED' });
+    assertLegacyActionsAllowed(session);
   }
 
   function settingsFileChanged() {
@@ -4479,7 +4508,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
             allowMutate: true,
             config, player: session.player,
             timeout: 8000,
-            enabled: () => !session.paused && instance.connected && session.client === instance,
+            enabled: () => !session.paused && instance.connected && session.client === instance && legacyActionsAllowed(session),
             getSettings: () => session.preferences, beforeAction: guard.before, afterAction: guard.after, cancelAction: guard.cancel,
             onStep: (entry) => {
               const step = entry.step;
@@ -4930,6 +4959,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
           adChannel: { clientInfo: { appId, channelId, originVersion }, language: currentAccount.login?.language },
           rounds: rounds === 0 ? 0 : rounds - completedBefore, everyMs: loop.everyMs, allowMutate: true, stop: attemptController.signal,
           schedule: work => enqueue(session, work),
+          assertExecutionAllowed: () => assertLegacyActionsAllowed(session),
           isEnabled: key => loop.tasks[key] === true,
           getCompassSpinCount: () => loop.compassSpinCount,
           isStageBusy: () => session.stages.view().running,

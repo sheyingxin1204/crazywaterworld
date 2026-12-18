@@ -25,7 +25,10 @@ fs.writeFileSync(process.env.CW_CONFIG_PACK, JSON.stringify(Object.entries(table
 const { PROFILE_READ_REQUESTS } = await import('../src/account-profile.mjs');
 const { GameClient } = await import('../src/client.mjs');
 const { saveStore } = await import('../src/accounts.mjs');
-const { defaultSettings, saveAutomationSettings } = await import('../src/automation-settings.mjs');
+const { defaultSettings, saveAutomationSettings, loadAutomationSettings } = await import('../src/automation-settings.mjs');
+const { createDevelopmentApplication } = await import('../src/development-application.mjs');
+const { getConfig } = await import('../src/config.mjs');
+getConfig({ allowStale: true }).version = 'fixture-config-v1';
 const { createConsole } = await import('../src/server.mjs');
 const protocol = createDeclaredProtocol(Object.entries(PROFILE_READ_REQUESTS).flat());
 let forbiddenConnections = 0;
@@ -90,7 +93,43 @@ try {
   assert.deepEqual(fs.readFileSync(path.join(directory, 'automation-settings.json')), beforeSettings);
   assert.equal(fs.existsSync(path.join(directory, 'development-plans')), false); assert.equal(session.loop.running, false);
   assert.equal(forbiddenConnections, 0); assert.deepEqual(unexpected, []);
-  console.log('培养顺序 HTTP 通过：低等级优先、阵容顺序保留、共享预算和零游戏写入');
+  const beforeGuard = await api('loop/task', { confirm: true, key: 'fixture-invalid', enabled: true });
+  assert.equal(beforeGuard.status, 400); assert.match(beforeGuard.body.error, /无效的自动任务/);
+  const oldDir = path.join(directory, 'development-plans'); fs.mkdirSync(oldDir, { recursive: true });
+  const oldFile = path.join(oldDir, 'a'.repeat(64) + '.json'); fs.writeFileSync(oldFile, '{}');
+  const blockedOldLedger = await api('loop/task', { confirm: true, key: 'fixture-invalid', enabled: true });
+  assert.equal(blockedOldLedger.status, 400); assert.match(blockedOldLedger.body.error, /旧版方案账本/, '新增旧账本必须使缓存失效');
+  fs.unlinkSync(oldFile);
+  const clearedOldLedger = await api('loop/task', { confirm: true, key: 'fixture-invalid', enabled: true });
+  assert.equal(clearedOldLedger.status, 400); assert.match(clearedOldLedger.body.error, /无效的自动任务/);
+  const currentProfile = await api('account-profile'); assert.equal(currentProfile.status, 200);
+  const entry = loadAutomationSettings('a');
+  const transactionId = '11111111-1111-4111-8111-111111111111';
+  const managed = createDevelopmentApplication({ journalFile: path.join(directory, 'development-applications.json'),
+    settingsFile: path.join(directory, 'automation-settings.json') });
+  let releaseQueue; const heldQueue = new Promise(resolve => { releaseQueue = resolve; });
+  session.queueTail = heldQueue;
+  const queuedHero = api('heroes/run', { confirm: true });
+  for (let tries = 0; tries < 500 && !session.heroJob; tries++) await sleep(10);
+  assert(session.heroJob, '旧英雄操作应先进入等待队列');
+  managed.prepare({ accountId: 'a', transactionId, context: { profile: currentProfile.body, config: getConfig({ allowStale: true }),
+    settingsEntry: entry, growthBasis: { reserve: entry.settings.heroes.keepExp, revision: entry.revision, pending: false }, advice: advice.body },
+    expected: request, maxExp: null, fingerprint: preview.body.fingerprint, consent: true });
+  releaseQueue();
+  const blockedQueued = await queuedHero; assert.equal(blockedQueued.status, 400); assert.match(blockedQueued.body.error, /发展方案/);
+  const blockedHero = await api('heroes/run', { confirm: true });
+  assert.equal(blockedHero.status, 400); assert.match(blockedHero.body.error, /发展方案/);
+  const blockedLoop = await api('loop/start', { confirm: true });
+  assert.equal(blockedLoop.status, 400); assert.match(blockedLoop.body.error, /发展方案/);
+  assert.equal((await api('account-profile')).status, 200, '方案互斥不阻止只读资料');
+  assert.equal(calls.length, beforeCalls, '已拦截的旧执行入口不能发游戏请求');
+  assert.equal(session.loop.running, false); assert.deepEqual(fs.readFileSync(path.join(directory, 'automation-settings.json')), beforeSettings);
+  managed.abort('a', transactionId, { consent: true });
+  assert.equal(managed.legacyStatus('a', '1@2').blocked, false, '无写入地取消后恢复旧入口');
+  const releasedGuard = await api('loop/task', { confirm: true, key: 'fixture-invalid', enabled: true });
+  assert.equal(releasedGuard.status, 400); assert.match(releasedGuard.body.error, /无效的自动任务/, '缓存必须随事务结束失效');
+  assert.equal(forbiddenConnections, 0); assert.deepEqual(unexpected, []);
+  console.log('培养顺序和旧执行互斥 HTTP 通过：角色与预算、只读访问和零游戏写入');
 } finally {
   app.server.closeAllConnections(); await app.close(); assert.equal(path.dirname(directory), root); fs.rmSync(directory, { recursive: true, force: true });
 }

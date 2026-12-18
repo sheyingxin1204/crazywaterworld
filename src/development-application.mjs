@@ -12,6 +12,7 @@ import { buildDevelopmentPlanPreview } from './development-plan-preview.mjs';
 import { buildDevelopmentConfiguration } from './development-configuration.mjs';
 import { stableSettingsDigest } from './development-settings-digest.mjs';
 import { determineHeroGrowthPriority } from './hero-growth-priority.mjs';
+import { createDevelopmentBudget } from './development-budget.mjs';
 
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
 const natural = value => Number.isSafeInteger(value) && value >= 0;
@@ -66,8 +67,8 @@ function validRecord(record, account, id) {
   return record;
 }
 
-export function createDevelopmentApplication({ journalFile, settingsFile, now = Date.now, afterWrite = () => {}, maxBytes = 16 * 1024 * 1024 } = {}) {
-  if (typeof journalFile !== 'string' || typeof settingsFile !== 'string' || !path.isAbsolute(journalFile) || !path.isAbsolute(settingsFile) ||
+export function createDevelopmentApplication({ journalFile, settingsFile, budgetFile = path.join(path.dirname(settingsFile ?? '.'), 'development-plans', 'ledger-v3.json'), now = Date.now, afterWrite = () => {}, maxBytes = 16 * 1024 * 1024 } = {}) {
+  if (typeof journalFile !== 'string' || typeof settingsFile !== 'string' || typeof budgetFile !== 'string' || !path.isAbsolute(journalFile) || !path.isAbsolute(settingsFile) || !path.isAbsolute(budgetFile) ||
       typeof now !== 'function' || typeof afterWrite !== 'function' || !Number.isSafeInteger(maxBytes) || maxBytes < 1024 || maxBytes > 16 * 1024 * 1024)
     throw new Error('必须明确指定独立的方案和设置存储');
   const anchor = journalFile + '.initialized';
@@ -141,6 +142,39 @@ export function createDevelopmentApplication({ journalFile, settingsFile, now = 
     receipt.beforeRevision === record.basis.preview.settingsRevision + 1 && receipt.afterRevision === receipt.beforeRevision + 1 &&
     receipt.beforeDigest === record.basis.preview.configuration.settingsDigest && receipt.targetDigest === record.basis.preview.settingsDigest;
   return {
+    // Legacy execution cannot enforce the managed plan's budget. An unfinished
+    // transaction blocks the same account and role; orphaned receipts fail
+    // closed until their application journal has been reconciled.
+    legacyStatus(accountId, roleKey = null) {
+      accountKey(accountId);
+      if (roleKey !== null && !role(roleKey)) throw new Error('角色身份无法确认');
+      const budgetStatus = createDevelopmentBudget(accountId, 'legacy-check', { file: budgetFile }).legacyStatus(roleKey);
+      if (budgetStatus.blocked) return budgetStatus;
+      readDevelopmentSettingsReceipt(accountId, { file: settingsFile });
+      const settings = readJson(settingsFile, { version: 1, accounts: {} });
+      if (!plain(settings?.accounts)) throw new Error('配置记录损坏');
+      const markers = [];
+      for (const [id, entry] of Object.entries(settings.accounts)) {
+        if (entry?.developmentReceipt === undefined) continue;
+        const current = readDevelopmentSettingsReceipt(id, { file: settingsFile });
+        if (current.developmentMarker) markers.push({ account: id, marker: current.developmentMarker });
+      }
+      if (!fs.existsSync(journalFile) && !fs.existsSync(anchor) && !markers.length) return { blocked: false };
+      if (!fs.existsSync(journalFile) && !fs.existsSync(anchor))
+        return { blocked: true, reason: '方案应用记录缺失，请先核对恢复。' };
+      const store = load();
+      const active = Object.entries(store.accounts).flatMap(([id, data]) => data.activeId ? [{ account: id, record: data.transactions[data.activeId] }] : []);
+      if (active.some(item => item.account === accountId || roleKey === null || item.record.basis.preview.roleKey === roleKey))
+        return { blocked: true, reason: '当前账号或角色存在未结束的发展方案，请先核对方案。' };
+      for (const { account, marker } of markers) {
+        const transactions = store.accounts[account]?.transactions;
+        const record = transactions && Object.values(transactions).find(item => item.restoreId === marker.id || item.basis.transactionId === marker.id);
+        const applied = record && ['applying', 'applied', 'restoring'].includes(record.state) && receiptMatches(marker, record);
+        const restored = record && ['restoring', 'restored'].includes(record.state) && restoreMatches(marker, record);
+        if (!applied && !restored) return { blocked: true, reason: '方案配置凭据尚未完成恢复，请先核对。' };
+      }
+      return { blocked: false };
+    },
     prepare({ accountId, transactionId, context, expected, maxExp = null, fingerprint, consent }) {
       accountKey(accountId);
       if (consent !== true || !txid(transactionId)) throw new Error('需要明确确认及有效事务标识');

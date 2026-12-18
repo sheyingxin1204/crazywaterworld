@@ -105,6 +105,7 @@ export async function runLoop(client, protocol, {
   usageLedger = null, heroUsageLedger = usageLedger,
   getEveryMs = () => everyMs,
   schedule = work => work(),
+  assertExecutionAllowed = () => {},
   executeBattle = work => work(),
   onRound,
   onStep,
@@ -116,6 +117,7 @@ export async function runLoop(client, protocol, {
   let runtimeError = null;
   const assertRuntime = () => {
     if (runtimeError) throw runtimeError;
+    assertExecutionAllowed();
     // Synthetic/offline loops do not use the process-wide resource store.
     if (refreshConfig || config?.resources) assertResourcesReady({ resources: config?.resources });
     validateRuntimeSettings(getWeeklySettings(), config);

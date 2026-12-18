@@ -140,6 +140,17 @@ export function createDevelopmentBudget(accountId, planId, { file = developmentB
     return clone(result.value ?? record);
   });
   return {
+    legacyStatus(roleKey = null) {
+      if (roleKey !== null && !roleId(roleKey)) throw new Error('角色身份无法确认');
+      guardLegacy();
+      if (!fs.existsSync(file) && !fs.existsSync(anchorFile)) return { blocked: false };
+      const store = load();
+      const active = Object.entries(store.accounts).flatMap(([id, account]) => account.activePlanId
+        ? [{ accountId: id, record: account.plans[account.activePlanId] }] : []);
+      if (active.some(item => item.accountId === accountId || roleKey === null || item.record.basis.roleKey === roleKey))
+        return { blocked: true, reason: '当前账号或角色存在运行、暂停或待确认的发展预算，请先核对。' };
+      return { blocked: false };
+    },
     create({ roleKey, snapshotId, snapshotRevision, settingsRevision, configVersion, ruleVersion, expiresAt, minReserve, maxExp, steps }) {
       const basis = { accountId, planId, roleKey, snapshotId, snapshotRevision, settingsRevision, configVersion, ruleVersion, expiresAt, minReserve, maxExp, steps: clone(steps) };
       checkBasis(basis);

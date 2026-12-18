@@ -76,6 +76,23 @@ try {
     snapshotRevision: basis.snapshotRevision, settingsRevision: basis.settingsRevision, configVersion: basis.configVersion,
     ruleVersion: basis.ruleVersion, consent: true });
   assert.throws(() => createBudgetForAppliedDevelopment(input), /执行状态/, '已授权预算不得重新创建');
+  const copyDir = path.join(dir, 'restore-while-active'); fs.mkdirSync(copyDir);
+  const copyJournal = path.join(copyDir, 'applications.json'), copySettings = path.join(copyDir, 'settings.json'), copyBudget = path.join(copyDir, 'budget.json');
+  fs.copyFileSync(journalFile, copyJournal); fs.copyFileSync(journalFile + '.initialized', copyJournal + '.initialized');
+  fs.copyFileSync(settingsFile, copySettings); fs.copyFileSync(budgetFile, copyBudget); fs.copyFileSync(budgetFile + '.initialized', copyBudget + '.initialized');
+  const restoredGuard = createDevelopmentApplication({ journalFile: copyJournal, settingsFile: copySettings, budgetFile: copyBudget });
+  restoredGuard.restore('a', transactionId, { consent: true, restoreId: '33333333-3333-4333-8333-333333333333', assertCurrent: () => true });
+  assert.equal(restoredGuard.legacyStatus('a', '1@2').blocked, true, '配置恢复后仍有授权预算，旧入口必须保持阻断');
+  assert.equal(restoredGuard.legacyStatus('b', '1@2').blocked, true, '同角色别名不能绕过预算');
+  assert.equal(restoredGuard.legacyStatus('b', '9@2').blocked, false, '不同角色不受预算影响');
+  const copiedBudget = createDevelopmentBudget('a', transactionId, { file: copyBudget });
+  copiedBudget.reserve({ id: 'in-flight', roleKey: basis.roleKey, settingsRevision: basis.settingsRevision, configVersion: basis.configVersion,
+    ruleVersion: basis.ruleVersion, heroId: basis.steps[0].heroId, level: basis.steps[0].from, exp: basis.steps[0].exp });
+  copiedBudget.stop({ consent: true });
+  assert.equal(restoredGuard.legacyStatus('a', '1@2').blocked, true, '停止后仍有待确认操作时不能释放旧入口');
+  copiedBudget.cancelUnsent({ id: 'in-flight', notSent: true });
+  assert.equal(restoredGuard.legacyStatus('a', '1@2').blocked, false, '确认未发送后才释放旧入口');
+
   const state = { level: 1, stock: 6, writes: 0 };
   const player = { playerId: 1, worldId: 2, level: 10 };
   const client = { connected: true, sendOrder: 0, pending: [], watchers: [], readGate: null,

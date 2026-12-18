@@ -9,6 +9,7 @@ import { defaultSettings, saveAutomationSettings, loadAutomationSettings, readDe
 import { recommendAccountLineups } from '../src/lineup-advice.mjs';
 import { buildDevelopmentPlanPreview } from '../src/development-plan-preview.mjs';
 import { createDevelopmentApplication } from '../src/development-application.mjs';
+import { runLoop } from '../src/loop.mjs';
 
 const root = fs.realpathSync(os.tmpdir()), dir = fs.mkdtempSync(path.join(root, 'cw-plan-application-'));
 const id = '11111111-1111-4111-8111-111111111111', otherId = '22222222-2222-4222-8222-222222222222';
@@ -39,6 +40,18 @@ function contextFor(accountId, file = settingsFile) {
   return { context, expected, fingerprint: preview.fingerprint, maxExp: 3 };
 }
 try {
+  // The guard must still run after a queued loop has already started.
+  let managedActive = false;
+  const wire = [], fakeClient = { connected: true, async request(name) {
+    wire.push(name);
+    if (name === 'AfkInfoRequest') { managedActive = true; return { afkInfo: { afkFinishTime: 1 } }; }
+    throw new Error('互斥生效后不应继续请求 ' + name);
+  } };
+  await assert.rejects(runLoop(fakeClient, { DrawAfkRewardRequest: true, DrawAfkRewardResponse: true }, {
+    allowMutate: true, rounds: 1, isEnabled: key => key === 'afk',
+    assertExecutionAllowed: () => { if (managedActive) throw new Error('受管理方案互斥'); },
+  }), /受管理方案互斥/);
+  assert.deepEqual(wire, ['AfkInfoRequest'], '旧挂机读到状态变化后不得继续发送领奖请求');
   const initial = defaultSettings(); initial.heroes.keepExp = 1; initial.resources.allowDiamonds = true;
   saveAutomationSettings('a', initial, { revision: 0, file: settingsFile });
   saveAutomationSettings('b', initial, { revision: 0, file: settingsFile });
@@ -47,10 +60,15 @@ try {
   assert.throws(() => createDevelopmentApplication({ journalFile: settingsFile, settingsFile }), /独立/);
   assert.throws(() => createDevelopmentApplication({ journalFile, settingsFile: journalFile + '.initialized' }), /独立/);
   const app = createDevelopmentApplication({ journalFile, settingsFile });
+  assert.equal(app.legacyStatus('a', '1@2').blocked, false, '没有方案时原功能不受影响');
   assert.throws(() => app.prepare({ ...input, consent: false }), /确认/);
   assert.throws(() => app.prepare({ ...input, fingerprint: '0'.repeat(64) }), /方案|配置/);
   assert.equal(fs.existsSync(journalFile), false); assert.equal(fs.existsSync(journalFile + '.initialized'), false);
   const prepared = app.prepare(input); assert.equal(prepared.state, 'prepared');
+  assert.equal(app.legacyStatus('a', '1@2').blocked, true);
+  assert.equal(app.legacyStatus('b', '1@2').blocked, true, '同角色其他账号也要阻止绕过');
+  assert.equal(app.legacyStatus('b', '8@9').blocked, false, '不同角色不受影响');
+  assert.equal(app.legacyStatus('b').blocked, true, '角色未知时不能假定不同');
   const approximateSize = fs.statSync(journalFile).size;
   const capacityFile = path.join(dir, 'capacity-journal.json');
   const capacity = createDevelopmentApplication({ journalFile: capacityFile, settingsFile, maxBytes: approximateSize + 512 });
@@ -91,6 +109,8 @@ try {
   const newInput = { accountId: 'a', transactionId: otherId, ...contextFor('a'), consent: true };
   assert.throws(() => missingBothApp.prepare(newInput), /未关联/, '账本与标记同时丢失时仍不能忽略设置凭据');
   assert.equal(fs.existsSync(missingBoth), false); assert.equal(fs.existsSync(missingBoth + '.initialized'), false);
+  assert.equal(missingBothApp.legacyStatus('a', '1@2').blocked, true, '孤立凭据必须阻止旧执行');
+  assert.equal(missingBothApp.legacyStatus('b', '8@9').blocked, true, '账本丢失时不能判断角色归属');
   assert.throws(() => app.abort('a', id, { consent: true }), /恢复/);
   const uncertainFile = path.join(dir, 'uncertain-journal.json'), uncertainSettings = path.join(dir, 'uncertain-settings.json');
   fs.copyFileSync(journalFile, uncertainFile); fs.copyFileSync(journalFile + '.initialized', uncertainFile + '.initialized');
@@ -111,6 +131,8 @@ try {
   assert.equal(recovered.state, 'applied'); assert.equal(recovered.revision, 2);
   assert.equal(app.apply('a', id, { assertCurrent: () => true }).revision, 2, '重复恢复不能重复保存');
   assert.equal(loadAutomationSettings('a', { file: settingsFile }).revision, 2);
+  assert.equal(app.legacyStatus('a', '1@2').blocked, true);
+  assert.equal(app.legacyStatus('b', '8@9').blocked, false, '有活动方案时不同角色仍可使用旧功能');
   assert.deepEqual(loadAutomationSettings('b', { file: settingsFile }), otherBefore);
   const restoreId = '33333333-3333-4333-8333-333333333333';
   const restoreFile = path.join(dir, 'restore-journal.json'), restoreSettings = path.join(dir, 'restore-settings.json');
@@ -118,6 +140,7 @@ try {
   fs.copyFileSync(settingsFile, restoreSettings);
   const restorationTime = recovered.appliedAt + 1;
   const restoreApp = createDevelopmentApplication({ journalFile: restoreFile, settingsFile: restoreSettings, now: () => restorationTime });
+  assert.equal(restoreApp.legacyStatus('a', '1@2').blocked, true);
   const reversedClock = createDevelopmentApplication({ journalFile: restoreFile, settingsFile: restoreSettings, now: () => recovered.appliedAt - 1 });
   assert.throws(() => reversedClock.restore('a', id, { consent: true, restoreId, assertCurrent: () => true }), /不一致/);
   assert.equal(loadAutomationSettings('a', { file: restoreSettings }).revision, 2, '时间倒退时不能写入恢复配置');
@@ -137,6 +160,7 @@ try {
   assert.equal(restoreApp.inspect('a', id).status, 'restore_needs_recovery');
   const restored = restoreApp.restore('a', id, { consent: true, restoreId, assertCurrent: () => { throw new Error('恢复回执不应重复写入'); } });
   assert.equal(restored.state, 'restored'); assert.equal(restored.revision, 4);
+  assert.equal(restoreApp.legacyStatus('a', '1@2').blocked, false, '完成恢复后旧功能可继续');
   assert.equal(restoreApp.restore('a', id, { consent: true, restoreId, assertCurrent: () => true }).revision, 4);
   assert.deepEqual(loadAutomationSettings('b', { file: restoreSettings }), otherBefore);
   assert.equal(loadAutomationSettings('a', { file: restoreSettings }).revision, 3);
