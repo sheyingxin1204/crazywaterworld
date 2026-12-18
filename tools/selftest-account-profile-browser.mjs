@@ -134,7 +134,7 @@ function installClient(app, id, { manyAids = false } = {}) {
           BadgesRequest: { badge: [{ uid: '9007199254741003', badgeId: 'test-badge', level: 3, star: 1, exp: 4 }] },
           EquipsRequest: { equip: [{ uid: '9007199254741001', equipId: 'test-gear', level: 3, star: 1 }] },
           AllPetRequest: { pets: [{ uid: id === 'a' ? '9007199254740997' : '9007199254741997', petId: 'test-pet', level: 5, star: 2 }] },
-          TrialRaidInfoRequest: { raid: { raidId: 2, passedStage: 3, buySweepTimes: 0, sweepTimes: 2 } },
+          TrialRaidInfoRequest: { raid: { raidId: 2, passedStage: 0, buySweepTimes: 0, sweepTimes: 2 } },
         };
         return structuredClone(replies[name]);
       } finally { this.pending.splice(this.pending.indexOf(marker), 1); }
@@ -410,6 +410,10 @@ try {
       assert.equal(full.snapshot.groups.inventory.data.resources[0].quantity, exact.power);
       assert.equal(full.snapshot.groups.inventory.data.reservationStatus, 'not_included');
       await root.getByRole('heading', { name: '主线阵容参考' }).waitFor();
+      const trialAdvice = root.locator('details').filter({ has: page.locator('summary', { hasText: '查看各试炼的阵容参考' }) });
+      await trialAdvice.locator('summary').click();
+      await trialAdvice.getByText('更新试炼进度后查看各副本参考。').waitFor();
+      await trialAdvice.locator('summary').click();
       await root.locator('summary').filter({ hasText: /^首选参考 · 主线稳健/ }).waitFor();
       await root.getByText(/参考依据：上阵 1\/3 人/).first().waitFor();
       await root.getByText('英雄、站位和阵型与当前相同；海兽未纳入对比。').waitFor();
@@ -787,6 +791,21 @@ try {
       }
       report(stage);
 
+      // Refresh only the fake session observation so trial progress can be used.
+      a.session.profilePlayerObservation.at = Date.now();
+      await refresh('a');
+      const trialGameCount = gameCount(), trialPosts = posts().length;
+      const trialReady = root.locator('details').filter({ has: page.locator('summary', { hasText: '查看各试炼的阵容参考' }) });
+      await trialReady.locator('summary').click();
+      const readyRaid = trialReady.locator('section').filter({ has: page.getByRole('heading', { name: '开放试炼' }) });
+      await readyRaid.getByText('已知下一关为第 1 关。').waitFor();
+      await readyRaid.getByText(/当前参考：游戏当前主线阵容/).waitFor();
+      await readyRaid.getByText(/通用候选 1/).waitFor();
+      await trialReady.getByText(/试炼人数限制、英雄占用及实战效果仍需核对/).waitFor();
+      await trialReady.locator('summary').click();
+      assert.equal(gameCount(), trialGameCount, '展开试炼参考不能请求游戏');
+      assert.equal(posts().length, trialPosts, '展开试炼参考不能修改设置或启动任务');
+
       stage = 'N06 本地TTL过期无自动请求、键盘详情和窄屏布局';
       await expandDetails();
       const cacheStart = profileReplies.length, postBeforeKeyboard = posts().length, readsBeforeKeyboard = gameCount();
@@ -867,11 +886,11 @@ try {
       const profileTraffic = profileRows(); assert(profileTraffic.length > 0);
       assert(profileTraffic.every(row => ['a', 'b'].includes(row.account)), '资料每个HTTP请求必须显式绑定账号');
       assert(profileTraffic.every(row => row.path === endpoint && row.method === 'GET' || row.path === refreshPath && row.method === 'POST' || row.path === statusPath && row.method === 'GET' && row.taskId), '资料页只能使用三路约定API');
-      assert.equal(posts().length, 8, '全组甲/乙、甲失败/重试、缺失海兽和三个生命周期任务恰好八次显式更新');
+      assert.equal(posts().length, 9, '原有八次显式更新，加一次试炼新鲜资料验收');
       const allowedWrites = new Set([refreshPath, '/api/accounts/active', previewPath, savePath, deletePath]);
       assert.deepEqual(browserRequests.filter(row => row.method !== 'GET' && !allowedWrites.has(row.path)), []);
       assert.deepEqual(serverWrites.filter(row => !allowedWrites.has(row.path)), []);
-      assert.equal(serverWrites.filter(row => row.path === refreshPath).length, 8, '真实后端不能收到重复POST');
+      assert.equal(serverWrites.filter(row => row.path === refreshPath).length, 9, '真实后端不能收到重复POST');
       assert(serverWrites.every(row => row.status === (row.path === refreshPath ? 202 : 200)));
       for (const fixture of clients.values()) {
         assert.deepEqual(fixture.client.unexpected, []); assert.equal(fixture.client.maximumPending, 1);

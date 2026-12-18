@@ -4,6 +4,7 @@ import { normalizeConsoleHost, consoleUrl } from './console-address.mjs';
 import { createConsoleVersion, renderVersionedPage, consoleVersionError } from './console-version.mjs';
 import { createAccountProfile } from './account-profile.mjs';
 import { recommendAccountLineups } from './lineup-advice.mjs';
+import { recommendTrialLineups } from './trial-lineup-advice.mjs';
 import { buildDevelopmentPlanPreview, DevelopmentPreviewError } from './development-plan-preview.mjs';
 import { createDevelopmentDrafts } from './development-plan-drafts.mjs';
 import { createTraceLog, traceJson, redactLog } from './trace-log.mjs';
@@ -245,8 +246,9 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
         }
       }
     } catch { /* Missing or damaged settings and pending records remain unknown. */ }
-    return { profile, config, settingsEntry, growthBasis,
-      advice: recommendAccountLineups(profile, config, growthBasis, maxExp, settingsEntry) };
+    const advice = recommendAccountLineups(profile, config, growthBasis, maxExp, settingsEntry);
+    advice.trials = recommendTrialLineups(profile, config, advice, settingsEntry);
+    return { profile, config, settingsEntry, growthBasis, advice };
   }
   const resources = resourceUpdater || (resourceUpdates ? createResourceUpdater({ onEvent: ({ level, message }) => emit(null, level, message) }) : null);
   // 先认证并查询已有区服角色，用户选择具体角色后再保存凭证。

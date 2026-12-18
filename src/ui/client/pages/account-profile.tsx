@@ -1762,6 +1762,51 @@ function LineupAdvice({
               ))}
           </details>
         ))}
+        {isRecord(advice?.trials) && (
+          <details className={styles.adviceNotes}>
+            <summary>查看各试炼的阵容参考</summary>
+            {advice.trials.state !== "ready" ||
+            typeof advice.trials.expiresAt !== "number" ||
+            advice.trials.expiresAt <= clock ? (
+              <p>更新试炼进度后查看各副本参考。</p>
+            ) : (
+              <>
+                <p>
+                  {show(advice.trials.message)}{" "}
+                  试炼人数限制、英雄占用及实战效果仍需核对。
+                </p>
+                {rows(advice.trials.raids).map((raid) => (
+                  <section
+                    key={show(raid.raidId)}
+                    className={styles.adviceCandidate}
+                  >
+                    <h3>{show(raid.name)}</h3>
+                    <p>{show(record(raid.progress).message)}</p>
+                    <p>
+                      {record(raid.current).state === "known"
+                        ? `当前参考：${show(record(raid.current).name)} · ${rows(
+                            record(raid.current).heroes,
+                          )
+                            .map((hero) => show(hero.name))
+                            .join("、")}。`
+                        : "当前参考队伍尚未确认。"}{" "}
+                      {show(record(raid.current).message)}
+                    </p>
+                    {rows(raid.options).map((option, index) => (
+                      <p key={show(option.label)}>
+                        通用候选 {index + 1}：{show(option.label)} ·{" "}
+                        {rows(option.heroes)
+                          .map((hero) => show(hero.name))
+                          .join("、")}
+                        。{show(option.summary)}。
+                      </p>
+                    ))}
+                  </section>
+                ))}
+              </>
+            )}
+          </details>
+        )}
         {candidates.length > 0 && (
           <section
             className={styles.adviceGrowth}

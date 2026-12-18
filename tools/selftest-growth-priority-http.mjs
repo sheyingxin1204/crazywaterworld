@@ -17,6 +17,8 @@ const tables = {
   HeroUpgradeCfg: Array.from({ length: 6 }, (_, index) => ({ level: index + 1, reqPlayerLv: 1, exp: index ? 10 : 0 })),
   FormationTypePositionCfg: [{ id: 1, position: [1, 1] }, { id: 1, position: [2, 1] }],
   FormationHeroNumCfg: [{ mainlineStage: 0, heroNum: 2 }],
+  TrialRaidCfg: [{ raidId: 2, title: '隔离试炼' }],
+  TrialRaidStageCfg: [{ raidId: 2, stageId: 201, stageLevel: 1, openLevel: 1 }],
   HeroStrategyFormationCfg: [{ formId: 1, formInfo: '主线', heros: [['high'], ['low']], heroPos: [['前'], ['后']], heroStance: [['1,1'], ['2,1']] }],
 };
 fs.writeFileSync(process.env.CW_CONFIG_PACK, JSON.stringify(Object.entries(tables).map(([name, data], index) => [index, name, { data }])));
@@ -38,7 +40,8 @@ try {
   const replies = {
     AllHeroRequest: { heroes: [{ heroId: 'high', level: 5, power: '500' }, { heroId: 'low', level: 1, power: '100' }] },
     GetFormationRequest: { formation: { presetId: 1, petUid: '0', heroPositions: [{ heroId: 'high', pos: { x: 1, y: 1 } }, { heroId: 'low', pos: { x: 2, y: 1 } }] } },
-    MyFormationPresetRequest: { ids: [1] }, AllItemRequest: { items: [{ itemId: '英雄经验', num: '20' }] }, AllResourceRequest: { list: [] },
+    MyFormationPresetRequest: { ids: [1] }, MainTaskInfoRequest: { task: { taskId: 1, progress: 1 } },
+    TrialRaidInfoRequest: { raid: { raidId: 2, passedStage: 0, buySweepTimes: 0, sweepTimes: 0 } }, AllItemRequest: { items: [{ itemId: '英雄经验', num: '20' }] }, AllResourceRequest: { list: [] },
   };
   Object.assign(client, { connected: true, protocol, pending: [], watchers: [], readGate: null, readTail: null,
     heldByRead() { return GameClient.prototype.heldByRead.call(this); },
@@ -59,7 +62,7 @@ try {
     return { status: response.status, body: await response.json() };
   };
   const beforeSettings = fs.readFileSync(path.join(directory, 'automation-settings.json'));
-  const refresh = await api('account-profile/refresh', { groups: ['heroes', 'lineup', 'inventory'] }); assert.equal(refresh.status, 202);
+  const refresh = await api('account-profile/refresh', { groups: ['heroes', 'lineup', 'inventory', 'progression'] }); assert.equal(refresh.status, 202);
   let view;
   for (let tries = 0; tries < 500; tries++) {
     view = await api('account-profile/refresh-status?taskId=' + encodeURIComponent(refresh.body.taskId));
@@ -68,6 +71,10 @@ try {
   }
   assert.equal(view.body.task.status, 'completed');
   const beforeCalls = calls.length, advice = await api('lineup-advice'); assert.equal(advice.status, 200);
+  assert.equal(advice.body.trials.state, 'ready');
+  assert.equal(advice.body.trials.raids[0].progress.stageLevel, 1);
+  assert.equal(advice.body.trials.raids[0].current.source, 'current');
+  assert.deepEqual(advice.body.trials.raids[0].options[0].heroes.map(hero => hero.heroId), ['high', 'low']);
   const candidate = advice.body.candidates[0]; assert.deepEqual(candidate.heroes.map(hero => hero.heroId), ['high', 'low']);
   assert.deepEqual(candidate.growth.priority.heroIds, ['low', 'high']); assert.match(candidate.growth.priority.reason, /低等级队员.*等级最低/);
   assert.deepEqual(candidate.growth.steps.map(step => [step.heroId, step.from, step.to, step.exp]), [['low', 1, 3, 20]]);
