@@ -8,6 +8,7 @@ export const profileGroups = [
   "equipment",
   "base",
   "fleets",
+  "collections",
   "inventory",
   "progression",
 ] as const;
@@ -240,6 +241,22 @@ function dataValid(id: ProfileGroupId, data: Record<string, unknown>): boolean {
                 (value) => typeof value === "string",
               ))),
       )
+    );
+  if (id === "collections")
+    return (
+      records(data.antiques) &&
+      data.count === data.antiques.length &&
+      data.antiques.every(
+        (item) =>
+          identifier(item.id) &&
+          typeof item.name === "string" &&
+          nullableInteger(item.star),
+      ) &&
+      records(data.suits) &&
+      data.suits.every(
+        (suit) => integer(suit.id) && nullableInteger(suit.level),
+      ) &&
+      nullableInteger(data.masterLevel)
     );
   if (id === "inventory")
     return (

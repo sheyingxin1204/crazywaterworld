@@ -11,7 +11,7 @@ const directory = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'cw-acc
 process.env.CW_DATA_DIR = directory; process.env.CW_CONFIG_PACK = path.join(directory, 'config.json'); process.env.CW_RESOURCE_DIR = path.join(directory, 'resources');
 process.env.CW_PROTO_BUNDLE = path.join(directory, 'no-real-game-protocol.js');
 const tables = {
-  ModuleOpenCfg: [{ moduleId: '英雄装备', playerLevel: 16 }, { moduleId: '世界', playerLevel: 20 }],
+  ModuleOpenCfg: [{ moduleId: '英雄装备', playerLevel: 16 }, { moduleId: '世界', playerLevel: 20 }, { moduleId: '藏品', playerLevel: 20 }],
   HeroCfg: [{ id: 'captain', name: '测试船长', quality: 'SR', career: '辅助', faction: '海洋' }],
   FormationHeroNumCfg: [{ mainlineStage: 0, heroNum: 3 }],
   ResourceCfg: [{ id: 'GOLD', show_name: '金币' }], ItemCfg: [{ id: 'iron', show_name: '铁矿' }],
@@ -55,6 +55,7 @@ const replies = {
   AllItemRequest: { items: [{ itemId: 'iron', num: { low: 1, high: 2097152, unsigned: false } }] },
   AllResourceRequest: { list: [{ res: 1, amount: '9007199254740995' }] },
   MainTaskInfoRequest: { task: { taskId: 1001, progress: '3' } },
+  AllAntiqueRequest: { antiques: [{ id: 'test-antique', star: 2 }], suits: [{ id: 1, level: 3 }], masterLv: 4 },
   MyFleetsRequest: { fleets: [{ buildingId: '1远征船', state: 1, durability: 100, maxDura: 200 }] },
   OnWaterRequest: { building: [{ buildingId: '1农田', level: 3 }] },
   EquipsRequest: { equip: [{ uid: '9007199254741001', equipId: 'test-gear', level: 3, star: 1 }] },
@@ -117,11 +118,11 @@ try {
   const pendingFiles = localFiles(), loginTime = a.session.profilePlayerObservation.at;
   const accepted = await api('account-profile/refresh', {}); assert.equal(accepted.status, 202); assert(accepted.data.taskId);
   const complete = await finished(accepted.data.taskId);
-  assert.equal(complete.task.status, 'completed'); assert.equal(complete.task.completed, 9); assert.equal(complete.snapshot.accountId, aId); assert.equal(complete.identity.playerId, largeId); assert.equal(complete.identity.worldId, '18');
+  assert.equal(complete.task.status, 'completed'); assert.equal(complete.task.completed, 10); assert.equal(complete.snapshot.accountId, aId); assert.equal(complete.identity.playerId, largeId); assert.equal(complete.identity.worldId, '18');
   const groups = complete.snapshot.groups; assert.equal(groups.identity.status, 'stale'); assert.equal(groups.identity.readAt, loginTime); assert.equal(groups.progression.status, 'stale'); assert.equal(groups.progression.data.mainline.observedAt, loginTime);
   assert.equal(groups.heroes.status, 'fresh'); assert.equal(groups.inventory.data.items[0].quantity, largeId); assert.equal(groups.inventory.data.resources[0].quantity, '9007199254740995');
   assert.equal(groups.lineup.data.formation.petUid, '0', 'own zero must remain confirmed no pet over HTTP');
-  assert.deepEqual(a.client.requests.map(row => row.name), ['AllHeroRequest', 'GetFormationRequest', 'MyFormationPresetRequest', 'AllPetRequest', 'EquipsRequest', 'OnWaterRequest', 'MyFleetsRequest', 'AllItemRequest', 'AllResourceRequest', 'MainTaskInfoRequest', 'TrialRaidInfoRequest']); assert.equal(a.client.maximumPending, 1);
+  assert.deepEqual(a.client.requests.map(row => row.name), ['AllHeroRequest', 'GetFormationRequest', 'MyFormationPresetRequest', 'AllPetRequest', 'EquipsRequest', 'OnWaterRequest', 'MyFleetsRequest', 'AllAntiqueRequest', 'AllItemRequest', 'AllResourceRequest', 'MainTaskInfoRequest', 'TrialRaidInfoRequest']); assert.equal(a.client.maximumPending, 1);
   assert.deepEqual(localFiles(), pendingFiles, 'pure profile read must not restore or alter pending formation, credentials, settings or ledgers'); assert.equal(b.client.requests.length, 0);
   for (const secret of ['secret-token', 'secret-openid', 'secret-frame', 'secret-player', 'secret-hero', 'secret-url']) assert(!JSON.stringify(complete).includes(secret), secret);
   const readCount = a.client.requests.length; const unchanged = ok(await api('account-profile')); assert.equal(unchanged.taskId, complete.taskId); assert.equal(a.client.requests.length, readCount); assert.deepEqual(localFiles(), pendingFiles);

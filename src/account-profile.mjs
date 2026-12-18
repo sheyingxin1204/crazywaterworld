@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 
-export const PROFILE_GROUPS = Object.freeze(['identity', 'heroes', 'lineup', 'pets', 'equipment', 'base', 'fleets', 'inventory', 'progression']);
+export const PROFILE_GROUPS = Object.freeze(['identity', 'heroes', 'lineup', 'pets', 'equipment', 'base', 'fleets', 'collections', 'inventory', 'progression']);
 export const PROFILE_TTL_MS = 60_000;
 export const PROFILE_REFRESH_INTERVAL_MS = 2_000;
 // Explicit pure reads only: game.mjs ENTRY_QUERIES, saved-lineups.mjs
@@ -13,6 +13,7 @@ export const PROFILE_READ_REQUESTS = Object.freeze({
   EquipsRequest: 'EquipsResponse',
   OnWaterRequest: 'OnWaterResponse',
   MyFleetsRequest: 'MyFleetsResponse',
+  AllAntiqueRequest: 'AllAntiqueResponse',
   AllItemRequest: 'AllItemResponse',
   AllResourceRequest: 'AllResourceResponse',
   MainTaskInfoRequest: 'MainTaskInfoResponse',
@@ -21,7 +22,7 @@ export const PROFILE_READ_REQUESTS = Object.freeze({
 const GROUP_REQUESTS = Object.freeze({
   identity: [], heroes: ['AllHeroRequest'],
   lineup: ['GetFormationRequest', 'MyFormationPresetRequest'],
-  pets: ['AllPetRequest'], equipment: ['EquipsRequest'], base: ['OnWaterRequest'], fleets: ['MyFleetsRequest'],
+  pets: ['AllPetRequest'], equipment: ['EquipsRequest'], base: ['OnWaterRequest'], fleets: ['MyFleetsRequest'], collections: ['AllAntiqueRequest'],
   inventory: ['AllItemRequest', 'AllResourceRequest'],
   progression: ['MainTaskInfoRequest'],
 });
@@ -230,6 +231,19 @@ function projectFleets(reply, observedAt, occupancy) {
   })), fleet => fleet.buildingId);
   return { count: fleets.length, fleets, source: 'game', observedAt };
 }
+function projectCollections(reply, config, observedAt) {
+  const definitions = new Map(rows(config, 'AntiqueBaseCfg').map(row => [row.antiqueId, row]));
+  const antiques = unique(list(ownField(reply, 'antiques')).map(item => {
+    const id = identifier(ownField(item, 'id'));
+    return { id, name: text(definitions.get(id)?.showName) || id, star: number(ownField(item, 'star')) };
+  }), item => item.id);
+  const suits = unique(list(ownField(reply, 'suits')).map(item => {
+    const id = number(ownField(item, 'id'));
+    if (id === null || id === 0) throw invalid();
+    return { id, level: number(ownField(item, 'level')) };
+  }), item => item.id);
+  return { count: antiques.length, antiques, suits, masterLevel: number(ownField(reply, 'masterLv')), source: 'game', observedAt };
+}
 function projectInventory(itemsReply, resourcesReply, config, observedAt) {
   // Existing game.mjs reads AllItemResponse.items[].num and AllResourceResponse.list[].amount.
   const items = unique(list(ownField(itemsReply, 'items')).map(item => {
@@ -428,6 +442,16 @@ export function createAccountProfile({ getContext, schedule, now = Date.now, ttl
       try { occupancy = context.readFleetOccupancy?.(list(ownField(reply, 'fleets'))) ?? null; } catch { /* Unknown tool occupancy is never treated as free. */ }
       current(accountId, active);
       return { data: projectFleets(reply, readAt, occupancy), readAt, kind: 'mixed' };
+    }
+    if (key === 'collections') {
+      const requiredLevel = rows(context.config, 'ModuleOpenCfg').find(row => row.moduleId === '藏品')?.playerLevel;
+      const playerLevel = number(ownField(player, 'level'));
+      if (!Number.isSafeInteger(requiredLevel) || requiredLevel < 1 || playerLevel === null)
+        throw new ProfileError('collections_unlock_unknown', '无法确认藏品开放条件', { status: 'unsupported' });
+      if (playerLevel < requiredLevel)
+        throw new ProfileError('collections_locked', '藏品在 ' + requiredLevel + ' 级开放', { status: 'locked' });
+      const reply = await request('AllAntiqueRequest'), readAt = now();
+      return { data: projectCollections(reply, context.config, readAt), readAt, kind: 'game' };
     }
     if (key === 'inventory') {
       const items = await request('AllItemRequest'), resources = await request('AllResourceRequest'), readAt = now();
