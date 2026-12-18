@@ -92,6 +92,7 @@ export async function refreshGoldSpend(client, player, { enabled = () => true } 
   try {
     const snapshot = await readGoldSpendState(client, player, { enabled });
     if (!snapshot) return !pendingGoldSpend(player);
+    if (!enabled() || client.connected === false || goldAccountKey(player) !== snapshot.key) return false;
     const reply = await client.request('AllResourceRequest', {}, 'AllResourceResponse');
     if (!Array.isArray(reply?.list) || !enabled() || client.connected === false || goldAccountKey(player) !== snapshot.key) return false;
     const seen = new Set();

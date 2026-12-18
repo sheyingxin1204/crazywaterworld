@@ -282,7 +282,7 @@ export function heroStepLabel(step, targetLevel) {
 }
 
 // 逐条执行。HeroLevelUpRequest 一次只升一级，服务端没有批量接口，所以英雄升级会被展开成多次请求。
-export async function runHeroPlan(client, protocol, plan, { allowMutate = false, timeout = 15000, onStep, enabled = () => true, getSettings, beforeAction, afterAction, cancelAction, config, player } = {}) {
+export async function runHeroPlan(client, protocol, plan, { allowMutate = false, timeout = 15000, onStep, enabled = () => true, getSettings, beforeAction, afterAction, cancelAction, beforeWatchSend, config, player } = {}) {
   if (!allowMutate) throw new Error('英雄养成会改变账号状态，需要 --yes');
   const results = [];
   // 同一英雄的同一类操作一旦被服务端拒了，后面的同类步骤必然同样被拒，直接跳过不再骚扰服务端。
@@ -330,7 +330,14 @@ export async function runHeroPlan(client, protocol, plan, { allowMutate = false,
           await claimHeroShowRewards(client, config, (label, ok, error) => { if (!ok) throw new Error(error); confirmed = true; }, [step.heroId], allowed);
           if (!confirmed) throw Object.assign(new Error('该英雄暂无可领取的技能展示奖励或设置已变更'), { notSent: true, code: 'AUTOMATION_SKIP' });
           outcome = { response: 'AllHeroResponse' };
-        } else outcome = await sendHero(client, protocol, step, body, timeout);
+        } else outcome = await sendHero(client, protocol, step, body, timeout, beforeWatchSend ? () => {
+          if (!allowed()) throw new Error('操作已暂停或设置已变化');
+          const result = beforeWatchSend(budgetStep, ticket);
+          if (result && typeof result.then === 'function') {
+            Promise.resolve(result).catch(() => {});
+            throw new Error('发送前检查必须同步完成');
+          }
+        } : undefined);
         writePending = false;
         const entry = { step, targetLevel, ok: true, ...outcome };
         await afterAction?.(budgetStep, ticket, outcome.response ? entry : { ...entry, sent: true });
@@ -361,7 +368,8 @@ function buildHeroBody(step) {
 
 // 只有 HeroStarUpRequest 在协议表里有配套的 Response，升级和技能走推送（SCUpdateHero），
 // 成功时服务端一声不吭，被拒时只推 PromptResponse，所以用 sendWatch 守一小段时间。
-async function sendHero(client, protocol, step, body, timeout) {
+// beforeSend applies only to sendWatch; request-backed actions require their own guard.
+async function sendHero(client, protocol, step, body, timeout, beforeSend) {
   const request = step.kind === 'level'
     ? 'HeroLevelUpRequest'
     : step.kind === 'star'
@@ -372,7 +380,7 @@ async function sendHero(client, protocol, step, body, timeout) {
     const response = await client.request(request, body, 'HeroStarUpResponse', timeout);
     return { response: 'HeroStarUpResponse', body: response };
   }
-  const watched = await client.sendWatch(request, body, { window: 300 });
+  const watched = await client.sendWatch(request, body, { window: 300, ...(beforeSend ? { beforeSend } : {}) });
   return { response: null, body: watched };
 }
 

@@ -227,6 +227,7 @@ export function createActionGuard(client, getSettings, ledger, { enabled = () =>
             }
             catch (error) { throw new AutomationSkip(error.message); }
           }
+          if (!enabled() || (account && goldAccountKey(player) !== account)) throw new AutomationSkip('操作已暂停或账号已切换');
           const bag = normalize(await client.request('AllItemRequest', {}, 'AllItemResponse'));
           try { materialStock = farmInventory(bag); }
           catch (error) { throw new AutomationSkip(error.message); }
@@ -247,6 +248,7 @@ export function createActionGuard(client, getSettings, ledger, { enabled = () =>
         }
         if (resourceIds.length) {
           const goldState = account && resourceIds.includes('GOLD') ? await readGoldSpendState(client, player, { enabled }) : null;
+          if (!enabled() || (account && goldAccountKey(player) !== account)) throw new AutomationSkip('操作已暂停或账号已切换');
           const resources = normalize(await client.request('AllResourceRequest', {}, 'AllResourceResponse'));
           if (!enabled() || (account && goldAccountKey(player) !== account)) throw new AutomationSkip('操作已暂停或账号已切换');
           if (!Array.isArray(resources.list) || new Set(resources.list.map(row => row.res)).size !== resources.list.length

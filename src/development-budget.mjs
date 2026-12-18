@@ -24,7 +24,7 @@ export function developmentBudgetFile(accountId, planId) {
 function checkBasis(basis) {
   if (!plain(basis) || !text(basis.accountId) || !operationId(basis.planId) || !roleId(basis.roleKey) ||
       !text(basis.snapshotId) || !text(basis.configVersion) || !text(basis.ruleVersion) || !natural(basis.snapshotRevision) || !Number.isSafeInteger(basis.settingsRevision) || basis.settingsRevision < 1 ||
-      !natural(basis.expiresAt) || !natural(basis.maxExp) || !Array.isArray(basis.steps) || !basis.steps.length || basis.steps.length > 1000) {
+      !natural(basis.expiresAt) || !natural(basis.minReserve) || !natural(basis.maxExp) || !Array.isArray(basis.steps) || !basis.steps.length || basis.steps.length > 1000) {
     throw new Error('方案身份、版本或预算不完整');
   }
   accountKey(basis.accountId);
@@ -41,7 +41,8 @@ function checkBasis(basis) {
 }
 
 function checkRecord(record, accountId, planId) {
-  if (!plain(record) || record.version !== 1 || !plain(record.basis) || record.basis.accountId !== accountId || record.basis.planId !== planId) throw new Error('方案记录损坏或不属于当前账号');
+  if (plain(record) && record.version === 1) throw new Error('旧版方案记录需要迁移和核对保留量');
+  if (!plain(record) || record.version !== 2 || !plain(record.basis) || record.basis.accountId !== accountId || record.basis.planId !== planId) throw new Error('方案记录损坏或不属于当前账号');
   checkBasis(record.basis);
   if (record.digest !== digest(record.basis) || !['draft', 'authorized', 'paused', 'stopping', 'stopped', 'completed'].includes(record.state) ||
       !natural(record.revision) || !natural(record.cursor) || record.cursor > record.basis.steps.length || !natural(record.spent) ||
@@ -139,8 +140,8 @@ export function createDevelopmentBudget(accountId, planId, { file = developmentB
     return clone(result.value ?? record);
   });
   return {
-    create({ roleKey, snapshotId, snapshotRevision, settingsRevision, configVersion, ruleVersion, expiresAt, maxExp, steps }) {
-      const basis = { accountId, planId, roleKey, snapshotId, snapshotRevision, settingsRevision, configVersion, ruleVersion, expiresAt, maxExp, steps: clone(steps) };
+    create({ roleKey, snapshotId, snapshotRevision, settingsRevision, configVersion, ruleVersion, expiresAt, minReserve, maxExp, steps }) {
+      const basis = { accountId, planId, roleKey, snapshotId, snapshotRevision, settingsRevision, configVersion, ruleVersion, expiresAt, minReserve, maxExp, steps: clone(steps) };
       checkBasis(basis);
       if (expiresAt <= time()) throw new Error('资料已过期，请重新生成方案');
       return withFileLock(file, () => {
@@ -149,7 +150,7 @@ export function createDevelopmentBudget(accountId, planId, { file = developmentB
         const account = store.accounts[accountId];
         if (Object.hasOwn(account.plans, planId)) throw new Error('方案记录已存在，不能覆盖');
         if (Object.keys(account.plans).length >= 1000) throw new Error('方案记录数量已达上限');
-        const record = { version: 1, basis, digest: digest(basis), state: 'draft', revision: 0, authorizedAt: null, cursor: 0, spent: 0, pending: null, history: [] };
+        const record = { version: 2, basis, digest: digest(basis), state: 'draft', revision: 0, authorizedAt: null, cursor: 0, spent: 0, pending: null, history: [] };
         checkRecord(record, accountId, planId);
         account.plans[planId] = record; validateStore(store); atomicJson(file, store); return clone(record);
       });

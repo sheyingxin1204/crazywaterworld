@@ -19,7 +19,7 @@ if (process.argv[2] === 'worker') {
 } else if (process.argv[2] === 'role-create-worker') {
   const budget = createDevelopmentBudget(process.argv[4], 'same-plan', { file: process.argv[3] });
   budget.create({ roleKey: '1@2', snapshotId: 'snapshot', snapshotRevision: 4, settingsRevision: 3, configVersion: 'cfg-1', ruleVersion: 'rules-1',
-    expiresAt: Date.now() + 60_000, maxExp: 10, steps: [{ heroId: 'hero-a', from: 1, to: 2, exp: 4 }, { heroId: 'hero-b', from: 4, to: 5, exp: 6 }] });
+    expiresAt: Date.now() + 60_000, minReserve: 0, maxExp: 10, steps: [{ heroId: 'hero-a', from: 1, to: 2, exp: 4 }, { heroId: 'hero-b', from: 4, to: 5, exp: 6 }] });
   console.log(JSON.stringify({ created: true, account: process.argv[4] }));
 } else if (process.argv[2] === 'role-authorize-worker') {
   const budget = createDevelopmentBudget(process.argv[4], 'same-plan', { file: process.argv[3] });
@@ -31,7 +31,7 @@ if (process.argv[2] === 'worker') {
 } else if (process.argv[2] === 'create-plan-worker') {
   const budget = createDevelopmentBudget('a', process.argv[4], { file: process.argv[3] });
   budget.create({ roleKey: '1@2', snapshotId: 'snapshot', snapshotRevision: 4, settingsRevision: 3, configVersion: 'cfg-1', ruleVersion: 'rules-1',
-    expiresAt: Date.now() + 60_000, maxExp: 10, steps: [{ heroId: 'hero-a', from: 1, to: 2, exp: 4 }, { heroId: 'hero-b', from: 4, to: 5, exp: 6 }] });
+    expiresAt: Date.now() + 60_000, minReserve: 0, maxExp: 10, steps: [{ heroId: 'hero-a', from: 1, to: 2, exp: 4 }, { heroId: 'hero-b', from: 4, to: 5, exp: 6 }] });
   console.log(JSON.stringify({ created: true }));
 } else if (process.argv[2] === 'authorize-plan-worker') {
   const budget = createDevelopmentBudget('a', process.argv[4], { file: process.argv[3] });
@@ -48,7 +48,7 @@ if (process.argv[2] === 'worker') {
   const file = path.join(temporary, 'plan.json');
   const ledger = createDevelopmentBudget('a', 'plan-1', { file, now });
   const basis = { roleKey: '1@2', snapshotId: 'snapshot', snapshotRevision: 4, settingsRevision: 3, configVersion: 'cfg-1', ruleVersion: 'rules-1',
-    expiresAt: clock + 1000, maxExp: 10,
+    expiresAt: clock + 1000, minReserve: 0, maxExp: 10,
     steps: [{ heroId: 'hero-a', from: 1, to: 2, exp: 4 }, { heroId: 'hero-b', from: 4, to: 5, exp: 6 }] };
   try {
     assert.equal(developmentBudgetFile('a', 'plan-1'), developmentBudgetFile('b', 'plan-1'), '所有账号和角色必须共享同一原子账本');
@@ -102,6 +102,9 @@ if (process.argv[2] === 'worker') {
     const corrupt = createDevelopmentBudget('a', 'plan-1', { file: corruptFile, now });
     corrupt.create({ ...basis, expiresAt: clock + 1000 });
     const corruptStore = JSON.parse(fs.readFileSync(corruptFile, 'utf8'));
+    corruptStore.accounts.a.plans['plan-1'] = { ...record, version: 1 };
+    fs.writeFileSync(corruptFile, JSON.stringify(corruptStore));
+    assert.throws(() => corrupt.read(), /旧版方案记录需要迁移/);
     corruptStore.accounts.a.plans['plan-1'] = { ...record, spent: 9 };
     fs.writeFileSync(corruptFile, JSON.stringify(corruptStore));
     assert.throws(() => corrupt.read(), /不一致/);
@@ -115,6 +118,8 @@ if (process.argv[2] === 'worker') {
     const invalid = createDevelopmentBudget('a', 'invalid', { file: invalidFile, now });
     const fresh = { ...basis, expiresAt: clock + 1000 };
     assert.throws(() => invalid.create({ ...fresh, maxExp: 9 }), /超过/);
+    const missingReserve = { ...fresh }; delete missingReserve.minReserve;
+    assert.throws(() => invalid.create(missingReserve), /身份|预算/);
     assert.throws(() => invalid.create({ ...fresh, steps: [{ heroId: 'h', from: 1, to: 3, exp: 1 }] }), /步骤/);
     assert.throws(() => invalid.create({ ...fresh, roleKey: '9223372036854775808@2' }), /身份/);
     const expired = invalid.create(fresh);

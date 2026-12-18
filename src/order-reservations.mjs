@@ -178,7 +178,7 @@ export function settleOrderMaterialState(player, snapshot, stock) {
 export async function refreshOrderMaterialSpends(client, player, { enabled = () => true, request } = {}) {
   try {
     const snapshot = await readOrderMaterialState(client, player, { enabled, request });
-    if (!snapshot?.handles.length) return null;
+    if (!snapshot?.handles.length || !enabled() || client.connected === false || accountKey(player) !== snapshot.account) return null;
     const reply = await client.request('AllItemRequest', {}, 'AllItemResponse'), stock = new Map();
     for (const row of list(reply?.items, '消费后库存')) {
       if (typeof row?.itemId !== 'string' || !row.itemId || stock.has(row.itemId)) throw new Error('库存道具记录异常');

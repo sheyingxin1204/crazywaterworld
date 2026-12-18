@@ -20,6 +20,7 @@ const cases = [
   ['selftest-hero-growth-advice.mjs'],
   ['selftest-development-preview.mjs'],
   ['selftest-development-budget.mjs'],
+  ['selftest-development-runner.mjs'],
   ['selftest-account-backup-http.mjs'],
   ['selftest-account-backup-ui.mjs'],
   ['selftest-fleet-speed.mjs'],

@@ -76,7 +76,7 @@ try {
   const plan = createDevelopmentBudget('a', 'pipeline', { file: path.join(temporary, 'plan.json') });
   const proposal = plan.create({ roleKey: '1@2', snapshotId: multiProfile.snapshot.id, snapshotRevision: multiProfile.snapshot.revision,
     settingsRevision: 1, configVersion: 'cfg-1', ruleVersion: 'rules-1', expiresAt: Math.min(...['heroes', 'lineup', 'inventory'].map(key => multiProfile.snapshot.groups[key].expiresAt)),
-    maxExp: multi.growth.budget, steps: compiled });
+    minReserve: multi.growth.reserve, maxExp: multi.growth.budget, steps: compiled });
   plan.authorize({ digest: proposal.digest, roleKey: '1@2', snapshotId: multiProfile.snapshot.id, snapshotRevision: multiProfile.snapshot.revision,
     settingsRevision: 1, configVersion: 'cfg-1', ruleVersion: 'rules-1', consent: true });
   const scope = { roleKey: '1@2', settingsRevision: 1, configVersion: 'cfg-1', ruleVersion: 'rules-1' };
