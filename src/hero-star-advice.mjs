@@ -49,7 +49,7 @@ export function recommendHeroStars(profile, config, candidate, skillAdvice, mate
     const available = counts.get(itemId);
     let status = 'unknown', reason = '';
     if (!basisKnown) reason = '待确认材料状态未知。';
-    else if (materialBasis.allBlocked || blockedIds.has(itemId)) reason = '相关材料存在待确认消费。';
+    else if (materialBasis.allBlocked || blockedIds.has(itemId)) { result.pendingMaterials = true; reason = '相关材料存在待确认消费。'; }
     else if (typeof available !== 'bigint') reason = '专属碎片库存未知或重复。';
     else status = available >= BigInt(cost) ? 'covered' : 'shortage';
     let sources = [];

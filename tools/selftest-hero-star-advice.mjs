@@ -33,7 +33,7 @@ assert.equal(recommendHeroStars(duplicate, config, candidate, skills, basis, now
 const huge = structuredClone(profile); huge.snapshot.groups.inventory.data.items.find(item => item.itemId === 'a碎片').quantity = '9007199254740993123';
 assert.equal(recommendHeroStars(huge, config, candidate, skills, basis, now).options[0].available, '9007199254740993123');
 const pending = recommendHeroStars(profile, config, candidate, skills, { allBlocked: false, blockedIds: ['a碎片'] }, now);
-assert.equal(pending.options[0].status, 'unknown'); assert.match(pending.options[0].reason, /待确认/); assert.equal(pending.options[1].status, 'covered');
+assert.equal(pending.options[0].status, 'unknown'); assert.match(pending.options[0].reason, /待确认/); assert.equal(pending.options[1].status, 'covered'); assert.equal(pending.pendingMaterials, true);
 assert(recommendHeroStars(profile, config, candidate, skills, null, now).options.every(row => row.status === 'unknown'));
 const forged = structuredClone(skills); forged.locked[0].neededStar = 3;
 assert(recommendHeroStars(profile, config, candidate, forged, basis, now).options.every(row => row.unlocks.length === 0), '不可信的技能门槛不能冒充解锁');

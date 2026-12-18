@@ -662,7 +662,7 @@ try {
       await page.locator('#tabs [data-tab="overview"]').click();
       const homeAdvice = page.getByRole('region', { name: '账号发展建议' });
       await homeAdvice.getByText(/主线阵容参考：甲专属船长/).waitFor();
-      await homeAdvice.getByText(/优先培养参考：甲专属船长 提升至 50 级/).waitFor();
+      await homeAdvice.getByText(/下一步参考：甲专属船长：42 → 50 级，预计需要 80 英雄经验/).waitFor();
       if (width === 320 || width === 1440) await page.screenshot({ path: path.join(output, 'home-development-' + width + '.png'), animations: 'disabled' });
       const returned = await cacheByUi('a', () => homeAdvice.getByRole('button', { name: '查看完整建议' }).click());
       for (const key of PROFILE_GROUPS) await root.locator('[data-profile-group="' + key + '"][data-profile-status="' + returned.snapshot.groups[key].status + '"]').waitFor();

@@ -91,12 +91,15 @@ try {
   assert.deepEqual(candidate.stars.options[0].unlocks, ['护盾']); assert.equal(candidate.stars.options[1].missing, '1');
   assert.deepEqual(candidate.growth.priority.heroIds, ['low', 'high']); assert.match(candidate.growth.priority.reason, /低等级队员.*等级最低/);
   assert.deepEqual(candidate.growth.steps.map(step => [step.heroId, step.from, step.to, step.exp]), [['low', 1, 3, 20]]);
+  assert.equal(candidate.nextStep.kind, 'level'); assert.match(candidate.nextStep.title, /低等级队员.*20 英雄经验/);
   const scopedPending = beginOrderMaterialSpend(player, [{ id: 'book', have: 3, need: 1 }], '隔离技能书', { operation: { request: 'HeroSkillLevelUpRequest' } });
   try {
     const blocked = await api('lineup-advice');
     assert.equal(blocked.body.candidates[0].skills.suggestions.length, 0);
     assert(blocked.body.candidates[0].skills.warnings.some(message => message.includes('待确认消费')));
     assert.equal(blocked.body.candidates[0].growth.state, 'ready', '已知技能书占用不应阻止无关经验估算');
+    assert.equal(blocked.body.candidates[0].nextStep.kind, 'level');
+    assert.match(blocked.body.candidates[0].nextStep.reason, /其他材料仍有待确认消费/);
   } finally { cancelOrderMaterialSpend(scopedPending); }
   const shardPending = beginOrderMaterialSpend(player, [{ id: 'high碎片', have: 2, need: 1 }], '隔离专属碎片', { operation: { request: 'HeroStarUpRequest' } });
   try {
@@ -112,6 +115,7 @@ try {
     assert(blocked.body.candidates[0].stars.options.every(option => option.status === 'unknown'));
     assert.equal(blocked.body.candidates[0].growth.state, 'waiting');
     assert.match(blocked.body.candidates[0].growth.message, /影响范围未完全核实/);
+    assert.equal(blocked.body.candidates[0].nextStep.kind, 'pending');
     const blockedPlan = await api('development-plans/preview', { candidateId: candidate.candidateId, snapshotId: advice.body.snapshotId,
       snapshotRevision: advice.body.revision, settingsRevision: candidate.development.settingsRevision, settingsToken: candidate.development.settingsToken, maxExp: null });
     assert.equal(blockedPlan.status, 409); assert.equal(blockedPlan.body.code, 'budget_unavailable', '未知范围扣款不得生成可确认的预算预览');

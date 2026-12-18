@@ -56,5 +56,5 @@ mixedConfig.tables.HeroSkillUpCfg.data.push({ quality: 'RED', level: 2, costArr:
 const mixedProfile = structuredClone(profile); mixedProfile.snapshot.groups.inventory.data.items.push({ itemId: 'scroll', quantity: '2' });
 const partial = recommendWithBasis(mixedProfile, mixedConfig, candidate, now, { allBlocked: false, blockedIds: ['book'] });
 assert(partial.suggestions.every(step => step.heroId === 'b' && step.itemId === 'scroll'));
-assert(partial.warnings.some(text => text.includes('待确认消费')));
+assert(partial.warnings.some(text => text.includes('待确认消费'))); assert.equal(partial.pendingMaterials, true);
 console.log('技能材料建议通过：星级、逐项成本、共享库存、大整数、未知和过期');

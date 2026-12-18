@@ -22,6 +22,7 @@ const cases = [
   ['selftest-hero-growth-advice.mjs'],
   ['selftest-hero-skill-advice.mjs'],
   ['selftest-hero-star-advice.mjs'],
+  ['selftest-development-next-step.mjs'],
   ['selftest-growth-priority-http.mjs'],
   ['selftest-development-preview.mjs'],
   ['selftest-development-configuration.mjs'],

@@ -740,8 +740,8 @@ body[data-home="empty"] #tab-overview > .grid {
   background: var(--warning-muted);
 }
 
-/* The material caution must stay visible even on narrow screens. */
-.harbor-development p.harbor-skill-reference {
+/* The next-step cost and caveat must remain visible on narrow screens. */
+.harbor-development p.harbor-next-detail {
   display: block;
   overflow: visible;
 }

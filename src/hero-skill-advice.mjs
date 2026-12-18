@@ -71,7 +71,7 @@ export function recommendHeroSkills(profile, config, candidate, now = Date.now()
     }
     const [itemId, amount] = cost, have = remaining.get(itemId);
     if (!basisKnown) { warn('本次会话的待确认材料状态未知，暂不估算可用材料。'); continue; }
-    if (materialBasis.allBlocked || blockedIds.has(itemId)) { warn('相关材料存在待确认消费，核对后再估算。'); continue; }
+    if (materialBasis.allBlocked || blockedIds.has(itemId)) { result.pendingMaterials = true; warn('相关材料存在待确认消费，核对后再估算。'); continue; }
     if (typeof have !== 'bigint') { warn('部分技能材料库存未知或重复，请更新库存后核对。'); continue; }
     const itemName = typeof names.get(itemId) === 'string' && names.get(itemId) ? names.get(itemId) : itemId;
     const step = { heroId: hero.heroId, name: hero.name || hero.heroId, skillName, slot: slot + 1, from, to,

@@ -26,10 +26,7 @@ import {
 import { isRecord } from "../contracts/login-settings";
 import { ApiError, createAccountRequest } from "../lib/api";
 import { getConsoleStore } from "../lib/console-store";
-import {
-  lineupComparisonText,
-  lineupOccupancyUnknown,
-} from "../lib/lineup-comparison";
+import { lineupOccupancyUnknown } from "../lib/lineup-comparison";
 import { navigate } from "../lib/navigation";
 import { formatGameTime } from "../lib/time";
 import { Report } from "./report";
@@ -393,19 +390,13 @@ function DevelopmentSummary({
           .map((hero) => (typeof hero.name === "string" ? hero.name : ""))
           .filter(Boolean)
       : [];
-  const growth =
-    isRecord(advice?.growth) && growthExpiresAt > clock ? advice.growth : null;
-  const step =
-    growth && Array.isArray(growth.steps) && isRecord(growth.steps[0])
-      ? growth.steps[0]
-      : null;
-  const skill =
+  const next =
     fresh &&
     growthExpiresAt > clock &&
-    isRecord(first.skills) &&
-    Array.isArray(first.skills.suggestions) &&
-    isRecord(first.skills.suggestions[0])
-      ? first.skills.suggestions[0]
+    isRecord(first.nextStep) &&
+    typeof first.nextStep.title === "string" &&
+    typeof first.nextStep.reason === "string"
+      ? first.nextStep
       : null;
   return (
     <section className="harbor-development" aria-label="账号发展建议">
@@ -422,48 +413,20 @@ function DevelopmentSummary({
                   ? "更新账号资料后，可以获得阵容和培养建议。"
                   : "正在查看账号资料…"}
         </p>
-        {fresh &&
-          isRecord(first.ranking) &&
-          typeof first.ranking.summary === "string" && (
-            <p>参考依据：{first.ranking.summary}；未评估实战。</p>
-          )}
         {fresh && lineupOccupancyUnknown(advice?.warnings) && (
           <p>部分英雄占用尚未确认，请更新资料后再决定。</p>
         )}
-        {fresh &&
-          isRecord(first.comparison) &&
-          first.comparison.state === "available" && (
-            <p>{lineupComparisonText(first.comparison)}</p>
-          )}
-        {fresh &&
-          step &&
-          isRecord(growth?.priority) &&
-          typeof growth.priority.reason === "string" && (
-            <p>
-              {growth.priority.reason}
-              {Array.isArray(growth.priority.heroIds) &&
-                growth.priority.heroIds.length > 1 &&
-                " 按顺序逐人提升，未评估实战收益。"}
+        {fresh && next ? (
+          <>
+            <p className="harbor-next-detail">
+              下一步参考：{next.title as string}
             </p>
-          )}
-        {fresh &&
-          step &&
-          typeof step.name === "string" &&
-          typeof step.to === "number" && (
-            <p>
-              优先培养参考：{step.name} 提升至 {step.to} 级
-            </p>
-          )}
-        {skill &&
-          typeof skill.name === "string" &&
-          typeof skill.skillName === "string" &&
-          typeof skill.itemName === "string" &&
-          typeof skill.cost === "number" && (
-            <p className="harbor-skill-reference">
-              技能材料参考：{skill.name}「{skill.skillName}」需 {skill.itemName}{" "}
-              {skill.cost}；未计入其他待确认消耗。
-            </p>
-          )}
+            <p className="harbor-next-detail">{next.reason as string}</p>
+            <p>仅供参考，不会自动执行。</p>
+          </>
+        ) : fresh ? (
+          <p>更新库存后，可查看下一步培养参考。</p>
+        ) : null}
       </div>
       <button
         type="button"
