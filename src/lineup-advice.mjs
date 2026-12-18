@@ -12,6 +12,10 @@ export function recommendAccountLineups(profile, config, growthBasis = null) {
   if (!['heroes', 'lineup'].every(key => groups[key]?.status === 'fresh' && groups[key].data)) {
     result.message = '请先更新英雄和主线阵容资料，再查看建议。'; return result;
   }
+  if (![groups.heroes.expiresAt, groups.lineup.expiresAt].every(value => Number.isFinite(value) && value > Date.now())) {
+    result.message = '英雄或主线阵容资料已过期，请重新读取。'; return result;
+  }
+  result.expiresAt = Math.min(groups.heroes.expiresAt, groups.lineup.expiresAt);
   const heroes = groups.heroes.data.heroes, lineup = groups.lineup.data;
   if (!Array.isArray(heroes) || !Number.isSafeInteger(lineup.capacity) || lineup.capacity < 1 || !Array.isArray(lineup.unlockedPresetIds)) {
     result.message = '上阵人数或英雄资料尚未确认，请重新读取。'; return result;
@@ -79,6 +83,7 @@ export function recommendAccountLineups(profile, config, growthBasis = null) {
     }
   }
   result.growth = recommendHeroLevels(profile, config, result.candidates[0], growthBasis);
+  result.growthExpiresAt = Number.isFinite(groups.inventory?.expiresAt) ? Math.min(result.expiresAt, groups.inventory.expiresAt) : null;
   result.state = result.candidates.length ? 'ready' : 'no_candidate';
   result.message = result.candidates.length ? '根据当前资料生成主线阵容参考。' : '当前资料不足以生成阵容，请保留现有阵容并更新资料。';
   result.warnings = [...new Set(result.warnings)];

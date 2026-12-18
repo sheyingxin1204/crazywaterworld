@@ -7,7 +7,7 @@ const config = { tables: {
   FormationTypePositionCfg: { data: slots.map(position => ({ id: 1, position })) },
   HeroStrategyFormationCfg: { data: [{ formId: 1, formInfo: '常规推关', heros: [['a'], ['b'], ['c']], heroPos: [['前'], ['后'], ['后']], heroStance: [['1,1'], ['4,4'], ['2,2']] }] },
 } };
-const group = data => ({ status: 'fresh', data });
+const group = data => ({ status: 'fresh', expiresAt: Date.now() + 60000, data });
 const profile = { account: { id: 'a' }, snapshot: { id: 'snapshot', revision: 1, identity: { roleKey: '1@2' }, groups: {
   heroes: group({ heroes: [{ heroId: 'a', name: '船长', career: '坦克', level: 10, power: '9007199254740999' }, { heroId: 'b', name: '火炮手', career: '射手', level: 9, power: '5' }, { heroId: 'c', name: '医师', career: '法师', level: 8, power: '6' }] }),
   lineup: group({ capacity: 3, unlockedPresetIds: [1] }), base: group({ buildings: [] }), museum: { status: 'locked', data: null },
@@ -25,6 +25,8 @@ const fallback = recommendAccountLineups(occupied, config);
 assert.equal(fallback.candidates[0].label, '按现有培养程度组成的候选');
 assert(!fallback.candidates[0].heroes.some(hero => hero.heroId === 'a'));
 assert(fallback.candidates[0].note.includes('尚未验证'));
+const expired = structuredClone(profile); expired.snapshot.groups.heroes.expiresAt = Date.now() - 1;
+assert.equal(recommendAccountLineups(expired, config).state, 'waiting');
 const missing = structuredClone(profile); missing.snapshot.groups.heroes.status = 'stale';
 assert.equal(recommendAccountLineups(missing, config).state, 'waiting');
 const unknown = structuredClone(profile); unknown.snapshot.groups.base.status = 'failed';

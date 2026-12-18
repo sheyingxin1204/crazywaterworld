@@ -16,6 +16,7 @@ import {
   dailyStatus,
   parseDailyTasks,
 } from "../contracts/daily-tasks";
+import { isRecord } from "../contracts/login-settings";
 import { createAccountRequest } from "../lib/api";
 import { getConsoleStore } from "../lib/console-store";
 import { navigate } from "../lib/navigation";
@@ -157,6 +158,104 @@ function DailySummary({
   );
 }
 
+function DevelopmentSummary({ account }: { account: string }) {
+  const [advice, setAdvice] = useState<Record<string, unknown> | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [clock, setClock] = useState(Date.now());
+  useEffect(() => {
+    const controller = new AbortController();
+    setAdvice(null);
+    setFailed(false);
+    setClock(Date.now());
+    createAccountRequest(account)("/api/lineup-advice", {
+      signal: controller.signal,
+    })
+      .then((value) => {
+        if (controller.signal.aborted) return;
+        if (
+          !isRecord(value) ||
+          value.accountId !== account ||
+          !Array.isArray(value.candidates)
+        ) {
+          setFailed(true);
+          return;
+        }
+        setAdvice(value);
+        setClock(Date.now());
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      });
+    return () => controller.abort();
+  }, [account]);
+  const expiresAt =
+    typeof advice?.expiresAt === "number" ? advice.expiresAt : 0;
+  const growthExpiresAt =
+    typeof advice?.growthExpiresAt === "number" ? advice.growthExpiresAt : 0;
+  useEffect(() => {
+    const next = [expiresAt, growthExpiresAt]
+      .filter((value) => value > clock)
+      .sort((a, b) => a - b)[0];
+    if (!next) return;
+    const timer = setTimeout(
+      () => setClock(Date.now()),
+      Math.min(next - clock + 1, 2147483647),
+    );
+    return () => clearTimeout(timer);
+  }, [expiresAt, growthExpiresAt, clock]);
+  const first =
+    advice?.candidates &&
+    Array.isArray(advice.candidates) &&
+    isRecord(advice.candidates[0])
+      ? advice.candidates[0]
+      : null;
+  const fresh = advice?.state === "ready" && expiresAt > clock && first;
+  const heroes =
+    fresh && Array.isArray(first.heroes)
+      ? first.heroes
+          .filter(isRecord)
+          .map((hero) => (typeof hero.name === "string" ? hero.name : ""))
+          .filter(Boolean)
+      : [];
+  const growth =
+    isRecord(advice?.growth) && growthExpiresAt > clock ? advice.growth : null;
+  const step =
+    growth && Array.isArray(growth.steps) && isRecord(growth.steps[0])
+      ? growth.steps[0]
+      : null;
+  return (
+    <section className="harbor-development" aria-label="账号发展建议">
+      <div>
+        <h2>你的发展建议</h2>
+        <p>
+          {fresh && heroes.length
+            ? `主线阵容参考：${heroes.join("、")}`
+            : failed
+              ? "暂时无法读取建议，可在账号资料中重新查看。"
+              : advice
+                ? "更新账号资料后，可以获得阵容和培养建议。"
+                : "正在查看账号资料…"}
+        </p>
+        {fresh &&
+          step &&
+          typeof step.name === "string" &&
+          typeof step.to === "number" && (
+            <p>
+              优先培养参考：{step.name} 提升至 {step.to} 级
+            </p>
+          )}
+      </div>
+      <button
+        type="button"
+        className="harbor-development-link"
+        onClick={() => navigate("account-profile")}
+      >
+        {fresh ? "查看完整建议" : "查看账号资料"}
+      </button>
+    </section>
+  );
+}
+
 function Dashboard({ account }: { account: string }) {
   const store = getConsoleStore();
   const player = useStore(store, (s) => s.accountsById[account]);
@@ -171,6 +270,7 @@ function Dashboard({ account }: { account: string }) {
         <div className="harbor-summary">
           <Report
             account={account}
+            advice={<DevelopmentSummary account={account} />}
             controls={game?.loop?.controls}
             running={Boolean(player?.status?.looping)}
             connected={connected}

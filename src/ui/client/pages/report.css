@@ -11,6 +11,11 @@ body[data-home] #home-root .harbor-summary {
   gap: 32px;
   align-items: start;
 }
+.report-side {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
 .report-body {
   min-width: 0;
 }

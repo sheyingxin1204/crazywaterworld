@@ -1,5 +1,11 @@
 import { ArrowRight, ScrollText } from "lucide-react";
-import { Fragment, useLayoutEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  type ReactNode,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { concreteActions, selectedActions } from "../contracts/home";
 import {
   blockedTarget,
@@ -40,12 +46,14 @@ export function Report({
   running,
   connected,
   recovery,
+  advice,
 }: {
   account: string;
   controls?: Task[];
   running: boolean;
   connected: boolean;
   recovery?: boolean;
+  advice?: ReactNode;
 }) {
   const remembered = reportViews.get(account);
   const [filter, show] = useState(remembered?.filter ?? "全部");
@@ -207,6 +215,7 @@ export function Report({
   );
   return (
     <section ref={root} className="report" aria-label="托管报告">
+      {narrow && advice}
       <div className="report-body">
         <div className="report-title">
           <h2>最近运行情况</h2>
@@ -335,7 +344,12 @@ export function Report({
         </div>
         <p className="report-scope">这里只展示最近结果，不代表全天收益。</p>
       </div>
-      {!narrow && detailPanel}
+      {!narrow && (
+        <div className="report-side">
+          {advice}
+          {detailPanel}
+        </div>
+      )}
     </section>
   );
 }

@@ -271,7 +271,7 @@ try {
       async function expandDetails() {
         const summaries = root.locator('details > summary'); assert(await summaries.count() >= 5, '分组详情必须可按需展开');
         const closed = root.locator('details:not([open]) > summary');
-        for (let attempt = 0; attempt < 15; attempt++) {
+        for (let attempt = 0; attempt < 50; attempt++) {
           if (!await closed.count()) return;
           await closed.first().click(); // Re-observe after each click: connection hints may legitimately remount the view.
         }
@@ -348,6 +348,17 @@ try {
         assert.match(pendingAdvice.growth.message, /尚待确认/);
         assert.deepEqual(pendingAdvice.growth.steps, []);
       } finally { cancelOrderMaterialSpend(pendingExp); }
+      const homeWrites = serverWrites.length, homeGameReads = gameCount();
+      await page.locator('#tabs [data-tab="overview"]').click();
+      const homeAdvice = page.getByRole('region', { name: '账号发展建议' });
+      await homeAdvice.getByText(/主线阵容参考：甲专属船长/).waitFor();
+      assert.match(await homeAdvice.innerText(), /优先培养参考：甲专属船长 提升至 50 级/);
+      if (width === 320 || width === 1440) await page.screenshot({ path: path.join(output, 'home-development-' + width + '.png'), animations: 'disabled' });
+      await homeAdvice.getByRole('button', { name: '查看完整建议' }).click();
+      await root.locator('[data-profile-account="a"]').waitFor();
+      await expandDetails();
+      assert.equal(serverWrites.length, homeWrites, '查看首页建议和返回资料不写入配置或游戏');
+      assert.equal(gameCount(), homeGameReads, '首页建议只使用已读取的缓存');
       if (width === 320 || width === 1440) {
         const position = await page.evaluate(() => scrollY);
         await root.getByRole('heading', { name: '主线阵容参考' }).scrollIntoViewIfNeeded();
@@ -537,6 +548,17 @@ try {
         await group(key).screenshot({ path: path.join(output, 'account-profile-' + width + '-' + key + '.png') });
       }
       if (width <= 360) await group('heroes').locator('tbody tr').first().screenshot({ path: path.join(output, 'account-profile-' + width + '-hero-card.png') });
+      if (width === 320) {
+        const beforeStaleHomeWrites = serverWrites.length, beforeStaleHomeReads = gameCount();
+        await page.locator('#tabs [data-tab="overview"]').click();
+        const staleHome = page.getByRole('region', { name: '账号发展建议' });
+        await staleHome.getByText('更新账号资料后，可以获得阵容和培养建议。').waitFor();
+        assert.doesNotMatch(await staleHome.innerText(), /甲专属船长/);
+        await staleHome.getByRole('button', { name: '查看账号资料' }).click();
+        await root.locator('[data-profile-account="a"]').waitFor();
+        assert.equal(serverWrites.length, beforeStaleHomeWrites);
+        assert.equal(gameCount(), beforeStaleHomeReads);
+      }
       report(stage);
 
       stage = '汇总HTTP边界、协议白名单及零写入证据';
