@@ -1438,6 +1438,8 @@ function LineupAdvice({
       (candidate) => candidate.candidateId === selectedCandidateId,
     ) ?? candidates[0];
   const growth = record(selected?.growth ?? advice?.growth);
+  const starAdvice = record(selected?.stars);
+  const starOptions = rows(starAdvice.options);
   const skillAdvice = record(selected?.skills);
   const skillSteps = rows(skillAdvice.suggestions);
   const skillShortages = rows(skillAdvice.shortages);
@@ -1979,6 +1981,59 @@ function LineupAdvice({
               </details>
             </section>
           )}
+        {inventoryFresh && starOptions.length > 0 && (
+          <section className={styles.adviceGrowth} aria-label="升星碎片参考">
+            <h3>升星碎片参考</h3>
+            <p>
+              {show(starOptions[0].name)}：{show(starOptions[0].from)} →{" "}
+              {show(starOptions[0].to)} 星， 需要{" "}
+              {show(starOptions[0].itemName)} {show(starOptions[0].cost)}。
+              {starOptions[0].status === "covered"
+                ? "账面碎片足够。"
+                : starOptions[0].status === "shortage"
+                  ? `账面还差 ${show(starOptions[0].missing)}。`
+                  : show(starOptions[0].reason)}
+            </p>
+            {starOptions[0].status === "shortage" &&
+              Array.isArray(starOptions[0].sources) &&
+              starOptions[0].sources.length > 0 && (
+                <p>
+                  可查找：{starOptions[0].sources.map(show).join("、")}
+                  ；是否消耗资源请先核对。
+                </p>
+              )}
+            {Array.isArray(starOptions[0].unlocks) &&
+              starOptions[0].unlocks.length > 0 && (
+                <p>
+                  下一星可满足「{starOptions[0].unlocks.map(show).join("、")}
+                  」的已知星级门槛；其他升级条件仍需核对。
+                </p>
+              )}
+            <details className={styles.adviceNotes}>
+              <summary>查看升星依据和其他队员</summary>
+              <p>{show(starAdvice.message)}</p>
+              {starOptions.slice(1).map((option) => (
+                <p key={show(option.heroId)}>
+                  {show(option.name)}：{show(option.from)} → {show(option.to)}{" "}
+                  星，需要 {show(option.itemName)} {show(option.cost)}。
+                  {option.status === "covered"
+                    ? "账面碎片足够。"
+                    : option.status === "shortage"
+                      ? `账面还差 ${show(option.missing)}。`
+                      : show(option.reason)}
+                  {Array.isArray(option.unlocks) &&
+                    option.unlocks.length > 0 &&
+                    ` 下一星可满足「${option.unlocks.map(show).join("、")}」的已知星级门槛。`}
+                </p>
+              ))}
+              <p>{show(starAdvice.limitation)}</p>
+              {Array.isArray(starAdvice.warnings) &&
+                starAdvice.warnings.map((warning) => (
+                  <p key={show(warning)}>{show(warning)}</p>
+                ))}
+            </details>
+          </section>
+        )}
         {selected && (
           <section className={styles.adviceGrowth} aria-label="发展方案">
             {saved && (

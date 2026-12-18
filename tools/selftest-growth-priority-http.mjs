@@ -13,9 +13,9 @@ process.env.CW_RESOURCE_DIR = path.join(directory, 'resources');
 process.env.CW_RESOURCE_AUTO_UPDATE = '0';
 process.env.CW_PROTO_BUNDLE = path.join(directory, 'no-game-protocol.js');
 const tables = {
-  HeroCfg: [{ id: 'high', name: '高等级队员', career: '坦克', quality: 'BLUE', skillNames: ['海浪'] }, { id: 'low', name: '低等级队员', career: '射手', quality: 'BLUE', skillNames: ['航行'] }],
-  HeroStarCfg: [{ star: 1, maxSkillLevel: [2] }],
-  HeroSkillUpCfg: [{ quality: 'BLUE', level: 2, costArr: [['book', 2]] }],
+  HeroCfg: [{ id: 'high', name: '高等级队员', career: '坦克', quality: 'BLUE', skillNames: ['海浪', '护盾'] }, { id: 'low', name: '低等级队员', career: '射手', quality: 'BLUE', skillNames: ['航行'] }],
+  HeroStarCfg: [{ star: 1, consumeBlue: 1, maxSkillLevel: [2] }, { star: 2, consumeBlue: 2, maxSkillLevel: [3, 2] }],
+  HeroSkillUpCfg: [{ quality: 'BLUE', level: 2, costArr: [['book', 2], ['book', 2]] }],
   ItemCfg: [{ id: 'book', show_name: '蓝技能书' }],
   HeroUpgradeCfg: Array.from({ length: 6 }, (_, index) => ({ level: index + 1, reqPlayerLv: 1, exp: index ? 10 : 0 })),
   FormationTypePositionCfg: [{ id: 1, position: [1, 1] }, { id: 1, position: [2, 1] }],
@@ -47,10 +47,10 @@ try {
   const base = await app.listen(), first = await fetch(base), version = first.headers.get('x-cw-console-version'); await first.text();
   const session = app.sessions.get('a'), calls = [], unexpected = [], client = new EventEmitter();
   const replies = {
-    AllHeroRequest: { heroes: [{ heroId: 'high', level: 5, star: 1, skillLevels: [1], power: '500' }, { heroId: 'low', level: 1, star: 1, skillLevels: [1], power: '100' }] },
+    AllHeroRequest: { heroes: [{ heroId: 'high', level: 5, star: 1, skillLevels: [1, 1], power: '500' }, { heroId: 'low', level: 1, star: 1, skillLevels: [1], power: '100' }] },
     GetFormationRequest: { formation: { presetId: 1, petUid: '0', heroPositions: [{ heroId: 'high', pos: { x: 1, y: 1 } }, { heroId: 'low', pos: { x: 2, y: 1 } }] } },
     MyFormationPresetRequest: { ids: [1] }, AllPetRequest: { pets: [] }, AppointInfoRequest: { priorPosIds: [], heroes: [] }, MainTaskInfoRequest: { task: { taskId: 1, progress: 1 } },
-    TrialRaidInfoRequest: { raid: { raidId: 2, passedStage: 0, buySweepTimes: 0, sweepTimes: 0 } }, AllItemRequest: { items: [{ itemId: '英雄经验', num: '20' }, { itemId: 'book', num: '3' }] }, AllResourceRequest: { list: [] },
+    TrialRaidInfoRequest: { raid: { raidId: 2, passedStage: 0, buySweepTimes: 0, sweepTimes: 0 } }, AllItemRequest: { items: [{ itemId: '英雄经验', num: '20' }, { itemId: 'book', num: '3' }, { itemId: 'high碎片', num: '2' }, { itemId: 'low碎片', num: '1' }] }, AllResourceRequest: { list: [] },
   };
   Object.assign(client, { connected: true, protocol, pending: [], watchers: [], readGate: null, readTail: null,
     heldByRead() { return GameClient.prototype.heldByRead.call(this); },
@@ -87,6 +87,8 @@ try {
   const candidate = advice.body.candidates[0]; assert.deepEqual(candidate.heroes.map(hero => hero.heroId), ['high', 'low']);
   assert.deepEqual(candidate.skills.suggestions.map(step => [step.heroId, step.skillName, step.cost]), [['high', '海浪', 2]]);
   assert.deepEqual(candidate.skills.shortages.map(step => [step.heroId, step.missing]), [['low', '1']]);
+  assert.equal(candidate.stars.options[0].heroId, 'high'); assert.equal(candidate.stars.options[0].status, 'covered');
+  assert.deepEqual(candidate.stars.options[0].unlocks, ['护盾']); assert.equal(candidate.stars.options[1].missing, '1');
   assert.deepEqual(candidate.growth.priority.heroIds, ['low', 'high']); assert.match(candidate.growth.priority.reason, /低等级队员.*等级最低/);
   assert.deepEqual(candidate.growth.steps.map(step => [step.heroId, step.from, step.to, step.exp]), [['low', 1, 3, 20]]);
   const scopedPending = beginOrderMaterialSpend(player, [{ id: 'book', have: 3, need: 1 }], '隔离技能书', { operation: { request: 'HeroSkillLevelUpRequest' } });
@@ -96,10 +98,18 @@ try {
     assert(blocked.body.candidates[0].skills.warnings.some(message => message.includes('待确认消费')));
     assert.equal(blocked.body.candidates[0].growth.state, 'ready', '已知技能书占用不应阻止无关经验估算');
   } finally { cancelOrderMaterialSpend(scopedPending); }
+  const shardPending = beginOrderMaterialSpend(player, [{ id: 'high碎片', have: 2, need: 1 }], '隔离专属碎片', { operation: { request: 'HeroStarUpRequest' } });
+  try {
+    const blocked = await api('lineup-advice');
+    assert.equal(blocked.body.candidates[0].stars.options[0].status, 'unknown');
+    assert.match(blocked.body.candidates[0].stars.options[0].reason, /待确认/);
+    assert.equal(blocked.body.candidates[0].skills.suggestions.length, 1, '专属碎片待确认不应阻止无关技能书估算');
+  } finally { cancelOrderMaterialSpend(shardPending); }
   const unscopedPending = beginOrderMaterialSpend(player, [{ id: 'book', have: 3, need: 1 }], '隔离旧记录');
   try {
     const blocked = await api('lineup-advice');
     assert.equal(blocked.body.candidates[0].skills.suggestions.length, 0);
+    assert(blocked.body.candidates[0].stars.options.every(option => option.status === 'unknown'));
     assert.equal(blocked.body.candidates[0].growth.state, 'waiting');
     assert.match(blocked.body.candidates[0].growth.message, /影响范围未完全核实/);
     const blockedPlan = await api('development-plans/preview', { candidateId: candidate.candidateId, snapshotId: advice.body.snapshotId,

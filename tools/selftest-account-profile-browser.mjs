@@ -19,7 +19,7 @@ const tables = {
   ModuleOpenCfg: [{ moduleId: '英雄装备', playerLevel: 16 }, { moduleId: '英雄徽章', playerLevel: 16 }, { moduleId: '世界', playerLevel: 20 }, { moduleId: '藏品', playerLevel: 20 }, { moduleId: '联盟商船', playerLevel: 18 }],
   BuildingUnlockCfg: [{ buildingType: '博物馆', buildingId: '1博物馆' }],
   HeroCfg: [
-    { id: 'a-captain', name: '甲专属船长', quality: 'SR', career: '辅助', faction: '海洋', skillNames: ['海浪', '航行'] },
+    { id: 'a-captain', name: '甲专属船长', quality: 'BLUE', career: '辅助', faction: '海洋', skillNames: ['海浪', '航行'] },
     { id: 'b-captain', name: '乙专属船长', quality: 'SSR', career: '输出', faction: '海洋' },
     { id: 'unknown-hero', name: '未知字段船长' },
   ],
@@ -29,12 +29,14 @@ const tables = {
   ],
   FormationTypePositionCfg: [{ id: 1, position: [1, 1] }, { id: 1, position: [2, 1] }, { id: 1, position: [3, 1] }],
   HeroUpgradeCfg: Array.from({ length: 60 }, (_, index) => ({ level: index + 1, reqPlayerLv: 1, exp: 10 })),
-  HeroStarCfg: [{ star: 1, maxSkillLevel: [2] }, { star: 3, maxSkillLevel: [3, 3] }, { star: 4, maxSkillLevel: [4, 4] }],
-  HeroSkillUpCfg: [{ quality: 'SR', level: 3, costArr: [['iron', 2], ['iron', 3]] }, { quality: 'SR', level: 4, costArr: [['iron', 2], ['iron', 4]] }],
+  HeroStarCfg: [{ star: 1, maxSkillLevel: [2] }, { star: 3, maxSkillLevel: [3, 3] }, { star: 4, consumeBlue: 3, maxSkillLevel: [4, 4] }],
+  HeroSkillUpCfg: [{ quality: 'BLUE', level: 3, costArr: [['iron', 2], ['iron', 3]] }, { quality: 'BLUE', level: 4, costArr: [['iron', 2], ['iron', 4]] }],
   FormationHeroNumCfg: [{ mainlineStage: 0, heroNum: 3 }],
   GuildTechCfg: [{ techId: 7, name: '联盟生产科技' }],
   ResourceCfg: [{ id: 'GOLD', show_name: '金币' }],
-  ItemCfg: [{ id: 'iron', show_name: '铁矿' }, { id: 'empty', show_name: '已确认空库存' }],
+  ItemAccessCfg: [{ id: 1, name: '测试招募' }],
+  ItemJumpCfg: [{ id: 'a-captain碎片', accessList: [1] }],
+  ItemCfg: [{ id: 'iron', show_name: '铁矿' }, { id: 'empty', show_name: '已确认空库存' }, { id: 'a-captain碎片', show_name: '甲专属碎片' }],
   TrialRaidCfg: [{ raidId: 2, title: '开放试炼' }, { raidId: 3, title: '等级未解锁试炼' }, { raidId: 4, title: '条件未知试炼' }],
   TrialRaidStageCfg: [
     { raidId: 2, stageId: 2001, stageLevel: 1, openLevel: 10 },
@@ -116,7 +118,7 @@ function installClient(app, id, { manyAids = false } = {}) {
         const replies = {
           GetFormationRequest: { formation: { presetId: 1, ...(state.petUid === undefined ? {} : { petUid: state.petUid }), heroPositions: [{ heroId: id + '-captain', pos: { x: 1, y: 1 } }] } },
           MyFormationPresetRequest: { ids: [1, 2] },
-          AllItemRequest: { items: [{ itemId: 'iron', num: id === 'a' ? { low: 5, high: 2097152, unsigned: false } : '222' }, { itemId: 'empty', num: '0' }, { itemId: '英雄经验', num: '100' }] },
+          AllItemRequest: { items: [{ itemId: 'iron', num: id === 'a' ? { low: 5, high: 2097152, unsigned: false } : '222' }, { itemId: 'empty', num: '0' }, { itemId: '英雄经验', num: '100' }, ...(id === 'a' ? [{ itemId: 'a-captain碎片', num: '2' }] : [])] },
           AllResourceRequest: { list: [{ res: 1, amount: id === 'a' ? exact.power : '333' }] },
           MainTaskInfoRequest: { task: { taskId: id === 'a' ? 1001 : 1002, progress: '3' } },
           AllAntiqueRequest: { antiques: [{ id: 'test-antique', star: 2 }], suits: [{ id: 1, level: 3 }], masterLv: 4 },
@@ -429,6 +431,14 @@ try {
       await skills.getByText(/甲专属船长「航行」：需要 4 星，当前 3 星/).waitFor();
       if (width === 320 || width === 1440) await skills.screenshot({ path: path.join(output, 'skill-advice-' + width + '.png'), animations: 'disabled' });
       await skills.locator('summary').click();
+      const stars = root.getByRole('region', { name: '升星碎片参考' });
+      await stars.getByText(/甲专属船长：3 → 4 星.*甲专属碎片 3.*账面还差 1/).waitFor();
+      await stars.getByText(/下一星可满足「航行」的已知星级门槛/).waitFor();
+      await stars.getByText(/可查找：测试招募；是否消耗资源请先核对/).waitFor();
+      await stars.locator('summary').click();
+      await stars.getByText(/不使用万能碎片/).waitFor();
+      if (width === 320 || width === 1440) await stars.screenshot({ path: path.join(output, 'star-advice-' + width + '.png'), animations: 'disabled' });
+      await stars.locator('summary').click();
       const pendingSkillBook = beginOrderMaterialSpend(a.session.player, [{ id: 'iron', have: 5, need: 1 }], '隔离技能材料', { operation: { request: 'HeroSkillLevelUpRequest' } });
       try {
         const skillBudget = root.locator('details').filter({ has: page.locator('summary', { hasText: '调整这次预览的经验上限' }) });
