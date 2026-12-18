@@ -167,6 +167,7 @@ function DailySummary({
 }
 
 const automaticProfileAttempts = new Map<string, number>();
+const automaticActivityAttempts = new Map<string, number>();
 const recommendationGroups: ProfileGroupId[] = [
   "heroes",
   "lineup",
@@ -188,7 +189,10 @@ function DevelopmentSummary({
   const [visible, setVisible] = useState(() => !document.hidden);
   const [clock, setClock] = useState(Date.now());
   useEffect(() => {
-    const changed = () => setVisible(!document.hidden);
+    const changed = () => {
+      setVisible(!document.hidden);
+      if (!document.hidden) setClock(Date.now());
+    };
     document.addEventListener("visibilitychange", changed);
     return () => document.removeEventListener("visibilitychange", changed);
   }, []);
@@ -294,7 +298,11 @@ function DevelopmentSummary({
             status !== "unsupported"
           );
         });
-        const key = `${account}:${profile.generation.session}`;
+        const key = JSON.stringify([
+          account,
+          profile.generation.session,
+          profile.generation.identity,
+        ]);
         if (
           missing.length &&
           Date.now() - (automaticProfileAttempts.get(key) ?? 0) >= 60000
@@ -340,6 +348,48 @@ function DevelopmentSummary({
             return;
           }
         }
+        const activityStatus = profileStatus(
+          profile.snapshot?.groups.activities,
+          Date.now(),
+        );
+        if (
+          !missing.length &&
+          activityStatus !== "fresh" &&
+          activityStatus !== "locked" &&
+          activityStatus !== "unsupported" &&
+          Date.now() - (automaticActivityAttempts.get(key) ?? 0) >= 60000
+        ) {
+          // Show core advice first; optional activity reads must not delay it.
+          await showAdvice();
+          if (!current()) return;
+          automaticActivityAttempts.set(key, Date.now());
+          try {
+            const started = parseAccountProfile(
+              await request("/api/account-profile/refresh", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ groups: ["activities"] }),
+                signal: controller.signal,
+              }),
+              account,
+            );
+            if (
+              current() &&
+              profileTaskRunning(started.task) &&
+              started.taskId
+            ) {
+              timer = setTimeout(() => {
+                void readProfile(
+                  `/api/account-profile/refresh-status?taskId=${encodeURIComponent(started.taskId || "")}`,
+                ).catch(onError);
+              }, 800);
+              return;
+            }
+          } catch {
+            // Core advice remains usable if the optional activity refresh fails.
+            return;
+          }
+        }
       }
       await showAdvice();
     }
@@ -365,8 +415,40 @@ function DevelopmentSummary({
     typeof advice?.expiresAt === "number" ? advice.expiresAt : 0;
   const growthExpiresAt =
     typeof advice?.growthExpiresAt === "number" ? advice.growthExpiresAt : 0;
+  const first =
+    advice?.candidates &&
+    Array.isArray(advice.candidates) &&
+    isRecord(advice.candidates[0])
+      ? advice.candidates[0]
+      : null;
+  const options =
+    isRecord(first?.stars) && Array.isArray(first.stars.options)
+      ? first.stars.options.filter(isRecord)
+      : [];
+  const eventOption = options.find((option) => {
+    const hint = option.activityHint;
+    return (
+      typeof option.name === "string" &&
+      !!option.name &&
+      typeof option.to === "number" &&
+      Number.isSafeInteger(option.to) &&
+      isRecord(hint) &&
+      typeof hint.stage === "number" &&
+      Number.isSafeInteger(hint.stage) &&
+      hint.stage > 0 &&
+      typeof hint.expiresAt === "number" &&
+      Number.isSafeInteger(hint.expiresAt) &&
+      hint.expiresAt > clock
+    );
+  });
+  const eventHint =
+    eventOption && isRecord(eventOption.activityHint)
+      ? eventOption.activityHint
+      : null;
+  const eventExpiresAt =
+    typeof eventHint?.expiresAt === "number" ? eventHint.expiresAt : 0;
   useEffect(() => {
-    const next = [expiresAt, growthExpiresAt]
+    const next = [expiresAt, growthExpiresAt, eventExpiresAt]
       .filter((value) => value > clock)
       .sort((a, b) => a - b)[0];
     if (!next) return;
@@ -375,13 +457,7 @@ function DevelopmentSummary({
       Math.min(next - clock + 1, 2147483647),
     );
     return () => clearTimeout(timer);
-  }, [expiresAt, growthExpiresAt, clock]);
-  const first =
-    advice?.candidates &&
-    Array.isArray(advice.candidates) &&
-    isRecord(advice.candidates[0])
-      ? advice.candidates[0]
-      : null;
+  }, [expiresAt, growthExpiresAt, eventExpiresAt, clock]);
   const fresh = advice?.state === "ready" && expiresAt > clock && first;
   const heroes =
     fresh && Array.isArray(first.heroes)
@@ -422,11 +498,21 @@ function DevelopmentSummary({
               下一步参考：{next.title as string}
             </p>
             <p className="harbor-next-detail">{next.reason as string}</p>
-            <p>仅供参考，不会自动执行。</p>
           </>
         ) : fresh ? (
           <p>更新库存后，可查看下一步培养参考。</p>
         ) : null}
+        {fresh && growthExpiresAt > clock && eventOption && eventHint && (
+          <p className="harbor-next-detail">
+            活动参考：{eventOption.name as string}升至{" "}
+            {eventOption.to as number} 星可满足本期第{" "}
+            {eventHint.stage as number} 档的已知星级条件；材料和奖励仍需核对。
+          </p>
+        )}
+        {fresh &&
+          (next || (growthExpiresAt > clock && eventOption && eventHint)) && (
+            <p>仅供参考，不会自动执行。</p>
+          )}
       </div>
       <button
         type="button"

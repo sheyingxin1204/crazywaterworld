@@ -14,7 +14,9 @@ process.env.CW_CONFIG_PACK = path.join(directory, 'config.json');
 process.env.CW_RESOURCE_AUTO_UPDATE = '0';
 const tables = {
   HeroCfg: [{ id: 'captain', name: '测试船长', career: '坦克', quality: 'BLUE', skillNames: ['海浪'] }, { id: 'other', name: '另一位船长', career: '战士' }],
-  HeroStarCfg: [{ star: 1, maxSkillLevel: [2] }],
+  HeroStarCfg: [{ star: 1, maxSkillLevel: [2] }, { star: 2, consumeBlue: 2, maxSkillLevel: [3] }],
+  WeekHeroStarPeriodCfg: [{ periodId: 2, showHero1: 'captain', showHero2: 'other' }],
+  WeekHeroStarRwdCfg: [{ periodId: 2, rwdId: 1, hero1Star: 2, hero2Star: 2 }],
   HeroSkillUpCfg: [{ quality: 'BLUE', level: 2, costArr: [['book', 2]] }],
   ItemCfg: [{ id: 'book', show_name: '蓝技能书' }],
   FormationHeroNumCfg: [{ mainlineStage: 0, heroNum: 1 }],
@@ -44,19 +46,26 @@ try {
       await fetch(base + '/api/settings?account=' + id);
       const session = app.sessions.get(id), client = new EventEmitter();
       const requests = [], writes = [], external = [], errors = [];
+      let failActivity = false;
+      let releaseActivity; const activityGate = new Promise(resolve => { releaseActivity = resolve; });
+      let activityEntered; const activityStarted = new Promise(resolve => { activityEntered = resolve; });
+      const eventEndTime = Math.floor(Date.now() / 1000) + 45;
       const replies = {
-        AllHeroRequest: { heroes: [{ heroId: 'captain', level: 1, star: 1, power: 100, skillLevels: [1] }] },
+        AllHeroRequest: { heroes: [{ heroId: 'captain', level: 1, star: 1, power: 100, skillLevels: [1] }, { heroId: 'other', level: 1, star: 2, power: 90 }] },
         GetFormationRequest: { formation: { presetId: 1, heroPositions: [{ heroId: 'captain', pos: { x: 1, y: 1 } }], petUid: 0 } },
         MyFormationPresetRequest: { ids: [1] },
-        AllItemRequest: { items: [{ itemId: '英雄经验', num: 20 }, { itemId: 'book', num: 5 }] },
+        AllItemRequest: { items: [{ itemId: '英雄经验', num: 20 }, { itemId: 'book', num: 5 }, { itemId: 'captain碎片', num: 3 }] },
         AllResourceRequest: { list: [] },
         OnWaterRequest: { building: [] },
+        WeekInfoRequest: { activityTime: [{ type: 3, period: 2, startTime: 1600000000, endTime: eventEndTime }] },
+        WeekHeroStarInfoRequest: { gotStage: 0 },
       };
       Object.assign(client, { connected: true, protocol, pending: [], watchers: [], readGate: null, readTail: null,
         heldByRead() { return GameClient.prototype.heldByRead.call(this); },
         interleaveRead(work, options) { return GameClient.prototype.interleaveRead.call(this, work, options); },
         async request(name) {
           requests.push(name); assert(Object.hasOwn(replies, name), '非预期游戏读取：' + name);
+          if (name === 'WeekInfoRequest') { activityEntered(); await activityGate; if (failActivity) throw Error('模拟活动读取失败'); }
           if (session.player?.playerId === 124 && name === 'AllHeroRequest') return { heroes: [{ heroId: 'other', level: 1, star: 1, power: 90 }] };
           if (session.player?.playerId === 124 && name === 'GetFormationRequest') return { formation: { presetId: 1, heroPositions: [{ heroId: 'other', pos: { x: 1, y: 1 } }], petUid: 0 } };
           return structuredClone(replies[name]);
@@ -67,6 +76,7 @@ try {
       Object.assign(session, { client, player, paused: false, syncingProduction: true, generation: 1, profilePlayerObservation: { player, at: Date.now() } });
       context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 600 });
       const page = await context.newPage(); page.setDefaultTimeout(12000);
+      await page.clock.install({ time: new Date() });
       page.on('pageerror', error => errors.push(error.message));
       page.on('request', request => { const url = new URL(request.url()); if (request.method() === 'POST') writes.push({ path: url.pathname, body: request.postDataJSON() }); });
       await page.route('**/*', async route => {
@@ -98,41 +108,81 @@ try {
       assert.doesNotMatch(await advice.innerText(), /技能材料参考|参考依据/, '首页只突出一条下一步，细节保留在资料页');
       const clipped = await advice.locator('.harbor-next-detail').evaluateAll(nodes => nodes.filter(node => node.scrollHeight > node.clientHeight + 1).length);
       assert.equal(clipped, 0, '窄屏必须完整显示下一步成本和依据');
-      assert.deepEqual(writes.map(row => row.path), ['/api/account-profile/refresh']);
+      let activityTimeout;
+      try { await Promise.race([activityStarted, new Promise((_, reject) => { activityTimeout = setTimeout(() => reject(Error('活动读取未启动')), 12000); })]); }
+      finally { clearTimeout(activityTimeout); }
+      assert.match(await advice.innerText(), /主线阵容参考：测试船长/, '活动读取等待时核心建议仍可见');
+      assert.equal(writes.length, 2); assert.deepEqual(writes.map(row => row.path), ['/api/account-profile/refresh', '/api/account-profile/refresh']);
       assert.deepEqual(writes[0].body.groups, ['heroes', 'lineup', 'inventory', 'base', 'museum']);
-      assert.deepEqual(requests, ['AllHeroRequest', 'GetFormationRequest', 'MyFormationPresetRequest', 'OnWaterRequest', 'OnWaterRequest', 'AllItemRequest', 'AllResourceRequest']);
+      assert.deepEqual(writes[1].body.groups, ['activities']);
+      releaseActivity();
+      const eventTip = advice.getByText(/活动参考：测试船长升至 2 星可满足本期第 1 档/);
+      await eventTip.waitFor();
+      const currentTime = await page.evaluate(() => Date.now());
+      assert(eventEndTime * 1000 > currentTime, '活动必须先处于有效期');
+      const beforeExpiryReads = requests.length, beforeExpiryWrites = writes.length;
+      await page.clock.setSystemTime(eventEndTime * 1000 + 1);
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await eventTip.waitFor({ state: 'hidden' });
+      await advice.getByText(/主线阵容参考：测试船长/).waitFor();
+      assert.equal(requests.length, beforeExpiryReads); assert.equal(writes.length, beforeExpiryWrites);
+      await page.clock.setSystemTime(currentTime);
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await eventTip.waitFor();
+      assert.deepEqual(requests, ['AllHeroRequest', 'GetFormationRequest', 'MyFormationPresetRequest', 'OnWaterRequest', 'OnWaterRequest', 'AllItemRequest', 'AllResourceRequest', 'WeekInfoRequest', 'WeekHeroStarInfoRequest', 'AllHeroRequest', 'WeekInfoRequest']);
       await page.screenshot({ path: path.join(output, 'home-' + width + '.png'), animations: 'disabled' });
       const before = requests.length;
       await page.locator('#tabs [data-tab="automation"]').click();
       await page.locator('#tabs [data-tab="overview"]').click();
       await advice.getByText(/主线阵容参考：测试船长/).waitFor();
       assert.equal(requests.length, before, '往返首页复用有效资料');
-      assert.equal(writes.length, 1, '往返首页不重复提交资料读取');
+      assert.equal(writes.length, 2, '往返首页不重复提交资料读取');
       await page.evaluate(() => {
         Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
         document.dispatchEvent(new Event('visibilitychange'));
       });
       const changedPlayer = { ...player, playerId: 124, worldId: 789, nickname: '另一位船长' };
-      session.player = changedPlayer; session.generation = 2; session.profilePlayerObservation = { player: changedPlayer, at: Date.now() };
+      session.player = changedPlayer; session.profilePlayerObservation = { player: changedPlayer, at: Date.now() }; // Same connection generation, different role.
       const stored = loadStore(); stored.accounts[0].lastSeen = { playerId: '124', worldId: 789, nickname: '另一位船长' }; saveStore(stored);
       await page.evaluate(({ id }) => {
         const store = window.cwConsoleStore, current = store.getState().accountsById[id];
         store.getState().actions.mergeStatuses([{ id, status: current.status, lastSeen: { playerId: '124', worldId: 789, nickname: '另一位船长' } }]);
       }, { id });
       await page.waitForTimeout(1000);
-      assert.equal(writes.length, 1, '页面隐藏时换角色不应启动读取');
+      assert.equal(writes.length, 2, '页面隐藏时换角色不应启动读取');
       assert.equal(requests.length, before);
       await page.evaluate(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); });
       await advice.getByText(/主线阵容参考：另一位船长/).waitFor();
       assert.doesNotMatch(await advice.innerText(), /测试船长/);
-      assert.equal(writes.length, 2, '同账号换角色后只创建一次新读取');
+      await page.waitForFunction(() => document.body.innerText.includes('主线阵容参考：另一位船长'));
+      await page.waitForTimeout(2500);
+      assert.equal(writes.length, 4, '同账号换角色后分别读取核心资料和活动资料');
+      assert.doesNotMatch(await advice.innerText(), /活动参考：测试船长/, '新角色不能沿用旧角色活动建议');
       const afterSwitch = requests.length;
       session.paused = true;
       await page.reload();
       await page.waitForFunction(() => document.getElementById('account-pause')?.dataset.controlAction === 'resume');
       await page.waitForTimeout(1200);
       assert.equal(requests.length, afterSwitch, '暂停时首页不会读取游戏');
-      assert.equal(writes.length, 2, '暂停时首页不会自动创建读取任务');
+      assert.equal(writes.length, 4, '暂停时首页不会自动创建读取任务');
+      session.paused = false; session.generation = 3; failActivity = true;
+      const activityFailure = page.waitForResponse(async response => {
+        if (!response.url().includes('/api/account-profile/refresh-status')) return false;
+        const body = await response.json().catch(() => null);
+        return body?.task?.status === 'completed' && body.task.groups.includes('activities');
+      });
+      await page.reload();
+      await advice.getByText(/主线阵容参考：另一位船长/).waitFor();
+      const failedActivity = await (await activityFailure).json();
+      assert.equal(failedActivity.snapshot.groups.activities.status, 'failed');
+      await advice.getByText(/主线阵容参考：另一位船长/).waitFor();
+      assert.doesNotMatch(await advice.innerText(), /活动参考/, '活动读取失败不能伪造提示，也不能清除核心建议');
+      const afterFailureWrites = writes.length;
+      await page.locator('#tabs [data-tab="automation"]').click();
+      await page.locator('#tabs [data-tab="overview"]').click();
+      await advice.getByText(/主线阵容参考：另一位船长/).waitFor();
+      await page.waitForTimeout(1200);
+      assert.equal(writes.length, afterFailureWrites, '失败后返回首页不能反复请求活动');
       assert.deepEqual(errors, []); assert.deepEqual(external, []);
       console.log('通过：' + width + 'px 已连接自动读取核心资料、生成建议、往返复用且无游戏写入');
     } finally { await context?.close(); app.server.closeAllConnections(); await app.close(); }
