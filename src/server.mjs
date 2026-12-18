@@ -4,6 +4,7 @@ import { normalizeConsoleHost, consoleUrl } from './console-address.mjs';
 import { createConsoleVersion, renderVersionedPage, consoleVersionError } from './console-version.mjs';
 import { createAccountProfile } from './account-profile.mjs';
 import { recommendAccountLineups } from './lineup-advice.mjs';
+import { buildDevelopmentPlanPreview, DevelopmentPreviewError } from './development-plan-preview.mjs';
 import { createTraceLog, traceJson, redactLog } from './trace-log.mjs';
 import { createProtocolDiagnostics } from './protocol-diagnostics.mjs';
 import { createResourceUpdater } from './resource-updater.mjs';
@@ -216,6 +217,36 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     },
     schedule: (context, work, whileCurrent) => readJob(context.session, work, { recoverFormation: false, requireReadGate: true, whileCurrent }),
   });
+  // Read only: never create sessions, connect, settle a ledger or change settings.
+  function lineupAdviceContext(account, selector, maxExp) {
+    const profile = accountProfiles.get(account?.id ?? selector);
+    let config = null;
+    try { config = getConfig({ allowStale: true }); } catch { /* Missing configuration yields no candidates. */ }
+    let growthBasis = null, settingsEntry = null;
+    try {
+      const session = account && sessions.get(account.id), player = session?.player;
+      const role = player && exactAutomationId(player.playerId ?? player.id), world = player && exactAutomationId(player.worldId);
+      if (role && world && profile.identity?.roleKey === role + '@' + world) {
+        const saved = loadAutomationSettings(account.id);
+        if (saved.recovery?.required || session.settingsRecovery?.required || !saved.revision && account.automation?.settingsConfigured === true)
+          throw new Error('设置需要恢复');
+        // Version zero uses the exact same non-mutating effective defaults as settingsView;
+        // bind native flags too, so a new account does not need to save switches first.
+        const effective = saved.revision ? saved : { ...saved,
+          settings: session.preferences ?? settingsFromNative(session.loop.tasks, { rounds: session.loop.rounds, everySeconds: session.loop.everyMs / 1000 }),
+          baseRevision: createHash('sha256').update(JSON.stringify([session.loop.tasks, session.loop.rounds, session.loop.everyMs])).digest('hex') };
+        settingsEntry = effective;
+        const reserve = effective.settings.heroes.keepExp;
+        if (Number.isSafeInteger(reserve) && reserve >= 0) {
+          const pending = [...pendingOrderMaterialSpends(player), ...pendingFarmMaterialSpends(player), ...pendingMuseumMaterialSpends(player)];
+          if (pending.every(item => Array.isArray(item.costs))) growthBasis = { reserve, revision: effective.revision,
+            pending: pending.some(item => item.costs.some(cost => cost.id === '英雄经验')) };
+        }
+      }
+    } catch { /* Missing or damaged settings and pending records remain unknown. */ }
+    return { profile, config, settingsEntry, growthBasis,
+      advice: recommendAccountLineups(profile, config, growthBasis, maxExp, settingsEntry) };
+  }
   const resources = resourceUpdater || (resourceUpdates ? createResourceUpdater({ onEvent: ({ level, message }) => emit(null, level, message) }) : null);
   // 先认证并查询已有区服角色，用户选择具体角色后再保存凭证。
   // 密码只用于当次请求；待保存凭证和待选账号只放在内存，十分钟后清理。
@@ -2134,25 +2165,28 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
         const maxExp = limits.length ? Number(limits[0]) : null;
         const store = loadStore(), selector = parsed.searchParams.get('account');
         const account = parsed.searchParams.has('account') ? store.accounts.find(row => row.id === selector) : pickAccount(store);
-        const profile = accountProfiles.get(account?.id ?? selector);
-        let config = null;
-        try { config = getConfig({ allowStale: true }); } catch { /* Missing configuration yields no candidates. */ }
-        let growthBasis = null, previewSettings = null;
+        json(lineupAdviceContext(account, selector, maxExp).advice); return;
+      }
+      if (route === 'POST /api/development-plans/preview') {
+        let payload;
+        try { payload = body.length <= 4096 ? jsonBody() : null; } catch { payload = null; }
+        const keys = ['candidateId', 'snapshotId', 'snapshotRevision', 'settingsRevision', 'settingsToken', 'maxExp'];
+        if (!payload || typeof payload !== 'object' || Array.isArray(payload) ||
+            Object.keys(payload).length !== keys.length || Object.keys(payload).some(key => !keys.includes(key)) ||
+            parsed.searchParams.getAll('account').length !== 1 || !parsed.searchParams.get('account')) {
+          json({ code: 'invalid_preview', error: '请使用当前账号和完整方案选择重新预览。' }, 400); return;
+        }
+        const selector = parsed.searchParams.get('account');
+        const account = loadStore().accounts.find(row => row.id === selector);
+        if (!account) { json({ code: 'account_unavailable', error: '账号不存在，请重新选择。' }, 404); return; }
+        const context = lineupAdviceContext(account, selector, payload.maxExp);
         try {
-          const session = account && sessions.get(account.id), player = session?.player;
-          const role = player && exactAutomationId(player.playerId ?? player.id), world = player && exactAutomationId(player.worldId);
-          if (role && world && profile.identity?.roleKey === role + '@' + world) {
-            const saved = loadAutomationSettings(account.id);
-            if (!saved.recovery?.required) previewSettings = saved;
-            const reserve = saved.settings.heroes.keepExp;
-            if (!saved.recovery?.required && Number.isSafeInteger(reserve) && reserve >= 0) {
-              const pending = [...pendingOrderMaterialSpends(player), ...pendingFarmMaterialSpends(player), ...pendingMuseumMaterialSpends(player)];
-              if (pending.every(item => Array.isArray(item.costs))) growthBasis = { reserve, revision: saved.revision,
-                pending: pending.some(item => item.costs.some(cost => cost.id === '英雄经验')) };
-            }
-          }
-        } catch { /* Missing or damaged settings and pending records remain unknown. */ }
-        json(recommendAccountLineups(profile, config, growthBasis, maxExp, previewSettings)); return;
+          json(buildDevelopmentPlanPreview({ ...context, expected: payload, maxExp: payload.maxExp }));
+        } catch (error) {
+          if (!(error instanceof DevelopmentPreviewError)) throw error;
+          json({ code: error.code, error: error.message }, error.status);
+        }
+        return;
       }
       if (['GET /api/account-profile', 'POST /api/account-profile/refresh', 'GET /api/account-profile/refresh-status'].includes(route)) {
         const store = loadStore(), selector = parsed.searchParams.get('account');

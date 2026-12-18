@@ -15,6 +15,9 @@ const tables = {
   BuildingUnlockCfg: [{ buildingType: '博物馆', buildingId: '1博物馆' }],
   HeroCfg: [{ id: 'captain', name: '测试船长', quality: 'SR', career: '辅助', faction: '海洋' }],
   FormationHeroNumCfg: [{ mainlineStage: 0, heroNum: 3 }],
+  FormationTypePositionCfg: [{ id: 1, position: [1, 1] }],
+  HeroStrategyFormationCfg: [{ formId: 1, formInfo: '主线测试', heros: [['captain']], heroPos: [['前']], heroStance: [['1,1']] }],
+  HeroUpgradeCfg: Array.from({ length: 60 }, (_, index) => ({ level: index + 1, reqPlayerLv: 1, exp: 10 })),
   ResourceCfg: [{ id: 'GOLD', show_name: '金币' }], ItemCfg: [{ id: 'iron', show_name: '铁矿' }],
   TrialRaidCfg: [{ raidId: 2, title: '开放试炼' }, { raidId: 3, title: '未开放试炼' }],
   TrialRaidStageCfg: [{ raidId: 2, stageId: 2001, stageLevel: 1, openLevel: 10 }, { raidId: 3, stageId: 3001, stageLevel: 1, openLevel: 80 }],
@@ -25,6 +28,8 @@ const { GameClient } = await import('../src/client.mjs');
 const originalConnect = GameClient.prototype.connect; let forbiddenConnections = 0;
 GameClient.prototype.connect = async () => { forbiddenConnections++; throw new Error('offline fixture must not log into a game'); };
 const { saveStore } = await import('../src/accounts.mjs');
+const { loadAutomationSettings, saveAutomationSettings } = await import('../src/automation-settings.mjs');
+const { beginOrderMaterialSpend, cancelOrderMaterialSpend } = await import('../src/order-reservations.mjs');
 const { createConsole } = await import('../src/server.mjs');
 const protocol = createDeclaredProtocol(Object.entries(PROFILE_READ_REQUESTS).flat());
 const aId = 'profile-http-a', bId = 'profile-http-b', largeId = '9007199254740993';
@@ -53,7 +58,7 @@ const replies = {
   AllHeroRequest: { heroes: [{ heroId: 'captain', level: 42, star: 3, power: largeId, skillLevels: [2, 3], skinId: 0, secret: 'secret-hero' }] },
   GetFormationRequest: { formation: { presetId: 1, petUid: '0', heroPositions: [{ heroId: 'captain', pos: { x: 1, y: 1 } }] } },
   MyFormationPresetRequest: { ids: [1, 2] },
-  AllItemRequest: { items: [{ itemId: 'iron', num: { low: 1, high: 2097152, unsigned: false } }] },
+  AllItemRequest: { items: [{ itemId: 'iron', num: { low: 1, high: 2097152, unsigned: false } }, { itemId: '英雄经验', num: '100' }] },
   AllResourceRequest: { list: [{ res: 1, amount: '9007199254740995' }] },
   MainTaskInfoRequest: { task: { taskId: 1001, progress: '3' } },
   AllAntiqueRequest: { antiques: [{ id: 'test-antique', star: 2 }], suits: [{ id: 1, level: 3 }], masterLv: 4 },
@@ -114,12 +119,36 @@ try {
   for (const payload of [{ groups: [] }, { groups: ['unknown'] }, { groups: null }, { groups: 'heroes' }, { groups: ['heroes'], confirm: true }, [], null]) { const result = await api('account-profile/refresh', payload); assert.equal(result.status, 400); assert.equal(typeof result.data.error, 'string'); }
   const malformed = await fetch(base + '/api/account-profile/refresh?account=' + aId, { method: 'POST', body: '{', headers: { 'x-cw-console-version': version } }); assert.equal(malformed.status, 400); assert.equal(typeof (await malformed.json()).error, 'string');
   assert.equal(app.sessions.size, 0); assert.deepEqual(localFiles(), before);
+  const disconnectedPlan = { candidateId: 'a'.repeat(64), snapshotId: 'none', snapshotRevision: 0, settingsRevision: 0, settingsToken: 'b'.repeat(64), maxExp: 0 };
+  assert.equal((await api('development-plans/preview', disconnectedPlan)).status, 409);
+  assert.equal((await api('development-plans/preview', disconnectedPlan, 'missing-account')).status, 404);
+  const stalePlan = await api('development-plans/preview', disconnectedPlan, aId, { 'x-cw-console-version': 'old-version', origin: base });
+  assert.equal(stalePlan.status, 409); assert.equal(stalePlan.data.code, 'CLIENT_VERSION_MISMATCH');
+  assert.equal(app.sessions.size, 0, '离线预览不能创建会话或触发连接'); assert.deepEqual(localFiles(), before);
   // Only this explicit setup may create sessions; profile GET/POST never does.
   ok(await api('settings')); ok(await api('settings', undefined, bId)); assert.equal(app.sessions.size, 2);
   const a = inject(aId, { low: 1, high: 2097152, unsigned: false }), b = inject(bId, '22');
   const original = { presetId: 1, petUid: '0', heroPositions: [{ heroId: 'old', pos: { x: 0, y: 0 } }] };
   const target = structuredClone(replies.GetFormationRequest.formation);
   fs.writeFileSync(path.join(directory, 'lineup-runtime.json'), JSON.stringify({ version: 1, accounts: { [aId]: { transactionId: 'fixture-pending', phase: 'pending', role: { playerId: largeId, worldId: '18' }, original, target } } }));
+  // A new account can review a proposal without saving any advanced switches.
+  const defaultFiles = localFiles(); assert.equal(loadAutomationSettings(aId).revision, 0);
+  const defaultRead = await api('account-profile/refresh', { groups: ['heroes', 'lineup', 'inventory', 'base', 'museum'] });
+  assert.equal(defaultRead.status, 202); await finished(defaultRead.data.taskId);
+  const defaultAdvice = ok(await api('lineup-advice'));
+  assert.equal(defaultAdvice.candidates[0].development.settingsRevision, 0);
+  const defaultBody = { candidateId: defaultAdvice.candidates[0].candidateId, snapshotId: defaultAdvice.snapshotId, snapshotRevision: defaultAdvice.revision,
+    settingsRevision: 0, settingsToken: defaultAdvice.candidates[0].development.settingsToken, maxExp: 40 };
+  const defaultPreview = await api('development-plans/preview', defaultBody);
+  assert.equal(defaultPreview.status, 200, JSON.stringify(defaultPreview.data)); assert.equal(defaultPreview.data.state, 'review_only');
+  assert.equal(defaultPreview.data.budget.reserve, 0); assert.equal(loadAutomationSettings(aId).revision, 0);
+  const priorCollect = a.session.loop.tasks.collect; a.session.loop.tasks.collect = !priorCollect;
+  assert.equal((await api('development-plans/preview', defaultBody)).status, 409, '未保存配置的原生开关变化必须使旧预览失效');
+  a.session.loop.tasks.collect = priorCollect;
+  assert.deepEqual(localFiles(), defaultFiles, '预览默认配置不得写入设置或账本');
+  await ready(); a.client.requests.length = 0;
+  const savedSettings = loadAutomationSettings(aId); savedSettings.settings.heroes.keepExp = 20;
+  const savedRevision = saveAutomationSettings(aId, savedSettings.settings, { revision: savedSettings.revision }).revision;
   const pendingFiles = localFiles(), loginTime = a.session.profilePlayerObservation.at;
   const accepted = await api('account-profile/refresh', {}); assert.equal(accepted.status, 202); assert(accepted.data.taskId);
   const complete = await finished(accepted.data.taskId);
@@ -130,6 +159,40 @@ try {
   assert.deepEqual(a.client.requests.map(row => row.name), ['AllHeroRequest', 'GetFormationRequest', 'MyFormationPresetRequest', 'AllPetRequest', 'EquipsRequest', 'BadgesRequest', 'OnWaterRequest', 'MyFleetsRequest', 'AllAntiqueRequest', 'OnWaterRequest', 'MuseumInfoRequest', 'WeekInfoRequest', 'DailyTaskInfoRequest', 'AllItemRequest', 'AllResourceRequest', 'MainTaskInfoRequest', 'TrialRaidInfoRequest']); assert.equal(a.client.maximumPending, 1);
   assert.deepEqual(localFiles(), pendingFiles, 'pure profile read must not restore or alter pending formation, credentials, settings or ledgers'); assert.equal(b.client.requests.length, 0);
   for (const secret of ['secret-token', 'secret-openid', 'secret-frame', 'secret-player', 'secret-hero', 'secret-url']) assert(!JSON.stringify(complete).includes(secret), secret);
+  // Proposal is recomputed from the bound account's cached data, with no game or local writes.
+  const beforePreviewReads = a.client.requests.length, beforePreviewFiles = localFiles();
+  const advice = ok(await api('lineup-advice'));
+  assert.equal(advice.candidates.length, 1); assert.match(advice.candidates[0].candidateId, /^[a-f0-9]{64}$/);
+  const previewBody = { candidateId: advice.candidates[0].candidateId, snapshotId: advice.snapshotId, snapshotRevision: advice.revision, settingsRevision: savedRevision, settingsToken: advice.candidates[0].development.settingsToken, maxExp: 40 };
+  const preview = await api('development-plans/preview', previewBody);
+  assert.equal(preview.status, 200, JSON.stringify(preview.data)); assert.equal(preview.data.state, 'review_only');
+  assert.equal(preview.data.accountId, aId); assert.equal(preview.data.roleKey, largeId + '@18');
+  assert.equal(preview.data.budget.maxExp, 40); assert.equal(preview.data.budget.reserve, 20); assert.equal(preview.data.budget.estimatedExp, 40);
+  assert.equal(preview.data.steps.length, 4); assert.match(preview.data.fingerprint, /^[a-f0-9]{64}$/);
+  const repeatPreview = await api('development-plans/preview', previewBody); assert.equal(repeatPreview.data.fingerprint, preview.data.fingerprint);
+  const smallerPreview = await api('development-plans/preview', { ...previewBody, maxExp: 20 });
+  assert.equal(smallerPreview.status, 200); assert.equal(smallerPreview.data.budget.estimatedExp, 20);
+  assert.notEqual(smallerPreview.data.fingerprint, preview.data.fingerprint, '不同预算不能复用旧方案指纹');
+  const duplicateSelector = await fetch(base + '/api/development-plans/preview?account=' + aId + '&account=' + bId,
+    { method: 'POST', body: JSON.stringify(previewBody), headers: { 'x-cw-console-version': version } });
+  assert.equal(duplicateSelector.status, 400); await duplicateSelector.text();
+  const invalidPlanJson = await fetch(base + '/api/development-plans/preview?account=' + aId,
+    { method: 'POST', body: '{', headers: { 'x-cw-console-version': version } });
+  assert.equal(invalidPlanJson.status, 400); await invalidPlanJson.text();
+  for (const secret of ['secret-token', 'secret-openid', 'secret-frame', 'secret-player', 'secret-url']) assert(!JSON.stringify(preview.data).includes(secret), secret);
+  assert.equal((await api('development-plans/preview', { ...previewBody, snapshotRevision: previewBody.snapshotRevision + 1 })).status, 409);
+  assert.equal((await api('development-plans/preview', { ...previewBody, candidateId: '0'.repeat(64) })).status, 409);
+  assert.equal((await api('development-plans/preview', { ...previewBody, maxExp: -1 })).status, 400);
+  assert.equal((await api('development-plans/preview', { ...previewBody, extra: true })).status, 400);
+  assert.equal((await api('development-plans/preview', previewBody, bId)).status, 409);
+  const zeroPreview = await api('development-plans/preview', { ...previewBody, maxExp: 0 });
+  assert.equal(zeroPreview.status, 200); assert.equal(zeroPreview.data.state, 'blocked');
+  const pendingExp = beginOrderMaterialSpend(a.session.player, [{ id: '英雄经验', have: 100, need: 10 }], '待确认', { operation: { request: 'HeroLevelUpRequest' } });
+  try { assert.equal((await api('development-plans/preview', previewBody)).status, 409); }
+  finally { cancelOrderMaterialSpend(pendingExp); }
+  assert.equal(a.client.requests.length, beforePreviewReads, '方案预览不能查询或操作游戏');
+  assert.deepEqual(localFiles(), beforePreviewFiles, '方案预览不能保存配置或账本');
+  assert.equal(fs.existsSync(path.join(directory, 'development-plans')), false);
   const readCount = a.client.requests.length; const unchanged = ok(await api('account-profile')); assert.equal(unchanged.taskId, complete.taskId); assert.equal(a.client.requests.length, readCount); assert.deepEqual(localFiles(), pendingFiles);
   assert.equal((await api('account-profile/refresh-status?taskId=' + complete.taskId, undefined, bId)).status, 404);
   assert.equal((await api('account-profile/refresh', { groups: ['heroes'] })).status, 429);

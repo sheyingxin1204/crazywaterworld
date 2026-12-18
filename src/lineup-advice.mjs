@@ -1,6 +1,17 @@
+import { createHash } from 'node:crypto';
 import { editorLineupRecommendations } from './lineups.mjs';
 import { recommendHeroLevels } from './hero-growth-advice.mjs';
 import { developmentPreview } from './development-preview.mjs';
+
+// Bind a user selection to the exact server-generated formation and ordering.
+export function lineupCandidateId(candidate) {
+  const formation = candidate?.formation;
+  if (typeof candidate?.label !== 'string' || !Number.isSafeInteger(formation?.presetId) || formation.presetId < 1 || !Array.isArray(formation.heroPositions)) return null;
+  const slots = formation.heroPositions.map(row => [row?.heroId, row?.pos?.x, row?.pos?.y]);
+  if (!slots.length || slots.some(([id, x, y]) => typeof id !== 'string' || !id || !Number.isSafeInteger(x) || !Number.isSafeInteger(y)) ||
+      new Set(slots.map(([id]) => id)).size !== slots.length || new Set(slots.map(([, x, y]) => x + ',' + y)).size !== slots.length) return null;
+  return createHash('sha256').update(JSON.stringify([candidate.label, formation.presetId, slots])).digest('hex');
+}
 
 // Preview only. Profiles are separately timed observations, not an atomic game snapshot.
 export function recommendAccountLineups(profile, config, growthBasis = null, maxExp = null, settingsEntry = null) {
@@ -86,8 +97,8 @@ export function recommendAccountLineups(profile, config, growthBasis = null, max
   result.candidates = result.candidates.map(candidate => {
     const growth = recommendHeroLevels(profile, config, candidate, growthBasis, maxExp);
     const proposed = { ...candidate, growth };
-    return { ...proposed, development: developmentPreview(profile, proposed, settingsEntry) };
-  });
+    return { ...proposed, candidateId: lineupCandidateId(proposed), development: developmentPreview(profile, proposed, settingsEntry) };
+  }).filter(candidate => candidate.candidateId !== null);
   result.growth = result.candidates[0]?.growth ?? recommendHeroLevels(profile, config, null, growthBasis, maxExp);
   result.growthExpiresAt = Number.isFinite(groups.inventory?.expiresAt) ? Math.min(result.expiresAt, groups.inventory.expiresAt) : null;
   result.state = result.candidates.length ? 'ready' : 'no_candidate';

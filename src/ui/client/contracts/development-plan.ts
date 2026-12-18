@@ -1,0 +1,109 @@
+import { isRecord } from "./login-settings";
+
+interface ExpectedPlan {
+  accountId: string;
+  roleKey: string;
+  snapshotId: string;
+  snapshotRevision: number;
+  candidateId: string;
+  settingsRevision: number;
+  settingsToken: string;
+  maxExp: number | null;
+  now: number;
+}
+const integer = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+const identifier = (value: unknown): value is string =>
+  typeof value === "string" && value.length > 0 && value.length <= 128;
+
+// A preview is never executable authority. Reject stale/cross-account or
+// internally inconsistent summaries before presenting them to the user.
+export function parseDevelopmentPlanPreview(
+  value: unknown,
+  expected: ExpectedPlan,
+): Record<string, unknown> {
+  const invalid = () => {
+    throw new Error("方案预览无效，请重新读取资料。");
+  };
+  if (
+    !isRecord(value) ||
+    value.schemaVersion !== 1 ||
+    value.accountId !== expected.accountId ||
+    value.roleKey !== expected.roleKey ||
+    value.snapshotId !== expected.snapshotId ||
+    value.snapshotRevision !== expected.snapshotRevision ||
+    value.candidateId !== expected.candidateId ||
+    value.settingsRevision !== expected.settingsRevision ||
+    value.settingsToken !== expected.settingsToken ||
+    typeof value.message !== "string"
+  )
+    return invalid();
+  if (value.state === "blocked") {
+    if (value.requestedMaxExp !== expected.maxExp) return invalid();
+    return value;
+  }
+  if (
+    value.state !== "review_only" ||
+    !isRecord(value.budget) ||
+    !isRecord(value.team) ||
+    typeof value.team.label !== "string" ||
+    !Array.isArray(value.team.heroes) ||
+    !value.team.heroes.length ||
+    !Array.isArray(value.steps) ||
+    !value.steps.length ||
+    value.steps.length > 1000 ||
+    typeof value.fingerprint !== "string" ||
+    !/^[a-f0-9]{64}$/.test(value.fingerprint) ||
+    !integer(value.expiresAt) ||
+    value.expiresAt <= expected.now
+  )
+    return invalid();
+  const budget = value.budget;
+  if (
+    budget.requestedMaxExp !== expected.maxExp ||
+    !integer(budget.maxExp) ||
+    !integer(budget.reserve) ||
+    !integer(budget.estimatedExp) ||
+    budget.estimatedExp > budget.maxExp ||
+    (expected.maxExp !== null && budget.maxExp > expected.maxExp)
+  )
+    return invalid();
+  const heroes = new Map<string, number>();
+  const priorities = new Map<string, number>();
+  for (const hero of value.team.heroes) {
+    if (
+      !isRecord(hero) ||
+      !identifier(hero.heroId) ||
+      typeof hero.name !== "string" ||
+      !integer(hero.level) ||
+      hero.level < 1 ||
+      heroes.has(hero.heroId)
+    )
+      return invalid();
+    priorities.set(hero.heroId, priorities.size);
+    heroes.set(hero.heroId, hero.level);
+  }
+  let cost = 0,
+    previousPriority = -1;
+  for (const step of value.steps) {
+    if (
+      !isRecord(step) ||
+      !identifier(step.heroId) ||
+      !integer(step.from) ||
+      step.from < 1 ||
+      !integer(step.to) ||
+      step.to !== step.from + 1 ||
+      !integer(step.exp) ||
+      heroes.get(step.heroId) !== step.from
+    )
+      return invalid();
+    const priority = priorities.get(step.heroId);
+    if (priority === undefined || priority < previousPriority) return invalid();
+    previousPriority = priority;
+    heroes.set(step.heroId, step.to);
+    cost += step.exp;
+    if (!Number.isSafeInteger(cost) || cost > budget.maxExp) return invalid();
+  }
+  if (cost !== budget.estimatedExp) return invalid();
+  return value;
+}

@@ -29,8 +29,9 @@ import {
   profileStatusNames,
   profileTaskRunning,
 } from "../contracts/account-profile";
+import { parseDevelopmentPlanPreview } from "../contracts/development-plan";
 import { isRecord } from "../contracts/login-settings";
-import { createAccountRequest } from "../lib/api";
+import { ApiError, createAccountRequest } from "../lib/api";
 import { type ConsoleState, getConsoleStore } from "../lib/console-store";
 import { formatGameTime } from "../lib/time";
 import styles from "./account-profile.module.css";
@@ -1259,21 +1260,40 @@ function LineupAdvice({
   account,
   snapshotId,
   revision,
+  roleKey,
   inventoryFresh,
 }: {
   account: string;
   snapshotId: string;
   revision: number;
+  roleKey: string;
   inventoryFresh: boolean;
 }) {
   const [advice, setAdvice] = useState<Record<string, unknown> | null>(null);
-  const [selectedFormation, setSelectedFormation] = useState<string | null>(
+  const [selectedCandidateId, setSelectedCandidateId] = useState<string | null>(
     null,
   );
   const [error, setError] = useState("");
   const [maxExp, setMaxExp] = useState<number | null>(null);
   const [draftExp, setDraftExp] = useState("");
   const [limitError, setLimitError] = useState("");
+  const [plan, setPlan] = useState<{
+    scope: string;
+    value: Record<string, unknown>;
+  } | null>(null);
+  const [planBusy, setPlanBusy] = useState(false);
+  const [planError, setPlanError] = useState("");
+  const planController = useRef<AbortController | null>(null);
+  const liveSettingsRevision = useStore(
+    getConsoleStore(),
+    (state) => state.gameByAccount[account]?.loop?.settingsRevision,
+  );
+  const settingsRecovery = useStore(
+    getConsoleStore(),
+    (state) =>
+      state.gameByAccount[account]?.loop?.settingsRecovery?.required === true,
+  );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reload advice when saved settings status changes
   useEffect(() => {
     const controller = new AbortController();
     setAdvice(null);
@@ -1294,6 +1314,17 @@ function LineupAdvice({
           value.revision !== revision ||
           typeof value.message !== "string" ||
           !Array.isArray(value.candidates) ||
+          !value.candidates.every(
+            (item) =>
+              isRecord(item) &&
+              typeof item.candidateId === "string" &&
+              /^[a-f0-9]{64}$/.test(item.candidateId),
+          ) ||
+          new Set(
+            value.candidates.map((item) =>
+              isRecord(item) ? item.candidateId : null,
+            ),
+          ).size !== value.candidates.length ||
           !Array.isArray(value.warnings)
         ) {
           setError("资料已更新，请重新查看阵容建议。");
@@ -1306,14 +1337,179 @@ function LineupAdvice({
           setError("阵容建议暂时无法读取，请稍后重试。");
       });
     return () => controller.abort();
-  }, [account, snapshotId, revision, maxExp]);
+  }, [
+    account,
+    snapshotId,
+    revision,
+    maxExp,
+    liveSettingsRevision,
+    settingsRecovery,
+  ]);
   const candidates = rows(advice?.candidates);
   const selected =
     candidates.find(
-      (candidate) => JSON.stringify(candidate.formation) === selectedFormation,
+      (candidate) => candidate.candidateId === selectedCandidateId,
     ) ?? candidates[0];
   const growth = record(selected?.growth ?? advice?.growth);
   const development = record(selected?.development);
+  const candidateId =
+    typeof selected?.candidateId === "string" ? selected.candidateId : "";
+  const settingsRevision = development.settingsRevision;
+  const settingsToken =
+    typeof development.settingsToken === "string"
+      ? development.settingsToken
+      : "";
+  const planScope = JSON.stringify([
+    account,
+    snapshotId,
+    revision,
+    roleKey,
+    candidateId,
+    maxExp,
+    settingsRevision,
+    settingsToken,
+    inventoryFresh,
+    liveSettingsRevision,
+    settingsRecovery,
+  ]);
+  const visiblePlan = plan?.scope === planScope ? plan.value : null;
+  const planNames = new Map(
+    rows(record(visiblePlan?.team).heroes).map((hero) => [
+      hero.heroId,
+      show(hero.name),
+    ]),
+  );
+  const planTargets = new Map<
+    string,
+    { name: string; from: number; to: number; exp: number }
+  >();
+  for (const step of rows(visiblePlan?.steps)) {
+    if (
+      typeof step.heroId !== "string" ||
+      typeof step.from !== "number" ||
+      typeof step.to !== "number" ||
+      typeof step.exp !== "number"
+    )
+      continue;
+    const previous = planTargets.get(step.heroId);
+    if (previous) {
+      previous.to = step.to;
+      previous.exp += step.exp;
+    } else
+      planTargets.set(step.heroId, {
+        name: planNames.get(step.heroId) ?? step.heroId,
+        from: step.from,
+        to: step.to,
+        exp: step.exp,
+      });
+  }
+  const previousPlanScope = useRef(planScope);
+  useEffect(() => {
+    if (previousPlanScope.current !== planScope) {
+      previousPlanScope.current = planScope;
+      planController.current?.abort();
+      planController.current = null;
+      setPlan(null);
+      setPlanError("");
+      setPlanBusy(false);
+    }
+    return () => {
+      planController.current?.abort();
+    };
+  }, [planScope]);
+  useEffect(() => {
+    if (
+      visiblePlan?.state !== "review_only" ||
+      typeof visiblePlan.expiresAt !== "number"
+    )
+      return;
+    const expiresAt = visiblePlan.expiresAt;
+    const expire = () => {
+      if (Date.now() >= expiresAt) {
+        setPlan(null);
+        setPlanError("方案已过期，请重新生成。");
+      }
+    };
+    const timer = setTimeout(
+      expire,
+      Math.max(0, Math.min(expiresAt - Date.now() + 1, 2147483647)),
+    );
+    document.addEventListener("visibilitychange", expire);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", expire);
+    };
+  }, [visiblePlan]);
+  const settingsConflict =
+    typeof liveSettingsRevision === "number" &&
+    typeof settingsRevision === "number" &&
+    liveSettingsRevision !== settingsRevision;
+  const canPreview =
+    inventoryFresh &&
+    !settingsRecovery &&
+    !settingsConflict &&
+    !!roleKey &&
+    /^[a-f0-9]{64}$/.test(candidateId) &&
+    typeof settingsRevision === "number" &&
+    Number.isSafeInteger(settingsRevision) &&
+    settingsRevision >= 0 &&
+    /^[a-f0-9]{64}$/.test(settingsToken);
+  const previewPlan = async () => {
+    if (
+      !canPreview ||
+      typeof settingsRevision !== "number" ||
+      (planController.current && !planController.current.signal.aborted)
+    )
+      return;
+    const controller = new AbortController();
+    planController.current = controller;
+    setPlan(null);
+    setPlanError("");
+    setPlanBusy(true);
+    try {
+      const value = await createAccountRequest(account)(
+        "/api/development-plans/preview",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            candidateId,
+            snapshotId,
+            snapshotRevision: revision,
+            settingsRevision,
+            settingsToken,
+            maxExp,
+          }),
+        },
+      );
+      if (controller.signal.aborted) return;
+      const validated = parseDevelopmentPlanPreview(value, {
+        accountId: account,
+        roleKey,
+        snapshotId,
+        snapshotRevision: revision,
+        candidateId,
+        settingsRevision,
+        settingsToken,
+        maxExp,
+        now: Date.now(),
+      });
+      setPlan({ scope: planScope, value: validated });
+    } catch (error) {
+      if (!controller.signal.aborted)
+        setPlanError(
+          error instanceof ApiError
+            ? error.message
+            : "方案暂时无法读取，请更新资料后重试。",
+        );
+    } finally {
+      if (planController.current === controller) {
+        planController.current = null;
+        setPlanBusy(false);
+      }
+    }
+  };
   const names = new Map(
     rows(selected?.heroes).map((hero) => [hero.heroId, show(hero.name)]),
   );
@@ -1339,11 +1535,8 @@ function LineupAdvice({
         {candidates.map((candidate, index) => (
           <details
             className={styles.adviceCandidate}
-            key={JSON.stringify(candidate.formation)}
-            open={
-              index === 0 ||
-              JSON.stringify(candidate.formation) === selectedFormation
-            }
+            key={show(candidate.candidateId)}
+            open={index === 0 || candidate.candidateId === selectedCandidateId}
           >
             <summary>
               {index === 0 ? "首选参考" : "其他参考"} · {show(candidate.label)}
@@ -1373,7 +1566,7 @@ function LineupAdvice({
                   type="button"
                   variant="outline"
                   onClick={() =>
-                    setSelectedFormation(JSON.stringify(candidate.formation))
+                    setSelectedCandidateId(show(candidate.candidateId))
                   }
                 >
                   查看这套的培养建议
@@ -1456,6 +1649,57 @@ function LineupAdvice({
                   {limitError && <p role="alert">{limitError}</p>}
                 </form>
               </details>
+            )}
+          </section>
+        )}
+        {selected && (
+          <section className={styles.adviceGrowth} aria-label="发展方案">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!canPreview || planBusy}
+              onClick={() => void previewPlan()}
+            >
+              {planBusy ? "正在生成方案…" : "查看培养方案"}
+            </Button>
+            {!canPreview && (
+              <p>
+                {settingsRecovery
+                  ? "当前配置需要恢复后才能预览。"
+                  : settingsConflict
+                    ? "配置已变化，正在重新核对。"
+                    : "更新账号资料后即可查看可用的方案预览。"}
+              </p>
+            )}
+            {planError && <p role="alert">{planError}</p>}
+            {visiblePlan && (
+              <section aria-label="培养方案预览">
+                <h3>培养方案预览</h3>
+                {visiblePlan.state === "blocked" ? (
+                  <p>{show(visiblePlan.message)}</p>
+                ) : (
+                  <>
+                    <p>
+                      主线队伍：{show(record(visiblePlan.team).label)} ·{" "}
+                      {rows(visiblePlan.steps).length} 次等级提升
+                    </p>
+                    <p>
+                      预计使用 {show(record(visiblePlan.budget).estimatedExp)}{" "}
+                      英雄经验，至少保留{" "}
+                      {show(record(visiblePlan.budget).reserve)}。
+                    </p>
+                    {[...planTargets.entries()].map(([id, target]) => (
+                      <p key={id}>
+                        {target.name}：{target.from} 级 → {target.to} 级，预计{" "}
+                        {target.exp} 英雄经验。
+                      </p>
+                    ))}
+                    <p>
+                      本方案仅供核对；阵容绑定和托管执行尚未完成，暂不能应用或启动。
+                    </p>
+                  </>
+                )}
+              </section>
             )}
           </section>
         )}
@@ -1664,6 +1908,7 @@ function ProfileView({ account, scope }: { account: string; scope: string }) {
             account={account}
             snapshotId={model.snapshot.id}
             revision={model.snapshot.revision}
+            roleKey={model.snapshot.identity?.roleKey ?? ""}
             inventoryFresh={profileStatus(groups?.inventory, clock) === "fresh"}
           />
         ) : (

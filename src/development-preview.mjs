@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 // This is a read-only explanation of a possible future configuration, never an application payload.
 const fields = [
   ['loop.heroes', '挂机中检查英雄养成', true],
@@ -17,11 +19,18 @@ const fields = [
 ];
 const get = (obj, path) => path.split('.').reduce((value, key) => value?.[key], obj);
 
+export function developmentSettingsToken(entry) {
+  if (!entry?.settings || !Number.isSafeInteger(entry.revision) || entry.revision < 0 ||
+      entry.revision === 0 && (typeof entry.baseRevision !== 'string' || !/^[a-f0-9]{64}$/.test(entry.baseRevision))) return null;
+  return createHash('sha256').update(JSON.stringify([entry.revision, entry.baseRevision ?? null, entry.settings])).digest('hex');
+}
+
 export function developmentPreview(profile, candidate, entry) {
   const result = { state: 'waiting', message: '', changes: [], blockers: [], scope: '主线队伍等级培养',
     accountId: profile?.account?.id ?? null, snapshotId: profile?.snapshot?.id ?? null,
-    snapshotRevision: profile?.snapshot?.revision ?? null, settingsRevision: null };
-  if (!candidate?.heroes?.length || !entry?.settings || !Number.isSafeInteger(entry.revision) || entry.revision < 1 || entry.recovery?.required) {
+    snapshotRevision: profile?.snapshot?.revision ?? null, settingsRevision: null, settingsToken: null };
+  const settingsToken = developmentSettingsToken(entry);
+  if (!candidate?.heroes?.length || !settingsToken || entry.recovery?.required) {
     result.message = '当前已保存配置尚未完整确认，暂不能比较配置变化。'; return result;
   }
   const ids = candidate.heroes.map(hero => hero.heroId);
@@ -33,6 +42,7 @@ export function developmentPreview(profile, candidate, entry) {
     result.message = '队伍或已保存配置不完整，暂不能比较配置变化。'; return result;
   }
   result.settingsRevision = entry.revision;
+  result.settingsToken = settingsToken;
   const proposed = [...fields, ['heroes.heroIds', '培养英雄名单', ids]];
   result.changes = proposed.flatMap(([path, label, after]) => {
     const before = get(settings, path);

@@ -2,7 +2,7 @@
 // This expands a checked level estimate into individually budgeted operations.
 export function compileDevelopmentSteps({ profile, candidate, config, settingsRevision, now = Date.now() }) {
   const groups = profile?.snapshot?.groups, growth = candidate?.growth;
-  if (!Number.isSafeInteger(now) || now < 0 || !Number.isSafeInteger(settingsRevision) || settingsRevision < 1 ||
+  if (!Number.isSafeInteger(now) || now < 0 || !Number.isSafeInteger(settingsRevision) || settingsRevision < 0 ||
       !['heroes', 'lineup', 'inventory'].every(key => groups?.[key]?.status === 'fresh' &&
         Number.isSafeInteger(groups[key].expiresAt) && groups[key].expiresAt > now)) throw new Error('角色资料已过期，请重新读取');
   if (!Number.isSafeInteger(profile?.identity?.level) || profile.identity.level < 1 ||

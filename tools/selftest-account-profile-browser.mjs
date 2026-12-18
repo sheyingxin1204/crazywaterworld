@@ -60,7 +60,7 @@ const accounts = ['a', 'b'].map((id, index) => ({
   automation: { enabled: false, autoStart: false },
 }));
 const endpoint = '/api/account-profile';
-const refreshPath = endpoint + '/refresh', statusPath = endpoint + '/refresh-status';
+const refreshPath = endpoint + '/refresh', statusPath = endpoint + '/refresh-status', previewPath = '/api/development-plans/preview';
 const output = path.resolve('output/account-profile');
 const executablePath = [process.env.CW_BROWSER_TEST_EXECUTABLE, chromium.executablePath(),
   'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
@@ -166,7 +166,7 @@ try {
     saveAutomationSettings('a', existingSettings.settings, { revision: existingSettings.revision });
     const app = createConsole({ port: 0, protocol, resourceUpdates: false });
     const gates = new Set(), routeJobs = new Set(), clients = new Map();
-    const browserRequests = [], profileReplies = [], serverWrites = [], errors = [], routeErrors = [], external = [];
+    const browserRequests = [], profileReplies = [], planReplies = [], serverWrites = [], errors = [], routeErrors = [], external = [];
     try {
       const base = await app.listen(), origin = new URL(base).origin;
       // Setup only: never use this helper to enter, read or refresh the profile under test.
@@ -202,7 +202,7 @@ try {
         const original = window.fetch.bind(window); window.__profileFetchAudit = [];
         window.fetch = (input, init) => {
           const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, location.href);
-          if (url.pathname.startsWith('/api/account-profile')) {
+          if (url.pathname.startsWith('/api/account-profile') || url.pathname === '/api/development-plans/preview') {
             const signal = init?.signal || (input instanceof Request ? input.signal : null);
             const row = { path: url.pathname, account: url.searchParams.get('account'), taskId: url.searchParams.get('taskId'), method: init?.method || 'GET', signal: Boolean(signal), aborted: Boolean(signal?.aborted) };
             window.__profileFetchAudit.push(row); signal?.addEventListener('abort', () => { row.aborted = true; }, { once: true });
@@ -235,6 +235,17 @@ try {
               if (hold && /ERR_ABORTED|NS_BINDING_ABORTED/.test(request.failure()?.errorText || '')) row.aborted = true;
               else throw error;
             }
+            finally { hold?.done.resolve(); }
+            return;
+          }
+          if (url.pathname === previewPath && request.method() === 'POST') {
+            const response = await route.fetch();
+            const row = { status: response.status(), account: url.searchParams.get('account'), data: await response.json() };
+            planReplies.push(row);
+            const hold = [...gates].find(candidate => !candidate.used && candidate.path === url.pathname && candidate.account === row.account);
+            if (hold) { hold.used = true; hold.entered.resolve(row); await hold.release.promise; }
+            try { await route.fulfill({ response }); }
+            catch (error) { if (!hold || !/ERR_ABORTED|NS_BINDING_ABORTED/.test(request.failure()?.errorText || '')) throw error; }
             finally { hold?.done.resolve(); }
             return;
           }
@@ -415,6 +426,61 @@ try {
       await root.getByText(/甲专属船长：42 级 → 50 级/).waitFor();
       assert.equal(posts().length, beforeChoicePosts, '经验上限预览不保存设置');
       assert.equal(gameCount(), beforeChoiceGame, '经验上限预览不读取或操作游戏');
+      const beforePlanFiles = localSettings(), beforePlanGame = gameCount();
+      await root.getByRole('button', { name: '查看培养方案' }).click();
+      const planRegion = root.getByRole('region', { name: '培养方案预览' });
+      await planRegion.getByText(/预计使用 80 英雄经验，至少保留 20/).waitFor();
+      assert.match(await planRegion.innerText(), /8 次等级提升/);
+      await planRegion.getByText(/甲专属船长：42 级 → 50 级，预计 80 英雄经验/).waitFor();
+      assert.match(await planRegion.innerText(), /暂不能应用或启动/);
+      const pageTime = await page.evaluate(() => Date.now()), planExpiry = planReplies.at(-1).data.expiresAt;
+      assert(Number.isSafeInteger(planExpiry) && planExpiry > pageTime);
+      await page.clock.setSystemTime(planExpiry + 1);
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await root.getByText('方案已过期，请重新生成。').waitFor();
+      assert.equal(await root.getByRole('region', { name: '培养方案预览' }).count(), 0, '过期方案不能继续显示');
+      await page.clock.setSystemTime(pageTime);
+      await root.getByRole('button', { name: '查看培养方案' }).click();
+      await planRegion.getByText(/预计使用 80 英雄经验，至少保留 20/).waitFor();
+      if (width === 320 || width === 1440) await planRegion.screenshot({ path: path.join(output, 'growth-plan-preview-' + width + '.png'), animations: 'disabled' });
+      assert.equal(gameCount(), beforePlanGame, '生成方案不查询或操作游戏');
+      assert.deepEqual(localSettings(), beforePlanFiles, '生成方案不保存配置或账本');
+      assert.equal(fs.existsSync(path.join(directory, 'development-plans')), false);
+      const liveRevision = loadAutomationSettings('a').revision;
+      assert(Number.isSafeInteger(liveRevision), '需要保存版本以模拟跨窗口变化');
+      const updateRevision = value => page.evaluate(revision => {
+        const store = window.cwConsoleStore, state = store.getState(), current = state.gameByAccount.a ?? {};
+        store.setState({ gameByAccount: { ...state.gameByAccount, a: { ...current, loop: { ...current.loop, settingsRevision: revision } } } });
+      }, value);
+      await updateRevision(liveRevision + 1);
+      await planRegion.waitFor({ state: 'detached' });
+      await page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent.trim() === '查看培养方案' && button.disabled));
+      await updateRevision(liveRevision);
+      await page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent.trim() === '查看培养方案' && !button.disabled));
+      await root.getByRole('button', { name: '查看培养方案' }).click();
+      await planRegion.getByText(/预计使用 80 英雄经验，至少保留 20/).waitFor();
+      const delayedSelection = holdResponse(previewPath, 'a'), selectionAudit = await auditLength();
+      await root.getByRole('button', { name: '查看培养方案' }).click();
+      assert.equal((await bounded(delayedSelection.entered.promise, '必须真的发出待切换队伍的方案请求')).status, 200);
+      if (!(await alternate.evaluate(node => node.open))) await alternate.locator('summary').click();
+      await alternate.getByRole('button', { name: '查看这套的培养建议' }).click();
+      await root.getByText('队员等级尚未确认，请更新英雄资料。').waitFor();
+      await assertAborted(selectionAudit, previewPath, 'a'); delayedSelection.release.resolve();
+      await bounded(delayedSelection.done.promise, '迟到的旧队伍方案响应没有结束');
+      assert.equal(await root.getByRole('region', { name: '培养方案预览' }).count(), 0, '换队伍立即隐藏旧方案');
+      await root.getByRole('button', { name: '查看培养方案' }).click();
+      await root.getByRole('region', { name: '培养方案预览' }).getByText('队员等级尚未确认，请更新英雄资料。').waitFor();
+      assert.equal(gameCount(), beforePlanGame, '资料不足的方案预览也不能操作游戏');
+      await primary.getByRole('button', { name: '查看这套的培养建议' }).click();
+      await root.getByText(/甲专属船长：42 级 → 50 级/).waitFor();
+      const delayedPlan = holdResponse(previewPath, 'a'), delayedAudit = await auditLength();
+      await root.getByRole('button', { name: '查看培养方案' }).click();
+      const delayedPlanRow = await bounded(delayedPlan.entered.promise, '必须真的发出旧账号方案预览');
+      assert.equal(delayedPlanRow.status, 200); assert.equal(delayedPlanRow.account, 'a');
+      await switchProfile('b'); await assertAborted(delayedAudit, previewPath, 'a'); delayedPlan.release.resolve();
+      await bounded(delayedPlan.done.promise, '迟到方案响应没有完成释放');
+      assert.equal(await root.getByRole('region', { name: '培养方案预览' }).count(), 0, '旧账号方案不能显示在新账号');
+      await switchProfile('a'); await root.getByText(/甲专属船长：42 级 → 50 级/).waitFor();
       const development = root.locator('details').filter({ has: page.locator('summary', { hasText: '查看托管前需要调整什么' }) });
       if (!(await development.evaluate(node => node.open))) await development.locator('summary').click();
       await development.getByText(/以下是按当前建议推算的配置变化/).waitFor();
@@ -663,7 +729,7 @@ try {
       assert(profileTraffic.every(row => ['a', 'b'].includes(row.account)), '资料每个HTTP请求必须显式绑定账号');
       assert(profileTraffic.every(row => row.path === endpoint && row.method === 'GET' || row.path === refreshPath && row.method === 'POST' || row.path === statusPath && row.method === 'GET' && row.taskId), '资料页只能使用三路约定API');
       assert.equal(posts().length, 8, '全组甲/乙、甲失败/重试、缺失海兽和三个生命周期任务恰好八次显式更新');
-      const allowedWrites = new Set([refreshPath, '/api/accounts/active']);
+      const allowedWrites = new Set([refreshPath, '/api/accounts/active', previewPath]);
       assert.deepEqual(browserRequests.filter(row => row.method !== 'GET' && !allowedWrites.has(row.path)), []);
       assert.deepEqual(serverWrites.filter(row => !allowedWrites.has(row.path)), []);
       assert.equal(serverWrites.filter(row => row.path === refreshPath).length, 8, '真实后端不能收到重复POST');
