@@ -107,6 +107,7 @@ function installClient(app, id) {
           AllItemRequest: { items: [{ itemId: 'iron', num: id === 'a' ? { low: 5, high: 2097152, unsigned: false } : '222' }, { itemId: 'empty', num: '0' }] },
           AllResourceRequest: { list: [{ res: 1, amount: id === 'a' ? exact.power : '333' }] },
           MainTaskInfoRequest: { task: { taskId: id === 'a' ? 1001 : 1002, progress: '3' } },
+          OnWaterRequest: { building: [{ buildingId: '1农田', level: 3 }] },
           EquipsRequest: { equip: [{ uid: '9007199254741001', equipId: 'test-gear', level: 3, star: 1 }] },
           AllPetRequest: { pets: [{ uid: id === 'a' ? '9007199254740997' : '9007199254741997', petId: 'test-pet', level: 5, star: 2 }] },
           TrialRaidInfoRequest: { raid: { raidId: 2, passedStage: 3, buySweepTimes: 0, sweepTimes: 2 } },
@@ -230,7 +231,7 @@ try {
       const gameCount = () => [...clients.values()].reduce((count, fixture) => count + fixture.client.calls.length, 0);
       async function accountReady(id) {
         await root.locator('[data-profile-account="' + id + '"]').waitFor();
-        await group('identity').waitFor(); assert.equal(await root.locator('[data-profile-group]').count(), 7);
+        await group('identity').waitFor(); assert.equal(await root.locator('[data-profile-group]').count(), 8);
       }
       async function cacheByUi(id, action) {
         const start = profileReplies.length, postCount = posts().length, count = gameCount();

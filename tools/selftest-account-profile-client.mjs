@@ -61,6 +61,7 @@ const replies = {
   AllItemRequest: { items: [{ itemId: "iron", num: uid }] },
   AllResourceRequest: { list: [{ res: 1, amount: "0" }] },
   MainTaskInfoRequest: { task: { taskId: 101, progress: uid } },
+  OnWaterRequest: { building: [{ buildingId: "1农田", level: 3 }] },
   EquipsRequest: {
     equip: [
       { uid: "9007199254741001", equipId: "test-gear", level: 3, star: 1 },
@@ -175,7 +176,7 @@ try {
     await service.drain(account.id);
     complete = parse(service.get(account.id));
     assert.equal(complete.task.status, "completed");
-    assert.equal(complete.task.completed, 7);
+    assert.equal(complete.task.completed, 8);
     assert.equal(complete.identity.playerId, uid);
     assert.equal(complete.identity.loginWorldId, "0");
     assert.equal(complete.snapshot.groups.identity.readAt, observedAt);
@@ -200,7 +201,7 @@ try {
       2001,
     );
     assert.equal(complete.snapshot.groups.identity.data.vipLevel, 0);
-    assert.equal(requests.length, 9);
+    assert.equal(requests.length, 10);
   });
   await test("拒绝跨账号、角色、代次、损坏任务和伪fresh，而不是默认为0", () => {
     const invalid = (mutate) => {

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 
-export const PROFILE_GROUPS = Object.freeze(['identity', 'heroes', 'lineup', 'pets', 'equipment', 'inventory', 'progression']);
+export const PROFILE_GROUPS = Object.freeze(['identity', 'heroes', 'lineup', 'pets', 'equipment', 'base', 'inventory', 'progression']);
 export const PROFILE_TTL_MS = 60_000;
 export const PROFILE_REFRESH_INTERVAL_MS = 2_000;
 // Explicit pure reads only: game.mjs ENTRY_QUERIES, saved-lineups.mjs
@@ -11,6 +11,7 @@ export const PROFILE_READ_REQUESTS = Object.freeze({
   MyFormationPresetRequest: 'MyFormationPresetResponse',
   AllPetRequest: 'AllPetResponse',
   EquipsRequest: 'EquipsResponse',
+  OnWaterRequest: 'OnWaterResponse',
   AllItemRequest: 'AllItemResponse',
   AllResourceRequest: 'AllResourceResponse',
   MainTaskInfoRequest: 'MainTaskInfoResponse',
@@ -19,7 +20,7 @@ export const PROFILE_READ_REQUESTS = Object.freeze({
 const GROUP_REQUESTS = Object.freeze({
   identity: [], heroes: ['AllHeroRequest'],
   lineup: ['GetFormationRequest', 'MyFormationPresetRequest'],
-  pets: ['AllPetRequest'], equipment: ['EquipsRequest'],
+  pets: ['AllPetRequest'], equipment: ['EquipsRequest'], base: ['OnWaterRequest'],
   inventory: ['AllItemRequest', 'AllResourceRequest'],
   progression: ['MainTaskInfoRequest'],
 });
@@ -175,6 +176,24 @@ function projectEquipment(reply, config, observedAt) {
       star: number(ownField(item, 'star')) };
   }), item => item.uid);
   return { count: items.length, items, source: 'game', observedAt };
+}
+function projectBase(reply, observedAt) {
+  const buildings = unique(list(ownField(reply, 'building')).map(building => {
+    const buildingId = identifier(ownField(building, 'buildingId'));
+    const farm = ownField(building, 'farm'), factory = ownField(building, 'factory');
+    const queue = ownField(factory, 'factoryQ');
+    const finished = ownField(factory, 'finishedProducts');
+    return {
+      buildingId, level: number(ownField(building, 'level')),
+      buildFinishTime: profileInteger(ownField(building, 'buildFinishTime'), { zero: true }),
+      farm: farm == null ? null : { productId: text(ownField(farm, 'productId')), ripeTime: profileInteger(ownField(farm, 'ripeTime'), { zero: true }) },
+      factory: factory == null ? null : {
+        queue: queue == null ? null : list(queue).map(job => ({ productId: text(ownField(job, 'productId')), index: number(ownField(job, 'idx')), finishTime: profileInteger(ownField(job, 'finishTime'), { zero: true }) })),
+        finished: finished == null ? null : list(finished).map(item => ({ itemId: text(ownField(item, 'id')), quantity: profileInteger(ownField(item, 'num'), { zero: true }) })),
+      },
+    };
+  }), building => building.buildingId);
+  return { count: buildings.length, buildings, source: 'game', observedAt };
 }
 function projectInventory(itemsReply, resourcesReply, config, observedAt) {
   // Existing game.mjs reads AllItemResponse.items[].num and AllResourceResponse.list[].amount.
@@ -357,6 +376,10 @@ export function createAccountProfile({ getContext, schedule, now = Date.now, ttl
         throw new ProfileError('equipment_locked', '英雄装备在 ' + requiredLevel + ' 级开放', { status: 'locked' });
       const reply = await request('EquipsRequest'), readAt = now();
       return { data: projectEquipment(reply, context.config, readAt), readAt, kind: 'game' };
+    }
+    if (key === 'base') {
+      const reply = await request('OnWaterRequest'), readAt = now();
+      return { data: projectBase(reply, readAt), readAt, kind: 'game' };
     }
     if (key === 'inventory') {
       const items = await request('AllItemRequest'), resources = await request('AllResourceRequest'), readAt = now();

@@ -41,6 +41,7 @@ const titles: Record<ProfileGroupId, string> = {
   lineup: "当前主线阵容",
   pets: "海兽",
   equipment: "装备",
+  base: "基地",
   inventory: "库存",
   progression: "主线与已知进度",
 };
@@ -57,6 +58,11 @@ const show = (value: unknown): string =>
       : "未知";
 const time = (value: unknown) =>
   typeof value === "number" ? formatGameTime(value) || "未知" : "未知";
+const gameSeconds = (value: unknown) => {
+  if (value === "0") return "无";
+  if (typeof value !== "string" || !/^\d{1,12}$/.test(value)) return "未知";
+  return formatGameTime(Number(value) * 1000) || "未知";
+};
 const record = (value: unknown): Record<string, unknown> =>
   isRecord(value) ? value : {};
 const rows = (value: unknown): Record<string, unknown>[] =>
@@ -433,6 +439,50 @@ function GroupDetails({
         />
       </>
     );
+  if (id === "base")
+    return (
+      <>
+        <p>展示游戏返回的建筑、生产队列和农田状态。未返回的状态显示为未知。</p>
+        <DataTable
+          title="建筑"
+          headings={[
+            "建筑编号",
+            "等级",
+            "施工结束时间",
+            "农田作物",
+            "生产队列 / 待收种类",
+          ]}
+          data={rows(data.buildings).map((building) => {
+            const factory = record(building.factory);
+            return {
+              key: show(building.buildingId),
+              cells: [
+                show(building.buildingId),
+                show(building.level),
+                gameSeconds(building.buildFinishTime),
+                show(record(building.farm).productId),
+                `${Array.isArray(factory.queue) ? factory.queue.length : "未知"} / ${Array.isArray(factory.finished) ? factory.finished.length : "未知"}`,
+              ],
+            };
+          })}
+        />
+        <DataTable
+          title="生产队列"
+          headings={["建筑", "队列位置", "产物", "预计完成时间"]}
+          data={rows(data.buildings).flatMap((building) =>
+            rows(record(building.factory).queue).map((job, index) => ({
+              key: `${show(building.buildingId)}-${index}`,
+              cells: [
+                show(building.buildingId),
+                show(job.index),
+                show(job.productId),
+                gameSeconds(job.finishTime),
+              ],
+            })),
+          )}
+        />
+      </>
+    );
   if (id === "inventory")
     return (
       <>
@@ -640,7 +690,7 @@ function ProfileView({ account, scope }: { account: string; scope: string }) {
             <h2>只读账号资料</h2>
           </CardTitle>
           <CardDescription>
-            {model?.account?.label ?? "当前账号"} · 本批接入 7 组，能力目录其余
+            {model?.account?.label ?? "当前账号"} · 本批接入 8 组，能力目录其余
             11 组尚未接入
           </CardDescription>
         </CardHeader>
@@ -695,7 +745,7 @@ function ProfileView({ account, scope }: { account: string; scope: string }) {
             {pending && !model && <p>正在查看资料缓存…</p>}
             {model && (
               <p>
-                有资料 {hasData} / 7 组 · 有效期内{" "}
+                有资料 {hasData} / 8 组 · 有效期内{" "}
                 {statuses.filter((status) => status === "fresh").length} 组 ·
                 失败 {statuses.filter((status) => status === "failed").length}{" "}
                 组
