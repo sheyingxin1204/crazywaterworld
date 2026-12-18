@@ -61,6 +61,11 @@ const replies = {
   AllItemRequest: { items: [{ itemId: "iron", num: uid }] },
   AllResourceRequest: { list: [{ res: 1, amount: "0" }] },
   MainTaskInfoRequest: { task: { taskId: 101, progress: uid } },
+  EquipsRequest: {
+    equip: [
+      { uid: "9007199254741001", equipId: "test-gear", level: 3, star: 1 },
+    ],
+  },
   AllPetRequest: {
     pets: [{ uid: "9007199254740997", petId: "test-pet", level: 5, star: 2 }],
   },
@@ -86,6 +91,7 @@ const session = { generation: 1, player, client, paused: false };
 const config = {
   version: "fixture-v1",
   tables: {
+    ModuleOpenCfg: { data: [{ moduleId: "英雄装备", playerLevel: 16 }] },
     HeroCfg: {
       data: [
         {
@@ -169,7 +175,7 @@ try {
     await service.drain(account.id);
     complete = parse(service.get(account.id));
     assert.equal(complete.task.status, "completed");
-    assert.equal(complete.task.completed, 6);
+    assert.equal(complete.task.completed, 7);
     assert.equal(complete.identity.playerId, uid);
     assert.equal(complete.identity.loginWorldId, "0");
     assert.equal(complete.snapshot.groups.identity.readAt, observedAt);
@@ -194,7 +200,7 @@ try {
       2001,
     );
     assert.equal(complete.snapshot.groups.identity.data.vipLevel, 0);
-    assert.equal(requests.length, 8);
+    assert.equal(requests.length, 9);
   });
   await test("拒绝跨账号、角色、代次、损坏任务和伪fresh，而不是默认为0", () => {
     const invalid = (mutate) => {

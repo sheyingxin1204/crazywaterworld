@@ -40,6 +40,7 @@ const titles: Record<ProfileGroupId, string> = {
   heroes: "英雄",
   lineup: "当前主线阵容",
   pets: "海兽",
+  equipment: "装备",
   inventory: "库存",
   progression: "主线与已知进度",
 };
@@ -413,6 +414,25 @@ function GroupDetails({
         }))}
       />
     );
+  if (id === "equipment")
+    return (
+      <>
+        <p>装备实例来自游戏读取，穿戴归属需在英雄装备页核对。</p>
+        <DataTable
+          title="装备"
+          headings={["装备 / 编号", "UID", "类型 / 品质", "等级 / 星级"]}
+          data={rows(data.items).map((item) => ({
+            key: show(item.uid),
+            cells: [
+              `${show(item.name)} · ${show(item.equipId)}`,
+              show(item.uid),
+              `${show(item.type)} / ${show(item.qualityIndex)}`,
+              `${show(item.level)} / ${show(item.star)}`,
+            ],
+          }))}
+        />
+      </>
+    );
   if (id === "inventory")
     return (
       <>
@@ -620,7 +640,7 @@ function ProfileView({ account, scope }: { account: string; scope: string }) {
             <h2>只读账号资料</h2>
           </CardTitle>
           <CardDescription>
-            {model?.account?.label ?? "当前账号"} · 本批接入 6 组，能力目录其余
+            {model?.account?.label ?? "当前账号"} · 本批接入 7 组，能力目录其余
             11 组尚未接入
           </CardDescription>
         </CardHeader>
@@ -675,7 +695,7 @@ function ProfileView({ account, scope }: { account: string; scope: string }) {
             {pending && !model && <p>正在查看资料缓存…</p>}
             {model && (
               <p>
-                有资料 {hasData} / 6 组 · 有效期内{" "}
+                有资料 {hasData} / 7 组 · 有效期内{" "}
                 {statuses.filter((status) => status === "fresh").length} 组 ·
                 失败 {statuses.filter((status) => status === "failed").length}{" "}
                 组

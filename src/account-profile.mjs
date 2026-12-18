@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 
-export const PROFILE_GROUPS = Object.freeze(['identity', 'heroes', 'lineup', 'pets', 'inventory', 'progression']);
+export const PROFILE_GROUPS = Object.freeze(['identity', 'heroes', 'lineup', 'pets', 'equipment', 'inventory', 'progression']);
 export const PROFILE_TTL_MS = 60_000;
 export const PROFILE_REFRESH_INTERVAL_MS = 2_000;
 // Explicit pure reads only: game.mjs ENTRY_QUERIES, saved-lineups.mjs
@@ -10,6 +10,7 @@ export const PROFILE_READ_REQUESTS = Object.freeze({
   GetFormationRequest: 'GetFormationResponse',
   MyFormationPresetRequest: 'MyFormationPresetResponse',
   AllPetRequest: 'AllPetResponse',
+  EquipsRequest: 'EquipsResponse',
   AllItemRequest: 'AllItemResponse',
   AllResourceRequest: 'AllResourceResponse',
   MainTaskInfoRequest: 'MainTaskInfoResponse',
@@ -18,7 +19,7 @@ export const PROFILE_READ_REQUESTS = Object.freeze({
 const GROUP_REQUESTS = Object.freeze({
   identity: [], heroes: ['AllHeroRequest'],
   lineup: ['GetFormationRequest', 'MyFormationPresetRequest'],
-  pets: ['AllPetRequest'],
+  pets: ['AllPetRequest'], equipment: ['EquipsRequest'],
   inventory: ['AllItemRequest', 'AllResourceRequest'],
   progression: ['MainTaskInfoRequest'],
 });
@@ -162,6 +163,18 @@ function projectPets(reply, config, observedAt) {
       star: number(ownField(pet, 'star')) };
   }), pet => pet.uid);
   return { count: pets.length, pets, source: 'game', observedAt };
+}
+function projectEquipment(reply, config, observedAt) {
+  const definitions = new Map(rows(config, 'EquipCfg').map(row => [row.id, row]));
+  const items = unique(list(ownField(reply, 'equip')).map(item => {
+    const uid = profileInteger(ownField(item, 'uid'));
+    if (!uid) throw invalid();
+    const equipId = identifier(ownField(item, 'equipId')), definition = definitions.get(equipId);
+    return { uid, equipId, name: text(definition?.name) || equipId, type: text(definition?.type),
+      qualityIndex: number(definition?.qualityIndex), level: number(ownField(item, 'level')),
+      star: number(ownField(item, 'star')) };
+  }), item => item.uid);
+  return { count: items.length, items, source: 'game', observedAt };
 }
 function projectInventory(itemsReply, resourcesReply, config, observedAt) {
   // Existing game.mjs reads AllItemResponse.items[].num and AllResourceResponse.list[].amount.
@@ -334,6 +347,16 @@ export function createAccountProfile({ getContext, schedule, now = Date.now, ttl
     if (key === 'pets') {
       const reply = await request('AllPetRequest'), readAt = now();
       return { data: projectPets(reply, context.config, readAt), readAt, kind: 'game' };
+    }
+    if (key === 'equipment') {
+      const requiredLevel = rows(context.config, 'ModuleOpenCfg').find(row => row.moduleId === '英雄装备')?.playerLevel;
+      const playerLevel = number(ownField(player, 'level'));
+      if (!Number.isSafeInteger(requiredLevel) || requiredLevel < 1 || playerLevel === null)
+        throw new ProfileError('equipment_unlock_unknown', '无法确认英雄装备开放条件', { status: 'unsupported' });
+      if (playerLevel < requiredLevel)
+        throw new ProfileError('equipment_locked', '英雄装备在 ' + requiredLevel + ' 级开放', { status: 'locked' });
+      const reply = await request('EquipsRequest'), readAt = now();
+      return { data: projectEquipment(reply, context.config, readAt), readAt, kind: 'game' };
     }
     if (key === 'inventory') {
       const items = await request('AllItemRequest'), resources = await request('AllResourceRequest'), readAt = now();

@@ -16,6 +16,7 @@ process.env.CW_RESOURCE_DIR = path.join(directory, 'resources');
 process.env.CW_PROTO_BUNDLE = path.join(directory, 'no-real-game-protocol.js');
 process.env.CW_RESOURCE_AUTO_UPDATE = '0';
 const tables = {
+  ModuleOpenCfg: [{ moduleId: '英雄装备', playerLevel: 16 }],
   HeroCfg: [
     { id: 'a-captain', name: '甲专属船长', quality: 'SR', career: '辅助', faction: '海洋' },
     { id: 'b-captain', name: '乙专属船长', quality: 'SSR', career: '输出', faction: '海洋' },
@@ -106,6 +107,7 @@ function installClient(app, id) {
           AllItemRequest: { items: [{ itemId: 'iron', num: id === 'a' ? { low: 5, high: 2097152, unsigned: false } : '222' }, { itemId: 'empty', num: '0' }] },
           AllResourceRequest: { list: [{ res: 1, amount: id === 'a' ? exact.power : '333' }] },
           MainTaskInfoRequest: { task: { taskId: id === 'a' ? 1001 : 1002, progress: '3' } },
+          EquipsRequest: { equip: [{ uid: '9007199254741001', equipId: 'test-gear', level: 3, star: 1 }] },
           AllPetRequest: { pets: [{ uid: id === 'a' ? '9007199254740997' : '9007199254741997', petId: 'test-pet', level: 5, star: 2 }] },
           TrialRaidInfoRequest: { raid: { raidId: 2, passedStage: 3, buySweepTimes: 0, sweepTimes: 2 } },
         };
@@ -228,7 +230,7 @@ try {
       const gameCount = () => [...clients.values()].reduce((count, fixture) => count + fixture.client.calls.length, 0);
       async function accountReady(id) {
         await root.locator('[data-profile-account="' + id + '"]').waitFor();
-        await group('identity').waitFor(); assert.equal(await root.locator('[data-profile-group]').count(), 6);
+        await group('identity').waitFor(); assert.equal(await root.locator('[data-profile-group]').count(), 7);
       }
       async function cacheByUi(id, action) {
         const start = profileReplies.length, postCount = posts().length, count = gameCount();

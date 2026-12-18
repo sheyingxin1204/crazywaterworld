@@ -5,6 +5,7 @@ export const profileGroups = [
   "heroes",
   "lineup",
   "pets",
+  "equipment",
   "inventory",
   "progression",
 ] as const;
@@ -184,6 +185,21 @@ function dataValid(id: ProfileGroupId, data: Record<string, unknown>): boolean {
           nullableString(pet.quality) &&
           nullableInteger(pet.level) &&
           nullableInteger(pet.star),
+      )
+    );
+  if (id === "equipment")
+    return (
+      records(data.items) &&
+      data.count === data.items.length &&
+      data.items.every(
+        (item) =>
+          exactId(item.uid) &&
+          identifier(item.equipId) &&
+          typeof item.name === "string" &&
+          nullableString(item.type) &&
+          nullableInteger(item.qualityIndex) &&
+          nullableInteger(item.level) &&
+          nullableInteger(item.star),
       )
     );
   if (id === "inventory")

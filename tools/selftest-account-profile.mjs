@@ -12,6 +12,7 @@ const responses = {
   AllItemRequest: { items: [{ itemId: 'iron', num: { low: 1, high: 2097152, unsigned: false }, internal: 'secret-item' }] },
   AllResourceRequest: { list: [{ res: 1, amount: '9007199254740995' }] },
   MainTaskInfoRequest: { task: { taskId: 1001, progress: '9007199254740995' } },
+  EquipsRequest: { equip: [{ uid: '9007199254741001', equipId: 'test-gear', level: 3, star: 1 }] },
   AllPetRequest: { pets: [{ uid: '9007199254740997', petId: 'test-pet', level: 5, star: 2 }] },
   TrialRaidInfoRequest: { raid: { raidId: 2, passedStage: 3, buySweepTimes: 1, sweepTimes: 2 } },
 };
@@ -22,6 +23,7 @@ function fixture(options = {}) {
   const state = { time: 1_700_000_000_000, observedAt: 1_700_000_000_000, requests: [], pending: 0, maxPending: 0, scheduled: 0, hook: null, scheduleHook: null, closed: false };
   const account = { id: 'profile-a', label: '测试账号', roleId: originalPlayerId, url: 'ws://fixture.invalid/secret-url', login: { worldId: 12, token: 'secret-token', eworldParams: { openId: 'secret-openid' } }, loginFrameHex: 'secret-frame' };
   state.config = { version: 'fixture-v1', tables: {
+    ModuleOpenCfg: { data: [{ moduleId: '英雄装备', playerLevel: 16 }] },
     HeroCfg: { data: [{ id: 'captain', name: '测试船长', quality: 'SR', career: '辅助', faction: '海洋' }] },
     FormationHeroNumCfg: { data: [{ mainlineStage: 0, heroNum: 3 }, { mainlineStage: 20, heroNum: 4 }] },
     TrialRaidCfg: { data: [{ raidId: 2, title: '开放试炼' }, { raidId: 3, title: '未开放试炼' }] },
@@ -76,7 +78,7 @@ assert.equal(profileInteger(-1, { zero: true }), null); assert.equal(profileInte
   const initial = f.service.get(f.account.id); assert.equal(f.state.requests.length, 0); assert.equal(initial.identity.playerId, originalPlayerId);
   assert(PROFILE_GROUPS.every(key => initial.snapshot.groups[key].status === 'pending'));
   const view = await f.refresh();
-  assert.equal(view.task.status, 'completed'); assert.equal(view.task.completed, 6); assert.deepEqual(view.task.completedGroups, PROFILE_GROUPS);
+  assert.equal(view.task.status, 'completed'); assert.equal(view.task.completed, 7); assert.deepEqual(view.task.completedGroups, PROFILE_GROUPS);
   assert.equal(view.snapshot.atomic, false); assert(view.snapshot.finishedAt >= view.snapshot.startedAt);
   for (const key of PROFILE_GROUPS) assert.equal(view.snapshot.groups[key].status, 'fresh', key);
   const groups = view.snapshot.groups;
@@ -89,8 +91,8 @@ assert.equal(profileInteger(-1, { zero: true }), null); assert.equal(profileInte
   assert.equal(groups.inventory.data.reservationStatus, 'not_included');
   assert.equal(groups.progression.data.mainline.stage, 25); assert.equal(groups.progression.data.mainTask.taskId, '1001');
   assert.equal(groups.progression.data.trials[0].passedStage, 3); assert.equal(groups.progression.data.trials[1].status, 'locked'); assert.equal(groups.progression.data.trials[1].passedStage, null);
-  assert.deepEqual(f.state.requests.map(item => item.name), ['AllHeroRequest', 'GetFormationRequest', 'MyFormationPresetRequest', 'AllPetRequest', 'AllItemRequest', 'AllResourceRequest', 'MainTaskInfoRequest', 'TrialRaidInfoRequest']);
-  assert.equal(f.state.maxPending, 1); assert.equal(f.state.scheduled, 6);
+  assert.deepEqual(f.state.requests.map(item => item.name), ['AllHeroRequest', 'GetFormationRequest', 'MyFormationPresetRequest', 'AllPetRequest', 'EquipsRequest', 'AllItemRequest', 'AllResourceRequest', 'MainTaskInfoRequest', 'TrialRaidInfoRequest']);
+  assert.equal(f.state.maxPending, 1); assert.equal(f.state.scheduled, 7);
   const serialized = JSON.stringify(view); for (const secret of ['secret-token', 'secret-openid', 'secret-frame', 'secret-player', 'secret-equipment', 'secret-item', 'secret-url']) assert(!serialized.includes(secret), secret);
   // Returned envelopes must not give callers mutable access to the cache.
   view.snapshot.groups.heroes.data.heroes.length = 0; assert.equal(f.service.get(f.account.id).snapshot.groups.heroes.data.count, 1); assert.equal(f.service.get(f.account.id).snapshot.groups.heroes.data.heroes.length, 1);
@@ -113,9 +115,26 @@ assert.equal(profileInteger(-1, { zero: true }), null); assert.equal(profileInte
   assert.equal(f.service.get(f.account.id).task.completed, 0); gate.resolve(); await f.service.drain(f.account.id);
   assert.equal(f.service.get(f.account.id).task.completed, 2); assert.equal(f.service.refresh(f.account.id, ['heroes']).statusCode, 429);
   f.state.time += 2_000; await f.refresh(['heroes']); assert.equal(f.state.requests.filter(row => row.name === 'AllHeroRequest').length, 2);
-  for (const invalidGroups of [[], ['all'], ['heroes', 'x'], 'heroes', null, ['heroes', 'heroes', 'heroes', 'heroes', 'heroes', 'heroes', 'heroes']]) assert.equal(f.service.refresh(f.account.id, invalidGroups).statusCode, 400);
+  for (const invalidGroups of [[], ['all'], ['heroes', 'x'], 'heroes', null, ['heroes', 'heroes', 'heroes', 'heroes', 'heroes', 'heroes', 'heroes', 'heroes']]) assert.equal(f.service.refresh(f.account.id, invalidGroups).statusCode, 400);
 }
 
+// Equipment remains locked below its configured level and never sends a query.
+{
+  const f = fixture();
+  f.player.level = 15;
+  const view = await f.refresh(['equipment']);
+  assert.equal(view.snapshot.groups.equipment.status, 'locked');
+  assert(!f.state.requests.some(row => row.name === 'EquipsRequest'));
+  f.player.level = 16;
+  f.state.time += 2_000;
+  const unlocked = await f.refresh(['equipment']);
+  assert.equal(unlocked.snapshot.groups.equipment.data.items[0].uid, '9007199254741001');
+  f.state.time += 2_000;
+  f.state.hook = name => name === 'EquipsRequest' ? {} : undefined;
+  const failed = await f.refresh(['equipment']);
+  assert.equal(failed.snapshot.groups.equipment.status, 'failed');
+  assert.deepEqual(failed.snapshot.groups.equipment.data, unlocked.snapshot.groups.equipment.data);
+}
 // Missing or duplicate pets cannot replace a previously valid roster.
 {
   const f = fixture();
