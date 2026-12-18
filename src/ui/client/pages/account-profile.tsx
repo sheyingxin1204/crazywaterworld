@@ -1170,6 +1170,16 @@ function LineupAdvice({
                     级，预计需要 {show(step.exp)} 英雄经验
                   </p>
                 ))}
+                {isRecord(record(advice?.growth).shortage) && (
+                  <p>
+                    下一步：{show(record(record(advice?.growth).shortage).name)}{" "}
+                    升至{" "}
+                    {show(record(record(advice?.growth).shortage).nextLevel)}{" "}
+                    级，在当前保留量下还需{" "}
+                    {show(record(record(advice?.growth).shortage).needed)}{" "}
+                    英雄经验。
+                  </p>
+                )}
                 {(record(advice?.growth).state === "ready" ||
                   record(advice?.growth).state === "waiting_materials") && (
                   <p>

@@ -341,6 +341,7 @@ try {
       await root.getByRole('heading', { name: '优先培养' }).waitFor();
       assert.match(await root.innerText(), /甲专属船长：42 级 → 50 级，预计需要 80 英雄经验/);
       assert.match(await root.innerText(), /读取时的经验保留量：20/);
+      assert.match(await root.innerText(), /下一步：甲专属船长 升至 51 级，在当前保留量下还需 10 英雄经验/);
       const pendingExp = beginOrderMaterialSpend(a.session.player, [{ id: '英雄经验', have: 100, need: 10 }], '测试待确认', { operation: { request: 'HeroLevelUpRequest' } });
       try {
         const pendingAdvice = await page.evaluate(async () => (await fetch('/api/lineup-advice?account=a')).json());

@@ -16,7 +16,7 @@ export function recommendHeroLevels(profile, config, candidate, basis = null) {
   const upgrades = config?.tables?.HeroUpgradeCfg?.data;
   if (!Number.isSafeInteger(playerLevel) || playerLevel < 1 || !Array.isArray(upgrades) || !upgrades.length || upgrades.length > 1000 ||
       upgrades.some(row => !Number.isSafeInteger(row.level) || row.level < 1 || !Number.isSafeInteger(row.reqPlayerLv) || row.reqPlayerLv < 0 || !Number.isSafeInteger(row.exp) || row.exp < 0) ||
-      upgrades.some((row, index) => index > 0 && row.level <= upgrades[index - 1].level)) {
+      upgrades.some((row, index) => index > 0 && (row.level <= upgrades[index - 1].level || row.reqPlayerLv < upgrades[index - 1].reqPlayerLv))) {
     result.message = '角色等级或英雄升级规则不完整，暂不能估算。'; return result;
   }
   const exp = inventory.data.items.find(item => item.itemId === HERO_EXP_ITEM);
@@ -27,8 +27,12 @@ export function recommendHeroLevels(profile, config, candidate, basis = null) {
   const chosen = candidate.heroes.map(hero => roster.get(hero.heroId)).filter(hero => hero && Number.isSafeInteger(hero.level) && hero.level > 0);
   if (chosen.length !== candidate.heroes.length) result.warnings.push('部分队员的等级未知，未纳入估算。');
   if (!chosen.length) { result.message = '队员等级尚未确认，请更新英雄资料。'; return result; }
-  const settings = { heroes: { enabled: true, level: true, star: false, skill: false, universal: false, heroIds: chosen.map(hero => hero.heroId), keepExp: basis.reserve } };
-  const plan = planHeroes({ config, heroes: chosen, itemNum: id => id === HERO_EXP_ITEM ? Number(exp.quantity) : 0, playerLevel, settings });
+  const knownHeroIds = new Set((config.tables.HeroCfg?.data ?? []).map(hero => hero.id));
+  const eligible = chosen.filter(hero => knownHeroIds.has(hero.heroId));
+  if (eligible.length !== chosen.length) result.warnings.push('部分队员的英雄配置未找到，未纳入估算。');
+  if (!eligible.length) { result.message = '缺少队员的英雄配置，暂不能估算。'; return result; }
+  const settings = { heroes: { enabled: true, level: true, star: false, skill: false, universal: false, heroIds: eligible.map(hero => hero.heroId), keepExp: basis.reserve } };
+  const plan = planHeroes({ config, heroes: eligible, itemNum: id => id === HERO_EXP_ITEM ? Number(exp.quantity) : 0, playerLevel, settings });
   result.steps = plan.steps.filter(step => step.kind === 'level').map(step => ({ heroId: step.heroId,
     name: roster.get(step.heroId)?.name || step.heroId, from: step.from, to: step.to, exp: step.exp }));
   result.inventory = exp.quantity;
@@ -37,7 +41,20 @@ export function recommendHeroLevels(profile, config, candidate, basis = null) {
   result.total = result.steps.reduce((sum, step) => sum + step.exp, 0);
   result.warnings.push('本估算按队员顺序共享经验库存，并计入读取时的配置保留量；当前会话未发现待确认经验消费，实际执行前仍需重新核对。');
   result.warnings.push('角色等级为会话上次同步值，实际执行前需重新核对。');
-  result.state = result.steps.length ? 'ready' : 'waiting_materials';
-  result.message = result.steps.length ? '按当前经验库存和读取时的配置保留量估算，可按以下顺序提升等级。' : '当前经验或等级条件下没有可确认的升级步骤。';
+  const remaining = Math.max(0, Number(exp.quantity) - basis.reserve - result.total);
+  const nextHero = eligible.find(hero => (result.steps.find(step => step.heroId === hero.heroId)?.to ?? hero.level) < plan.maxLevel);
+  if (nextHero) {
+    const currentLevel = result.steps.find(step => step.heroId === nextHero.heroId)?.to ?? nextHero.level;
+    const next = upgrades.find(row => row.level === currentLevel + 1);
+    if (next && next.reqPlayerLv <= playerLevel && next.exp > remaining) {
+      result.shortage = { heroId: nextHero.heroId, name: nextHero.name || nextHero.heroId,
+        nextLevel: next.level, needed: next.exp - remaining };
+    } else result.warnings.push('下一等级的配置尚未完整确认。');
+  }
+  result.state = result.steps.length ? 'ready' : result.shortage ? 'waiting_materials' : 'waiting';
+  result.message = result.steps.length ? '按当前经验库存和读取时的配置保留量估算，可按以下顺序提升等级。'
+    : result.shortage ? '经验暂时不足，补充后可继续培养。'
+      : !nextHero && eligible.length === candidate.heroes.length ? '推荐队员已达到当前角色等级对应的升级上限。'
+        : '部分升级条件尚未确认，请更新资料后查看。';
   return result;
 }
