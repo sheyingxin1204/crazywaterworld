@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { describeDailyTask } from './dailies.mjs';
 
-export const PROFILE_GROUPS = Object.freeze(['identity', 'heroes', 'lineup', 'pets', 'equipment', 'base', 'fleets', 'collections', 'museum', 'activities', 'inventory', 'progression']);
+export const PROFILE_GROUPS = Object.freeze(['identity', 'heroes', 'lineup', 'pets', 'equipment', 'base', 'fleets', 'collections', 'museum', 'activities', 'rewards', 'inventory', 'progression']);
 export const PROFILE_TTL_MS = 60_000;
 export const PROFILE_REFRESH_INTERVAL_MS = 2_000;
 // Explicit pure reads only: game.mjs ENTRY_QUERIES, saved-lineups.mjs
@@ -16,6 +17,7 @@ export const PROFILE_READ_REQUESTS = Object.freeze({
   AllAntiqueRequest: 'AllAntiqueResponse',
   MuseumInfoRequest: 'MuseumInfoResponse',
   WeekInfoRequest: 'WeekInfoResponse',
+  DailyTaskInfoRequest: 'DailyTaskInfoResponse',
   AllItemRequest: 'AllItemResponse',
   AllResourceRequest: 'AllResourceResponse',
   MainTaskInfoRequest: 'MainTaskInfoResponse',
@@ -24,7 +26,7 @@ export const PROFILE_READ_REQUESTS = Object.freeze({
 const GROUP_REQUESTS = Object.freeze({
   identity: [], heroes: ['AllHeroRequest'],
   lineup: ['GetFormationRequest', 'MyFormationPresetRequest'],
-  pets: ['AllPetRequest'], equipment: ['EquipsRequest'], base: ['OnWaterRequest'], fleets: ['MyFleetsRequest'], collections: ['AllAntiqueRequest'], museum: ['OnWaterRequest'], activities: ['WeekInfoRequest'],
+  pets: ['AllPetRequest'], equipment: ['EquipsRequest'], base: ['OnWaterRequest'], fleets: ['MyFleetsRequest'], collections: ['AllAntiqueRequest'], museum: ['OnWaterRequest'], activities: ['WeekInfoRequest'], rewards: ['DailyTaskInfoRequest'],
   inventory: ['AllItemRequest', 'AllResourceRequest'],
   progression: ['MainTaskInfoRequest'],
 });
@@ -289,6 +291,22 @@ function projectActivities(reply, observedAt) {
   }));
   return { activities, source: 'game', observedAt };
 }
+function projectRewards(reply, config, observedAt) {
+  const tasks = unique(list(ownField(reply, 'dailyTask')).map(task => {
+    const id = number(ownField(task, 'id'));
+    if (id === null || id === 0) throw invalid();
+    const claimed = ownField(task, 'rewardClaimed');
+    return { id, title: text(describeDailyTask({ id }, config).title) || String(id), progress: number(ownField(task, 'progress')), target: number(ownField(task, 'targetProgress')),
+      claimed: typeof claimed === 'boolean' ? claimed : null };
+  }), task => task.id);
+  const rewardList = key => {
+    const value = ownField(reply, key);
+    return value == null ? null : list(value, 100).map(id => { if (number(id) === null) throw invalid(); return id; });
+  };
+  return { tasks, dailyActivity: number(ownField(reply, 'dailyActivity')), weeklyActivity: number(ownField(reply, 'weeklyActivity')),
+    dailyClaimed: rewardList('dailyRewardClaimed'), weeklyClaimed: rewardList('weeklyRewardClaimed'),
+    dailyResetTime: profileInteger(ownField(reply, 'dailyResetTime'), { zero: true }), source: 'game', observedAt };
+}
 function projectInventory(itemsReply, resourcesReply, config, observedAt) {
   // Existing game.mjs reads AllItemResponse.items[].num and AllResourceResponse.list[].amount.
   const items = unique(list(ownField(itemsReply, 'items')).map(item => {
@@ -515,6 +533,10 @@ export function createAccountProfile({ getContext, schedule, now = Date.now, ttl
     if (key === 'activities') {
       const reply = await request('WeekInfoRequest'), readAt = now();
       return { data: projectActivities(reply, readAt), readAt, kind: 'game' };
+    }
+    if (key === 'rewards') {
+      const reply = await request('DailyTaskInfoRequest'), readAt = now();
+      return { data: projectRewards(reply, context.config, readAt), readAt, kind: 'game' };
     }
     if (key === 'inventory') {
       const items = await request('AllItemRequest'), resources = await request('AllResourceRequest'), readAt = now();

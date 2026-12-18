@@ -11,6 +11,7 @@ export const profileGroups = [
   "collections",
   "museum",
   "activities",
+  "rewards",
   "inventory",
   "progression",
 ] as const;
@@ -285,6 +286,27 @@ function dataValid(id: ProfileGroupId, data: Record<string, unknown>): boolean {
           nullableQuantity(activity.startTime) &&
           nullableQuantity(activity.endTime),
       )
+    );
+  if (id === "rewards")
+    return (
+      records(data.tasks) &&
+      data.tasks.every(
+        (task) =>
+          integer(task.id) &&
+          typeof task.title === "string" &&
+          nullableInteger(task.progress) &&
+          nullableInteger(task.target) &&
+          (task.claimed === null || typeof task.claimed === "boolean"),
+      ) &&
+      nullableInteger(data.dailyActivity) &&
+      nullableInteger(data.weeklyActivity) &&
+      (data.dailyClaimed === null ||
+        (Array.isArray(data.dailyClaimed) &&
+          data.dailyClaimed.every(integer))) &&
+      (data.weeklyClaimed === null ||
+        (Array.isArray(data.weeklyClaimed) &&
+          data.weeklyClaimed.every(integer))) &&
+      nullableQuantity(data.dailyResetTime)
     );
   if (id === "inventory")
     return (

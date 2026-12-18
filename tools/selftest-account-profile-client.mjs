@@ -71,6 +71,15 @@ const replies = {
       { buildingId: "1远征船", state: 1, durability: 100, maxDura: 200 },
     ],
   },
+  DailyTaskInfoRequest: {
+    dailyTask: [
+      { id: 1001, progress: 3, targetProgress: 3, rewardClaimed: false },
+    ],
+    dailyActivity: 30,
+    weeklyActivity: 50,
+    dailyRewardClaimed: [1],
+    weeklyRewardClaimed: [],
+  },
   WeekInfoRequest: {
     activityTime: [
       { type: 1, period: 2, startTime: 1700000000, endTime: 1700100000 },
@@ -210,7 +219,7 @@ try {
     await service.drain(account.id);
     complete = parse(service.get(account.id));
     assert.equal(complete.task.status, "completed");
-    assert.equal(complete.task.completed, 12);
+    assert.equal(complete.task.completed, 13);
     assert.equal(complete.identity.playerId, uid);
     assert.equal(complete.identity.loginWorldId, "0");
     assert.equal(complete.snapshot.groups.identity.readAt, observedAt);
@@ -235,7 +244,7 @@ try {
       2001,
     );
     assert.equal(complete.snapshot.groups.identity.data.vipLevel, 0);
-    assert.equal(requests.length, 15);
+    assert.equal(requests.length, 16);
   });
   await test("拒绝跨账号、角色、代次、损坏任务和伪fresh，而不是默认为0", () => {
     const invalid = (mutate) => {

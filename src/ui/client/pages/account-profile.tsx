@@ -46,6 +46,7 @@ const titles: Record<ProfileGroupId, string> = {
   collections: "藏品",
   museum: "博物馆",
   activities: "周期活动",
+  rewards: "日常奖励",
   inventory: "库存",
   progression: "主线与已知进度",
 };
@@ -348,6 +349,7 @@ function summary(
   if (id === "museum") return `${rows(data.stages).length} 个探险关卡`;
   if (id === "activities")
     return `${rows(data.activities).length} 条周期活动记录`;
+  if (id === "rewards") return `${rows(data.tasks).length} 项日常任务`;
   if (id === "inventory")
     return `${rows(data.resources).length} 项资源 · ${rows(data.items).length} 种物品`;
   return `主线阶段记录 ${show(record(data.mainline).stage)} · ${rows(data.trials).length} 项已知试炼`;
@@ -715,6 +717,42 @@ function GroupDetails({
         />
       </>
     );
+  if (id === "rewards")
+    return (
+      <>
+        <Facts
+          values={[
+            ["今日活跃度", show(data.dailyActivity)],
+            ["本周活跃度", show(data.weeklyActivity)],
+            ["已领每日宝箱档位", scalars(data.dailyClaimed)],
+            ["已领每周宝箱档位", scalars(data.weeklyClaimed)],
+            ["日常重置时间", gameSeconds(data.dailyResetTime)],
+          ]}
+        />
+        <p>奖励是否领取以游戏返回为准，查看资料不会领取奖励。</p>
+        <DataTable
+          title="日常任务"
+          headings={["任务", "进度 / 目标", "奖励状态"]}
+          data={rows(data.tasks).map((task) => ({
+            key: show(task.id),
+            cells: [
+              show(task.title),
+              `${show(task.progress)} / ${show(task.target)}`,
+              task.claimed === true
+                ? "已领取"
+                : task.claimed === false &&
+                    typeof task.progress === "number" &&
+                    typeof task.target === "number" &&
+                    task.progress >= task.target
+                  ? "已达标，未领取"
+                  : task.claimed === false
+                    ? "未领取"
+                    : "未知",
+            ],
+          }))}
+        />
+      </>
+    );
   if (id === "inventory")
     return (
       <>
@@ -922,7 +960,7 @@ function ProfileView({ account, scope }: { account: string; scope: string }) {
             <h2>只读账号资料</h2>
           </CardTitle>
           <CardDescription>
-            {model?.account?.label ?? "当前账号"} · 本批接入 12 组，能力目录其余
+            {model?.account?.label ?? "当前账号"} · 本批接入 13 组，能力目录其余
             11 组尚未接入
           </CardDescription>
         </CardHeader>
@@ -977,7 +1015,7 @@ function ProfileView({ account, scope }: { account: string; scope: string }) {
             {pending && !model && <p>正在查看资料缓存…</p>}
             {model && (
               <p>
-                有资料 {hasData} / 12 组 · 有效期内{" "}
+                有资料 {hasData} / 13 组 · 有效期内{" "}
                 {statuses.filter((status) => status === "fresh").length} 组 ·
                 失败 {statuses.filter((status) => status === "failed").length}{" "}
                 组
