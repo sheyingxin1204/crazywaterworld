@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 const root = fs.realpathSync(os.tmpdir()), directory = fs.mkdtempSync(path.join(root, 'cw-plan-coordinator-'));
 process.env.CW_DATA_DIR = directory;
 const { defaultSettings, saveAutomationSettings, loadAutomationSettings, settingsFile } = await import('../src/automation-settings.mjs');
@@ -10,6 +11,7 @@ const { createDevelopmentBudget } = await import('../src/development-budget.mjs'
 const { createBudgetForAppliedDevelopment } = await import('../src/development-budget-link.mjs');
 const { createDevelopmentExecutionLeases } = await import('../src/development-execution-lease.mjs');
 const { startConfirmedDevelopment } = await import('../src/development-coordinator.mjs');
+const { runDevelopmentSchedule, developmentStepId } = await import('../src/development-scheduler.mjs');
 const { readDevelopmentRecovery, restoreDevelopmentConfiguration, stopDevelopmentPlan } = await import('../src/development-recovery.mjs');
 const { recommendAccountLineups } = await import('../src/lineup-advice.mjs');
 const { buildDevelopmentPlanPreview } = await import('../src/development-plan-preview.mjs');
@@ -330,5 +332,131 @@ try {
   assert.equal(stoppedLiveBudget.read().state, 'stopping'); assert.equal(stoppedLiveBudget.summary().awaitingConfirmation, true);
   assert.equal((await startConfirmedDevelopment({ ...stoppingLive.args, client: null, context: null })).status, 'pending');
   assert.equal(stoppingLive.state.writes, 1, '在途停止后不得重复发送');
+  const scheduled = fixture('scheduled', 130, '23232323-2323-4323-8323-232323232323');
+  assert.match(developmentStepId('scheduled', scheduled.args.transactionId, 0), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.equal(developmentStepId('scheduled', scheduled.args.transactionId, 0), developmentStepId('scheduled', scheduled.args.transactionId, 0));
+  assert.notEqual(developmentStepId('scheduled', scheduled.args.transactionId, 0), developmentStepId('scheduled', scheduled.args.transactionId, 1));
+  assert.notEqual(developmentStepId('scheduled', scheduled.args.transactionId, 0), developmentStepId('another', scheduled.args.transactionId, 0));
+  const progress = []; let concurrent;
+  scheduled.state.onSend = name => { if (name === 'AllHeroRequest' && !concurrent) concurrent = runDevelopmentSchedule(scheduled.args, { intervalMs: 100 }); };
+  const completedSchedule = await runDevelopmentSchedule(scheduled.args, { intervalMs: 100, onProgress: value => { progress.push(value); throw Error('观察者不能中断'); } });
+  assert.equal(completedSchedule.status, 'completed'); assert.equal(scheduled.state.writes, 2); assert.equal(completedSchedule.budget.spent, 5);
+  assert.equal((await concurrent).status, 'busy', '同一账号并发启动不得重复执行');
+  assert.deepEqual(progress.map(value => value.completed), [1, 2]);
+  const scheduledHistory = createDevelopmentBudget('scheduled', scheduled.args.transactionId).read().history;
+  assert.deepEqual(scheduledHistory.map(row => row.id), [developmentStepId('scheduled', scheduled.args.transactionId, 0), developmentStepId('scheduled', scheduled.args.transactionId, 1)]);
+  const completedWire = scheduled.state.wire.length;
+  assert.equal((await runDevelopmentSchedule(scheduled.args, { intervalMs: 100 })).status, 'completed');
+  assert.equal(scheduled.state.wire.length, completedWire, '重复启动已完成方案不能发送');
+  const wrongCompleted = await runDevelopmentSchedule({ ...scheduled.args, fingerprint: '0'.repeat(64) }, { intervalMs: 100 });
+  assert.equal(wrongCompleted.status, 'review'); assert.equal(wrongCompleted.budget, null, '错误确认不能冒充已完成方案');
+  assert.equal(scheduled.state.wire.length, completedWire);
+  const lockedSchedule = fixture('schedule-locked', 143, '37373737-3737-4737-8737-373737373737');
+  const lockContext = lockedSchedule.args.context;
+  const lockAdvice = recommendAccountLineups(lockContext.profile, lockContext.config, lockContext.growthBasis, 5, lockContext.settingsEntry, null, ['h']);
+  const lockExpected = { ...lockedSchedule.args.expected, candidateId: lockAdvice.candidates[0].candidateId, lockedHeroIds: ['h'] };
+  const lockedContext = { ...lockContext, advice: lockAdvice };
+  const lockPreview = buildDevelopmentPlanPreview({ ...lockedContext, expected: lockExpected, maxExp: 5 });
+  const lockedResult = await runDevelopmentSchedule({ ...lockedSchedule.args, context: lockedContext, expected: lockExpected, fingerprint: lockPreview.fingerprint }, { intervalMs: 100 });
+  assert.equal(lockedResult.status, 'completed'); assert.equal(lockedSchedule.state.writes, 2, '指定英雄的方案应沿用原确认完成后续步骤');
+  const pauseSchedule = fixture('schedule-pause', 131, '24242424-2424-4424-8424-242424242424');
+  const pauseController = new AbortController();
+  const pausedRun = await runDevelopmentSchedule(pauseSchedule.args, { intervalMs: 100, signal: pauseController.signal, onProgress: () => pauseController.abort() });
+  assert.equal(pausedRun.status, 'paused'); assert.equal(pausedRun.budget.state, 'paused'); assert.equal(pauseSchedule.state.writes, 1);
+  assert.equal((await runDevelopmentSchedule(pauseSchedule.args, { intervalMs: 100 })).status, 'paused', '暂停后不能自动恢复');
+  const pauseBudget = createDevelopmentBudget('schedule-pause', pauseSchedule.args.transactionId), pauseBasis = pauseBudget.read().basis;
+  pauseBudget.resume({ consent: true, roleKey: pauseBasis.roleKey, settingsRevision: pauseBasis.settingsRevision, configVersion: pauseBasis.configVersion, ruleVersion: pauseBasis.ruleVersion });
+  assert.equal((await runDevelopmentSchedule(pauseSchedule.args, { intervalMs: 100 })).status, 'completed');
+  assert.equal(pauseSchedule.state.writes, 2, '明确恢复后只执行剩余步骤');
+  const afterStepPause = fixture('schedule-after-step-pause', 144, '38383838-3838-4838-8838-383838383838');
+  const renameOriginal = fs.renameSync; let pauseQueued = false;
+  fs.renameSync = (from, to) => {
+    const result = renameOriginal(from, to);
+    if (String(to) === budgetFile && !pauseQueued) {
+      const record = JSON.parse(fs.readFileSync(budgetFile, 'utf8')).accounts['schedule-after-step-pause']?.plans[afterStepPause.args.transactionId];
+      if (record?.cursor === 1 && record.state === 'authorized' && !record.pending) {
+        pauseQueued = true; queueMicrotask(() => createDevelopmentBudget('schedule-after-step-pause', afterStepPause.args.transactionId).pause());
+      }
+    }
+    return result;
+  };
+  try {
+    const racedPause = await runDevelopmentSchedule(afterStepPause.args, { intervalMs: 100 });
+    assert.equal(pauseQueued, true); assert.equal(racedPause.status, 'paused'); assert.equal(racedPause.budget.state, 'paused');
+    assert.equal(afterStepPause.state.writes, 1, '步骤完成与暂停竞争时不能发送下一步');
+  } finally { fs.renameSync = renameOriginal; }
+  const delaySchedule = fixture('schedule-delay', 139, '33333333-3333-4333-8333-333333333334');
+  const delayController = new AbortController();
+  const delayRun = await runDevelopmentSchedule(delaySchedule.args, { intervalMs: 1000, signal: delayController.signal,
+    onProgress: () => setTimeout(() => delayController.abort(), 10) });
+  assert.equal(delayRun.status, 'paused'); assert.equal(delayRun.budget.state, 'paused');
+  assert.equal(delaySchedule.state.writes, 1, '等待下一步期间暂停不能继续');
+  const stopAbort = fixture('schedule-stop-abort', 140, '34343434-3434-4434-8434-343434343434');
+  const stopAbortController = new AbortController();
+  const stopAbortRun = await runDevelopmentSchedule(stopAbort.args, { intervalMs: 100, signal: stopAbortController.signal, onProgress: () => {
+    createDevelopmentBudget('schedule-stop-abort', stopAbort.args.transactionId).stop({ consent: true }); stopAbortController.abort();
+  } });
+  assert.equal(stopAbortRun.status, 'stopped'); assert.equal(stopAbortRun.budget.state, 'stopped', '停止与暂停同时发生时应报告持久状态');
+  assert.equal(stopAbort.state.writes, 1);
+  const stopSchedule = fixture('schedule-stop', 132, '25252525-2525-4525-8525-252525252525');
+  const stoppedRun = await runDevelopmentSchedule(stopSchedule.args, { intervalMs: 100, onProgress: () => createDevelopmentBudget('schedule-stop', stopSchedule.args.transactionId).stop({ consent: true }) });
+  assert.equal(stoppedRun.status, 'stopped'); assert.equal(stopSchedule.state.writes, 1, '步骤之间停止不得发送下一步');
+  const uncertainSchedule = fixture('schedule-uncertain', 133, '26262626-2626-4626-8626-262626262626');
+  const uncertainRun = await runDevelopmentSchedule({ ...uncertainSchedule.args, postTrafficVerified: () => null }, { intervalMs: 100 });
+  assert.equal(uncertainRun.status, 'pending'); assert.equal(uncertainRun.budget.awaitingConfirmation, true); assert.equal(uncertainSchedule.state.writes, 1);
+  assert.equal((await runDevelopmentSchedule(uncertainSchedule.args, { intervalMs: 100 })).status, 'pending');
+  assert.equal(uncertainSchedule.state.writes, 1, '结果不明不得重发或继续');
+  const abortedSend = fixture('schedule-abort-send', 134, '27272727-2727-4727-8727-272727272727');
+  const sendController = new AbortController(); abortedSend.state.onSend = name => { if (name === 'HeroLevelUpRequest') sendController.abort(); };
+  const abortedRun = await runDevelopmentSchedule(abortedSend.args, { intervalMs: 100, signal: sendController.signal });
+  assert.equal(abortedRun.status, 'pending'); assert.equal(abortedRun.budget.awaitingConfirmation, true); assert.equal(abortedSend.state.writes, 1);
+  const editSchedule = fixture('schedule-edit', 135, '28282828-2828-4828-8828-282828282828');
+  const editRun = await runDevelopmentSchedule(editSchedule.args, { intervalMs: 100, onProgress: () => {
+    const entry = loadAutomationSettings('schedule-edit'); entry.settings.heroes.keepExp++; saveAutomationSettings('schedule-edit', entry.settings, { revision: entry.revision });
+  } });
+  assert.equal(editRun.status, 'review'); assert.equal(editRun.budget.state, 'paused'); assert.equal(editSchedule.state.writes, 1); assert.equal(loadAutomationSettings('schedule-edit').settings.heroes.keepExp, 2);
+  const immutableSchedule = fixture('schedule-immutable', 137, '30303030-3030-4030-8030-303030303030');
+  const approvedId = immutableSchedule.args.transactionId;
+  const immutableRun = await runDevelopmentSchedule(immutableSchedule.args, { intervalMs: 100, onProgress: () => {
+    immutableSchedule.args.transactionId = '31313131-3131-4131-8131-313131313131';
+    immutableSchedule.args.accountId = 'schedule-other'; immutableSchedule.args.fingerprint = '0'.repeat(64); immutableSchedule.args.expected.candidateId = '0'.repeat(64);
+    immutableSchedule.args.getRuntime = () => null; immutableSchedule.args.context = null;
+  } });
+  assert.equal(immutableRun.status, 'completed'); assert.equal(immutableSchedule.state.writes, 2);
+  assert.equal(createDevelopmentBudget('schedule-immutable', approvedId).read().state, 'completed');
+  assert.equal(createDevelopmentBudget('schedule-immutable', '31313131-3131-4131-8131-313131313131').find(), null, '调用方修改参数不能切换到另一方案');
+  const changedRules = fixture('schedule-rules', 138, '32323232-3232-4232-8232-323232323232');
+  const savedCost = config.tables.HeroUpgradeCfg.data[1].exp;
+  try {
+    const changedRun = await runDevelopmentSchedule(changedRules.args, { intervalMs: 100, onProgress: () => { config.tables.HeroUpgradeCfg.data[1].exp++; } });
+    assert.equal(changedRun.status, 'review'); assert.equal(changedRun.budget.state, 'paused'); assert.equal(changedRules.state.writes, 1, '规则变更后不能执行下一步');
+  } finally { config.tables.HeroUpgradeCfg.data[1].exp = savedCost; }
+  const alteredBudget = fixture('schedule-budget-change', 142, '36363636-3636-4636-8636-363636363636');
+  let unchangedLedger;
+  try {
+    const alteredRun = await runDevelopmentSchedule(alteredBudget.args, { intervalMs: 100, onProgress: () => {
+      if (unchangedLedger) return;
+      unchangedLedger = fs.readFileSync(budgetFile);
+      const store = JSON.parse(unchangedLedger), record = store.accounts['schedule-budget-change'].plans[alteredBudget.args.transactionId];
+      record.basis.minReserve++;
+      record.digest = createHash('sha256').update(JSON.stringify(record.basis)).digest('hex');
+      fs.writeFileSync(budgetFile, JSON.stringify(store));
+    } });
+    assert.equal(alteredRun.status, 'review'); assert.equal(alteredRun.budget, null);
+    assert.equal(alteredBudget.state.writes, 1, '预算被更改后不能执行下一步');
+  } finally { if (unchangedLedger) fs.writeFileSync(budgetFile, unchangedLedger); }
+  const forged = fixture('schedule-forged', 141, '35353535-3535-4535-8535-353535353535');
+  assert.equal((await startConfirmedDevelopment(forged.args)).status, 'confirmed');
+  const forgedBudget = createDevelopmentBudget('schedule-forged', forged.args.transactionId);
+  assert.equal(forgedBudget.read().state, 'authorized');
+  const forgedSignal = new AbortController(); forgedSignal.abort();
+  const forgedResult = await runDevelopmentSchedule({ ...forged.args, fingerprint: '0'.repeat(64) }, { intervalMs: 100, signal: forgedSignal.signal });
+  assert.equal(forgedResult.status, 'review'); assert.equal(forgedResult.budget, null);
+  assert.equal(forgedBudget.read().state, 'authorized', '错误确认和中断不能暂停其他方案');
+  forgedBudget.stop({ consent: true });
+  const noScheduleProof = fixture('schedule-no-proof', 136, '29292929-2929-4929-8929-292929292929');
+  const noProofRun = await runDevelopmentSchedule({ ...noScheduleProof.args, priorTrafficVerified: undefined }, { intervalMs: 100 });
+  assert.equal(noProofRun.status, 'review'); assert.equal(noScheduleProof.application.activeId('schedule-no-proof'), null);
+  assert.equal(noScheduleProof.state.wire.length, 0, '缺少可信核验不能应用或发送');
   console.log('方案协调隔离测试通过：确认、配置、预算、连续执行、中断恢复、未知回执和新账号');
 } finally { assert.equal(path.dirname(directory), root); fs.rmSync(directory, { recursive: true, force: true }); }

@@ -20,7 +20,7 @@ const configTables = ['HeroCfg', 'HeroUpgradeCfg', 'FormationTypePositionCfg', '
 const digestConfig = config => createHash('sha256').update(JSON.stringify(configTables.map(name => [name, config?.tables?.[name]?.data ?? null]))).digest('hex');
 const natural = value => Number.isSafeInteger(value) && value >= 0;
 const uuid = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
-const matchesBudget = (record, budget) => {
+export const matchesDevelopmentBudget = (record, budget) => {
   const preview = record.basis.preview;
   const ruleVersion = createHash('sha256').update(JSON.stringify([preview.recommendationRuleVersion, preview.growthRuleVersion,
     preview.configDigest, preview.fingerprint, record.digest])).digest('hex');
@@ -54,7 +54,7 @@ export async function startConfirmedDevelopment({ application, accountId, transa
       throw new Error('确认内容与已有方案不一致');
     if (existing.status === 'applied') {
       const storedBudget = createDevelopmentBudget(accountId, transactionId), saved = storedBudget.find();
-      if (saved && !matchesBudget(existing.record, saved)) throw new Error('预算与方案不一致，请先核对');
+      if (saved && !matchesDevelopmentBudget(existing.record, saved)) throw new Error('预算与方案不一致，请先核对');
       if (saved) {
         const previous = saved.history.find(item => item.id === stepId);
         if (previous) return { status: previous.result === 'confirmed' ? 'confirmed' : previous.result, alreadyProcessed: true,
