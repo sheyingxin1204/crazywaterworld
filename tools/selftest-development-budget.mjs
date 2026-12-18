@@ -92,6 +92,10 @@ if (process.argv[2] === 'worker') {
     assert.equal(reopened.reserve(input).reason, 'already_recorded', '已取消的请求标识不能重发');
     assert.equal(reopened.reserve({ ...input, id: 'two' }).sendAllowed, true);
     const evidence = { id: 'two', roleKey: '1@2', heroId: 'hero-a', from: 1, to: 2 };
+    let confirmationChecks = 0;
+    assert.throws(() => reopened.confirm({ ...evidence, assertCurrent: () => ++confirmationChecks === 1 }), /保护/, '持锁期间保护失效不能确认预算');
+    assert.equal(reopened.summary().awaitingConfirmation, true); assert.equal(reopened.summary().spent, 0);
+    assert.throws(() => reopened.confirm({ ...evidence, assertCurrent: async () => { throw Error('异步保护不能放行'); } }), /保护/);
     let record = reopened.confirm(evidence); assert.equal(record.spent, 4); assert.equal(record.cursor, 1);
     assert.equal(reopened.confirm(evidence).spent, 4, '重复回读不能重复扣额度');
     assert.throws(() => reopened.confirm({ ...evidence, to: 3 }), /不一致/);

@@ -224,8 +224,16 @@ export function createDevelopmentBudget(accountId, planId, { file = developmentB
         return { changed: true, value: { sendAllowed: true, step: clone(step), operationId: id } };
       });
     },
-    confirm({ id, roleKey, heroId, from, to }) {
+    confirm({ id, roleKey, heroId, from, to, assertCurrent }) {
+      if (assertCurrent !== undefined && typeof assertCurrent !== 'function') throw new Error('缺少有效的确认保护');
       return update((record, account) => {
+        const check = () => {
+          if (assertCurrent === undefined) return;
+          const allowed = assertCurrent();
+          if (allowed && typeof allowed.then === 'function') Promise.resolve(allowed).catch(() => {});
+          if (allowed !== true) throw new Error('账号执行保护已变化，保留待确认记录');
+        };
+        check();
         if (roleKey !== record.basis.roleKey) throw new Error('角色已变化，保留待确认记录');
         const previous = record.history.find(item => item.id === id && item.result === 'confirmed');
         if (previous) {
@@ -235,6 +243,7 @@ export function createDevelopmentBudget(accountId, planId, { file = developmentB
         }
         const pending = record.pending, step = record.basis.steps[record.cursor];
         if (!pending || pending.id !== id || !step || heroId !== step.heroId || from !== step.from || to !== step.to) throw new Error('回读结果不足以确认，保留待确认记录');
+        check();
         record.history.push({ id, index: pending.index, result: 'confirmed', at: time() });
         record.pending = null; record.cursor++; record.spent += step.exp;
         if (record.cursor === record.basis.steps.length) { record.state = 'completed'; account.activePlanId = null; }

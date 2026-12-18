@@ -99,6 +99,7 @@ try {
   const player = { playerId: 1, worldId: 2, level: 10 };
   const client = { connected: true, sendOrder: 0, pending: [], watchers: [], readGate: null,
     heldByRead() { return false; },
+    isExclusiveOperation(id) { return id === 'fake-lease' && this.connected; }, // Isolated fixture simulates the transport lease.
     sendWatch(name, body, options) { return GameClient.prototype.sendWatch.call(this, name, body, options); },
     async request(name) { this.sendOrder++;
       if (name === 'AllHeroRequest') return { heroes: [{ heroId: 'h', level: state.level }] };
@@ -116,7 +117,9 @@ try {
   const run = await runDevelopmentLevelStep({ budget, client, executionLease, protocol: { HeroLevelUpRequest: {} }, config, player,
     getContext: () => live, getSettings: () => loadAutomationSettings('a', { file: settingsFile }).settings,
     usageLedger: createUsageLedger('a', { file: path.join(dir, 'usage.json') }), allowMutate: true });
-  assert.equal(run.status, 'confirmed', JSON.stringify(run)); assert.equal(state.level, 2); assert.equal(state.writes, 1);
+  assert.equal(run.status, 'readback', JSON.stringify(run)); assert.equal(budget.summary().awaitingConfirmation, true);
+  budget.confirm(run.evidence); // Fixture simulates the later trusted transport check.
+  assert.equal(state.level, 2); assert.equal(state.writes, 1);
   assert.equal(budget.read().state, 'completed'); assert.equal(budget.read().spent, 2); executionLease.release();
   const laterLegacy = leases.acquire({ accountId: 'alias', roleKey: basis.roleKey, mode: 'legacy' }); laterLegacy.release();
   const changed = loadAutomationSettings('a', { file: settingsFile }); changed.settings.heroes.keepExp++;

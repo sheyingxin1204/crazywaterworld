@@ -6,9 +6,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { GameClient } from '../src/client.mjs';
 import { defaultSettings, createUsageLedger } from '../src/automation-settings.mjs';
 import { createDevelopmentBudget } from '../src/development-budget.mjs';
-import { runDevelopmentLevelStep } from '../src/development-runner.mjs';
+import { runDevelopmentLevelStep, runDevelopmentLevelStepExclusive } from '../src/development-runner.mjs';
 import { createDevelopmentExecutionLeases } from '../src/development-execution-lease.mjs';
-import { pendingOrderMaterialSpends, confirmOrderMaterialSpends } from '../src/order-reservations.mjs';
+import { pendingOrderMaterialSpends, confirmOrderMaterialSpends, refreshOrderMaterialSpends } from '../src/order-reservations.mjs';
 
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 const verify = evidence => ({ ...evidence, verified: true });
@@ -57,7 +57,10 @@ try {
     client.sendNoSeq('UnnumberedBusiness', {}); assert.equal(client.businessSendSerial, 2);
     await assert.rejects(client.withExclusiveOperation(async () => {}, { whileCurrent: () => true,
       priorTrafficVerified: () => prior, postTrafficVerified: verify, mayResumeQueued: () => true }), /尚未核对/, '无序号业务发送也会使旧证据失效');
-    await client.withExclusiveOperation(async () => {}, { whileCurrent: () => true, priorTrafficVerified: verify, postTrafficVerified: verify, mayResumeQueued: () => true });
+    let capturedId;
+    await client.withExclusiveOperation(async lease => { capturedId = lease.id; assert.equal(client.isExclusiveOperation(lease.id), true); },
+      { whileCurrent: () => true, priorTrafficVerified: verify, postTrafficVerified: verify, mayResumeQueued: () => true });
+    assert.equal(client.isExclusiveOperation(capturedId), false, '独占范围结束后标识不能复用');
     await client.withExclusiveOperation(async () => {
       assert.throws(() => client.send('UntrackedDirect', {}), error => error.notSent === true);
       assert.throws(() => client.sendNoSeq('UntrackedNoSeq', {}), error => error.notSent === true);
@@ -376,7 +379,7 @@ try {
       if (!data) throw new Error('unexpected request ' + frame.name);
       queueMicrotask(() => respond(game, frame.name, data));
     });
-    client.on('sent', event => { if (event.name === 'HeroLevelUpRequest') observer = client.request('ObserverRequest', {}, 'ObserverResponse'); });
+    client.on('sent', event => { if (event.name === 'HeroLevelUpRequest') observer = client.request('ObserverRequest', {}, 'ObserverResponse').catch(error => error); });
     const settings = defaultSettings(); settings.loop.heroes = true;
     Object.assign(settings.heroes, { enabled: true, level: true, heroIds: ['hero-a'], keepExp: 1 });
     const player = { playerId: 100, worldId: 2, level: 30 }, roleKey = '100@2';
@@ -387,19 +390,142 @@ try {
     budget.authorize({ digest: draft.digest, roleKey, snapshotId: 'snapshot', snapshotRevision: 1, settingsRevision: 1, configVersion: 'cfg', ruleVersion: 'rule', consent: true });
     const ledger = createUsageLedger('a', { file: path.join(dir, 'usage.json') });
     const executionLease = createDevelopmentExecutionLeases().acquire({ accountId: 'a', roleKey, mode: 'managed' });
-    let leaseId = '';
-    const result = await client.withExclusiveOperation(async lease => {
-      leaseId = lease.id;
-      return runDevelopmentLevelStep({ budget, client, executionLease, protocol: { HeroLevelUpRequest: {} }, config, player,
-        getContext: () => ({ accountId: 'a', roleKey, client, player, generation: 1, queueLease: leaseId,
-          settingsRevision: 1, configVersion: 'cfg', ruleVersion: 'rule', running: lease.isCurrent(), paused: false }),
-        getSettings: () => settings, usageLedger: ledger, allowMutate: true });
-    }, { whileCurrent: () => true, priorTrafficVerified: verify, postTrafficVerified: verify, mayResumeQueued: () => true });
-    assert.equal(result.status, 'confirmed'); assert.equal(budget.summary().completed, 1); await observer;
+    await assert.rejects(runDevelopmentLevelStep({ budget, client, executionLease, protocol: { HeroLevelUpRequest: {} }, config, player,
+      getContext: () => ({ accountId: 'a', roleKey, client, player, generation: 1, queueLease: 'forged',
+        settingsRevision: 1, configVersion: 'cfg', ruleVersion: 'rule', running: true, paused: false }),
+      getSettings: () => settings, usageLedger: ledger, allowMutate: true }), /独占/, '伪造队列标识不能直接执行');
+    assert.equal(wire.length, 0);
+    const args = { budget, client, executionLease, protocol: { HeroLevelUpRequest: {} }, config, player,
+      getContext: () => ({ accountId: 'a', roleKey, client, player, generation: 1,
+        settingsRevision: 1, configVersion: 'cfg', ruleVersion: 'rule', running: true, paused: false }),
+      getSettings: () => settings, usageLedger: ledger, allowMutate: true, priorTrafficVerified: verify,
+      postTrafficVerified: evidence => { assert.equal(budget.summary().awaitingConfirmation, true, '最终核验前不能确认预算');
+        assert.equal(pendingOrderMaterialSpends(player).length, 1, '最终核验前材料仍需占用'); return verify(evidence); } };
+    await assert.rejects(runDevelopmentLevelStepExclusive({ ...args, postTrafficVerified: undefined }), /回执核对/);
+    assert.equal(wire.length, 0, '缺少最终核对提供方时不能读取或发送');
+    const result = await runDevelopmentLevelStepExclusive(args);
+    assert.equal(result.status, 'confirmed'); assert.equal(budget.summary().completed, 1);
+    assert.equal(pendingOrderMaterialSpends(player).length, 1, '核验后材料占用等待后续库存核对');
+    await refreshOrderMaterialSpends(client, player);
+    assert.equal(pendingOrderMaterialSpends(player).length, 0, '后续业务状态和库存核对可释放材料');
+    assert.match((await observer).message, /等待中的请求未发送/, '独占期间排队的旧请求不能在结果确认前恢复');
     executionLease.release();
-    const names = wire.map(frame => frame.name), actionIndex = names.indexOf('HeroLevelUpRequest'), observerIndex = names.indexOf('ObserverRequest');
-    assert(actionIndex >= 0 && observerIndex > actionIndex && names.slice(actionIndex + 1, observerIndex).includes('AllHeroRequest'),
-      '观察者读取必须等待升级结果回读完成');
+    const names = wire.map(frame => frame.name), actionIndex = names.indexOf('HeroLevelUpRequest');
+    assert(actionIndex >= 0 && names.slice(actionIndex + 1).includes('AllHeroRequest') && !names.includes('ObserverRequest'),
+      '回读期间的旧请求不能绕过独占门控');
+  }
+  {
+    // Consecutive steps share a single managed lease; the next guarded read
+    // reconciles the previous material reservation before another write.
+    const state = { level: 1, stock: 10 }, accountId = 'multi';
+    const { client, wire } = fixture((game, frame) => {
+      if (frame.name === 'HeroLevelUpRequest') { state.level++; state.stock -= state.level === 2 ? 2 : 3; return; }
+      const data = frame.name === 'AllHeroRequest' ? { heroes: [{ heroId: 'hero-a', level: state.level }] }
+        : frame.name === 'AllItemRequest' ? { items: [{ itemId: '英雄经验', num: state.stock }] } : null;
+      if (!data) throw new Error('unexpected request ' + frame.name);
+      queueMicrotask(() => respond(game, frame.name, data));
+    });
+    const settings = defaultSettings(); settings.loop.heroes = true;
+    Object.assign(settings.heroes, { enabled: true, level: true, heroIds: ['hero-a'], keepExp: 1 });
+    const player = { playerId: 300, worldId: 2, level: 30 }, roleKey = '300@2';
+    const config = { tables: { HeroUpgradeCfg: { data: [{ level: 1, reqPlayerLv: 1, exp: 0 }, { level: 2, reqPlayerLv: 1, exp: 2 }, { level: 3, reqPlayerLv: 1, exp: 3 }] } } };
+    const budget = createDevelopmentBudget(accountId, 'exclusive', { file: path.join(dir, 'multi-budget.json') });
+    const draft = budget.create({ roleKey, snapshotId: 'snapshot', snapshotRevision: 1, settingsRevision: 1, configVersion: 'cfg', ruleVersion: 'rule',
+      expiresAt: Date.now() + 60000, minReserve: 1, maxExp: 5, steps: [{ heroId: 'hero-a', from: 1, to: 2, exp: 2 }, { heroId: 'hero-a', from: 2, to: 3, exp: 3 }] });
+    budget.authorize({ digest: draft.digest, roleKey, snapshotId: 'snapshot', snapshotRevision: 1, settingsRevision: 1, configVersion: 'cfg', ruleVersion: 'rule', consent: true });
+    const ledger = createUsageLedger(accountId, { file: path.join(dir, 'multi-usage.json') });
+    const executionLease = createDevelopmentExecutionLeases().acquire({ accountId, roleKey, mode: 'managed' });
+    const args = { budget, client, executionLease, protocol: { HeroLevelUpRequest: {} }, config, player,
+      getContext: () => ({ accountId, roleKey, client, player, generation: 1, settingsRevision: 1, configVersion: 'cfg', ruleVersion: 'rule', running: true, paused: false }),
+      getSettings: () => settings, usageLedger: ledger, allowMutate: true, priorTrafficVerified: verify, postTrafficVerified: verify };
+    assert.equal((await runDevelopmentLevelStepExclusive(args)).status, 'confirmed');
+    assert.equal(budget.summary().completed, 1); assert.equal(pendingOrderMaterialSpends(player).length, 1);
+    assert.throws(() => createDevelopmentExecutionLeases().acquire({ accountId: 'alias-multi', roleKey, mode: 'legacy' }), /互斥/);
+    assert.equal((await runDevelopmentLevelStepExclusive(args)).status, 'confirmed');
+    assert.equal(budget.summary().state, 'completed'); assert.equal(budget.summary().spent, 5);
+    assert.equal(wire.filter(frame => frame.name === 'HeroLevelUpRequest').length, 2);
+    assert.equal(pendingOrderMaterialSpends(player).length, 1, '最后一笔材料等待后续核对');
+    await refreshOrderMaterialSpends(client, player); assert.equal(pendingOrderMaterialSpends(player).length, 0);
+    executionLease.release();
+  }
+  {
+    // A readback alone cannot commit the budget if the exclusive connection's
+    // final traffic evidence is unavailable.
+    const state = { level: 1, stock: 10 };
+    const { client, wire } = fixture((game, frame) => {
+      if (frame.name === 'HeroLevelUpRequest') { state.level++; state.stock -= 2; return; }
+      const data = frame.name === 'AllHeroRequest' ? { heroes: [{ heroId: 'hero-a', level: state.level }] }
+        : frame.name === 'AllItemRequest' ? { items: [{ itemId: '英雄经验', num: state.stock }] } : null;
+      if (!data) throw new Error('unexpected request ' + frame.name);
+      queueMicrotask(() => respond(game, frame.name, data));
+    });
+    const settings = defaultSettings(); settings.loop.heroes = true;
+    Object.assign(settings.heroes, { enabled: true, level: true, heroIds: ['hero-a'], keepExp: 1 });
+    const player = { playerId: 102, worldId: 2, level: 30 }, roleKey = '102@2';
+    const config = { tables: { HeroUpgradeCfg: { data: [{ level: 1, reqPlayerLv: 1, exp: 0 }, { level: 2, reqPlayerLv: 1, exp: 2 }] } } };
+    const budget = createDevelopmentBudget('unverified', 'exclusive', { file: path.join(dir, 'unverified-budget.json') });
+    const draft = budget.create({ roleKey, snapshotId: 'snapshot', snapshotRevision: 1, settingsRevision: 1, configVersion: 'cfg', ruleVersion: 'rule',
+      expiresAt: Date.now() + 60000, minReserve: 1, maxExp: 2, steps: [{ heroId: 'hero-a', from: 1, to: 2, exp: 2 }] });
+    budget.authorize({ digest: draft.digest, roleKey, snapshotId: 'snapshot', snapshotRevision: 1, settingsRevision: 1, configVersion: 'cfg', ruleVersion: 'rule', consent: true });
+    const ledger = createUsageLedger('unverified', { file: path.join(dir, 'unverified-usage.json') });
+    const executionLease = createDevelopmentExecutionLeases().acquire({ accountId: 'unverified', roleKey, mode: 'managed' });
+    await assert.rejects(runDevelopmentLevelStepExclusive({ budget, client, executionLease, protocol: { HeroLevelUpRequest: {} }, config, player,
+      getContext: () => ({ accountId: 'unverified', roleKey, client, player, generation: 1,
+        settingsRevision: 1, configVersion: 'cfg', ruleVersion: 'rule', running: true, paused: false }),
+      getSettings: () => settings, usageLedger: ledger, allowMutate: true,
+      priorTrafficVerified: verify, postTrafficVerified: () => null }), /结果需要核对/);
+    assert.equal(wire.filter(frame => frame.name === 'HeroLevelUpRequest').length, 1);
+    assert.equal(budget.summary().awaitingConfirmation, true, '最终回执未验证时不能提前完成预算');
+    assert.equal(budget.summary().spent, 0);
+    assert.equal(pendingOrderMaterialSpends(player).length, 1, '最终回执未验证时不能提前释放共享材料');
+    const reopened = createDevelopmentBudget('unverified', 'exclusive', { file: path.join(dir, 'unverified-budget.json') });
+    assert.equal(reopened.summary().awaitingConfirmation, true, '重启后仍须核对');
+    const retry = await runDevelopmentLevelStepExclusive({ budget: reopened, client, executionLease, protocol: { HeroLevelUpRequest: {} }, config, player,
+      getContext: () => ({ accountId: 'unverified', roleKey, client, player, generation: 1,
+        settingsRevision: 1, configVersion: 'cfg', ruleVersion: 'rule', running: true, paused: false }),
+      getSettings: () => settings, usageLedger: ledger, allowMutate: true, priorTrafficVerified: verify, postTrafficVerified: verify });
+    assert.equal(retry.status, 'pending'); assert.equal(wire.filter(frame => frame.name === 'HeroLevelUpRequest').length, 1, '待确认时不能重复发送');
+    executionLease.release();
+  }
+  for (const [index, mode] of ['wrong-evidence', 'settings-change', 'rule-change', 'generation-change', 'late-settings'].entries()) {
+    const state = { level: 1, stock: 10, generation: 1 }, accountId = 'final-' + index;
+    const { client, wire } = fixture((game, frame) => {
+      if (frame.name === 'HeroLevelUpRequest') { state.level++; state.stock -= 2; return; }
+      const data = frame.name === 'AllHeroRequest' ? { heroes: [{ heroId: 'hero-a', level: state.level }] }
+        : frame.name === 'AllItemRequest' ? { items: [{ itemId: '英雄经验', num: state.stock }] } : null;
+      if (!data) throw new Error('unexpected request ' + frame.name);
+      queueMicrotask(() => respond(game, frame.name, data));
+    });
+    const settings = defaultSettings(); settings.loop.heroes = true;
+    Object.assign(settings.heroes, { enabled: true, level: true, heroIds: ['hero-a'], keepExp: 1 });
+    const player = { playerId: 200 + index, worldId: 2, level: 30 }, roleKey = player.playerId + '@2';
+    const config = { tables: { HeroUpgradeCfg: { data: [{ level: 1, reqPlayerLv: 1, exp: 0 }, { level: 2, reqPlayerLv: 1, exp: 2 }] } } };
+    const budget = createDevelopmentBudget(accountId, 'exclusive', { file: path.join(dir, accountId + '-budget.json') });
+    const draft = budget.create({ roleKey, snapshotId: 'snapshot', snapshotRevision: 1, settingsRevision: 1, configVersion: 'cfg', ruleVersion: 'rule',
+      expiresAt: Date.now() + 60000, minReserve: 1, maxExp: 2, steps: [{ heroId: 'hero-a', from: 1, to: 2, exp: 2 }] });
+    budget.authorize({ digest: draft.digest, roleKey, snapshotId: 'snapshot', snapshotRevision: 1, settingsRevision: 1, configVersion: 'cfg', ruleVersion: 'rule', consent: true });
+    const ledger = createUsageLedger(accountId, { file: path.join(dir, accountId + '-usage.json') });
+    const executionLease = createDevelopmentExecutionLeases().acquire({ accountId, roleKey, mode: 'managed' });
+    let checked = false;
+    const outcome = await runDevelopmentLevelStepExclusive({ budget, client, executionLease, protocol: { HeroLevelUpRequest: {} }, config, player,
+      getContext: () => ({ accountId, roleKey, client, player, generation: state.generation, settingsRevision: 1, configVersion: 'cfg', ruleVersion: 'rule', running: true, paused: false }),
+      getSettings: () => settings, usageLedger: ledger, allowMutate: true, priorTrafficVerified: verify,
+      postTrafficVerified: evidence => {
+        checked = true; assert.equal(budget.summary().awaitingConfirmation, true);
+        if (mode === 'wrong-evidence') return { ...verify(evidence), sendOrder: evidence.sendOrder + 1 };
+        if (mode === 'settings-change') settings.heroes.level = false;
+        if (mode === 'rule-change') config.tables.HeroUpgradeCfg.data[1].exp++;
+        if (mode === 'generation-change') state.generation++;
+        if (mode === 'late-settings') queueMicrotask(() => { settings.heroes.level = false; });
+        return verify(evidence);
+      },
+    }).then(value => value, error => ({ error }));
+    assert(checked, mode + ' 必须到达最终核对');
+    assert(outcome.status === 'pending' || outcome.error, mode + ' 变化后不能确认');
+    assert.equal(budget.summary().awaitingConfirmation, true, mode + ' 必须保留待确认预算');
+    assert.equal(pendingOrderMaterialSpends(player).length, 1, mode + ' 必须保留相关材料');
+    assert.equal(budget.summary().spent, 0); assert.equal(wire.filter(frame => frame.name === 'HeroLevelUpRequest').length, 1);
+    executionLease.release();
   }
   {
     // Exercise the real prompt attribution path, not a hand-constructed error.

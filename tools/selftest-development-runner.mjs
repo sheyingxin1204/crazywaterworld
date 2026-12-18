@@ -37,6 +37,7 @@ function fixture(mode = 'success') {
   const client = {
     connected: true, sendOrder: 0, pending: [], watchers: [], readGate: null,
     heldByRead() { return this.readGate !== null; },
+    isExclusiveOperation(id) { return id === context.queueLease && this.connected; }, // Isolated fixture simulates the transport lease.
     sendWatch(name, body, options) {
       const result = GameClient.prototype.sendWatch.call(this, name, body, options);
       if (this.readGate && state.armGate) state.entered();
@@ -46,7 +47,7 @@ function fixture(mode = 'success') {
       this.sendOrder++; state.reads.push(name);
       if (name === 'AllHeroRequest') {
         state.heroReads++;
-        if (state.mode === 'interleave-during-read' || state.mode === 'interleave-after-send' && state.writes.length && state.heroReads === 5) this.sendOrder++;
+        if (state.mode === 'interleave-during-read' || state.mode === 'interleave-after-send' && state.writes.length && state.heroReads === 4) this.sendOrder++;
         if (state.mode === 'switch-during-pending-probe' && state.heroReads === 2) { state.readsAtSwitch = state.reads.length; context.generation++; }
         if (state.mode === 'readback-fails' && state.writes.length) throw new Error('英雄回读失败');
         const reply = { heroes: [{ heroId: 'hero-a', level: state.level }] };
@@ -90,6 +91,15 @@ function fixture(mode = 'success') {
   return { budget, client, state, context, settings, args, player, executionLease };
 }
 
+// This fixture simulates a trusted final transport check after readback.
+async function confirmFixtureReadback(sample) {
+  const result = await runDevelopmentLevelStep(sample.args);
+  if (result.status !== 'readback') return result;
+  assert.equal(sample.budget.summary().awaitingConfirmation, true, '读回后、回执核对前仍需保留预算');
+  sample.budget.confirm(result.evidence);
+  return { status: 'confirmed' };
+}
+
 try {
   const noLease = fixture();
   await assert.rejects(() => runDevelopmentLevelStep({ ...noLease.args, executionLease: undefined }), /执行租约/);
@@ -102,9 +112,9 @@ try {
   await assert.rejects(() => runDevelopmentLevelStep(revoked.args), /执行租约/); assert.equal(revoked.state.reads.length, 0);
   const success = fixture();
   Object.assign(success.settings.heroes, { star: true, skill: true, universal: true, skillAdvance: true, equipment: true });
-  assert.equal((await runDevelopmentLevelStep(success.args)).status, 'confirmed');
+  assert.equal((await confirmFixtureReadback(success)).status, 'confirmed');
   assert.equal(success.budget.summary().spent, 2); assert.equal(success.state.level, 2);
-  assert.equal((await runDevelopmentLevelStep(success.args)).status, 'confirmed');
+  assert.equal((await confirmFixtureReadback(success)).status, 'confirmed');
   assert.equal(success.budget.summary().spent, 5); assert.equal(success.budget.summary().state, 'completed');
   assert.deepEqual(success.state.writes, ['HeroLevelUpRequest', 'HeroLevelUpRequest']);
 
@@ -184,7 +194,7 @@ try {
   assert.equal(interleaved.state.writes.length, 0, '核对后有其他请求时必须重新核对');
   assert.equal(interleaved.budget.read().pending, null);
   interleaved.state.armGate = false;
-  assert.equal((await runDevelopmentLevelStep(interleaved.args)).status, 'confirmed');
+  assert.equal((await confirmFixtureReadback(interleaved)).status, 'confirmed');
 
   for (const collection of ['pending', 'watchers']) {
     const inFlight = fixture(); inFlight.state.armGate = true;

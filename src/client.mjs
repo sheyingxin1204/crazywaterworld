@@ -456,6 +456,12 @@ export class GameClient extends EventEmitter {
     return job;
   }
 
+  isExclusiveOperation(id) {
+    const lease = this.exclusiveLease;
+    try { return Boolean(lease && lease.id === id && lease.client === this && exclusiveScope.getStore() === lease && lease.current()); }
+    catch { return false; }
+  }
+
   heldByRead() {
     if (this.readGate == null) return false;
     if (readScope.getStore() !== this) return true;
