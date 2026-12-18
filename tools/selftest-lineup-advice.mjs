@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import { recommendAccountLineups } from '../src/lineup-advice.mjs';
+
+const slots = [[1, 1], [4, 4], [2, 2]];
+const config = { tables: {
+  HeroCfg: { data: [{ id: 'a', name: '船长', career: '坦克' }, { id: 'b', name: '火炮手', career: '射手' }, { id: 'c', name: '医师', career: '法师' }] },
+  FormationTypePositionCfg: { data: slots.map(position => ({ id: 1, position })) },
+  HeroStrategyFormationCfg: { data: [{ formId: 1, formInfo: '常规推关', heros: [['a'], ['b'], ['c']], heroPos: [['前'], ['后'], ['后']], heroStance: [['1,1'], ['4,4'], ['2,2']] }] },
+} };
+const group = data => ({ status: 'fresh', data });
+const profile = { account: { id: 'a' }, snapshot: { id: 'snapshot', revision: 1, identity: { roleKey: '1@2' }, groups: {
+  heroes: group({ heroes: [{ heroId: 'a', name: '船长', career: '坦克', level: 10, power: '9007199254740999' }, { heroId: 'b', name: '火炮手', career: '射手', level: 9, power: '5' }, { heroId: 'c', name: '医师', career: '法师', level: 8, power: '6' }] }),
+  lineup: group({ capacity: 3, unlockedPresetIds: [1] }), base: group({ buildings: [] }), museum: { status: 'locked', data: null },
+} } };
+const before = JSON.stringify(profile);
+const matched = recommendAccountLineups(profile, config);
+assert.equal(matched.state, 'ready');
+assert.equal(matched.candidates[0].label, '常规推关');
+assert.equal(matched.candidates[0].power, '9007199254741010');
+assert.equal(JSON.stringify(profile), before, '预览不修改资料');
+assert(matched.warnings.some(warning => warning.includes('其他玩法')));
+const occupied = structuredClone(profile);
+occupied.snapshot.groups.base.data.buildings.push({ buildingId: '1远征船', level: 1, formation: { heroes: [{ heroId: 'a' }] } });
+const fallback = recommendAccountLineups(occupied, config);
+assert.equal(fallback.candidates[0].label, '按现有培养程度组成的候选');
+assert(!fallback.candidates[0].heroes.some(hero => hero.heroId === 'a'));
+assert(fallback.candidates[0].note.includes('尚未验证'));
+const missing = structuredClone(profile); missing.snapshot.groups.heroes.status = 'stale';
+assert.equal(recommendAccountLineups(missing, config).state, 'waiting');
+const unknown = structuredClone(profile); unknown.snapshot.groups.base.status = 'failed';
+assert(recommendAccountLineups(unknown, config).warnings.some(warning => warning.includes('舰队编队')));
+const noCapacity = structuredClone(profile); noCapacity.snapshot.groups.lineup.data.capacity = null;
+assert.equal(recommendAccountLineups(noCapacity, config).state, 'waiting');
+const noConfig = recommendAccountLineups(profile, { tables: {} });
+assert.equal(noConfig.state, 'no_candidate');
+console.log('阵容建议通过：已拥有/解锁/容量、占用排除、稀疏候选、大整数和过期资料');

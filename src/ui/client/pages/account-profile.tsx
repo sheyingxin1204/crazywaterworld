@@ -1071,6 +1071,94 @@ function GroupCard({
   );
 }
 
+function LineupAdvice({
+  account,
+  snapshotId,
+  revision,
+}: {
+  account: string;
+  snapshotId: string;
+  revision: number;
+}) {
+  const [advice, setAdvice] = useState<Record<string, unknown> | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    setAdvice(null);
+    setError("");
+    createAccountRequest(account)("/api/lineup-advice", {
+      signal: controller.signal,
+    })
+      .then((value) => {
+        if (controller.signal.aborted) return;
+        if (
+          !isRecord(value) ||
+          value.accountId !== account ||
+          value.snapshotId !== snapshotId ||
+          value.revision !== revision ||
+          typeof value.message !== "string" ||
+          !Array.isArray(value.candidates) ||
+          !Array.isArray(value.warnings)
+        ) {
+          setError("资料已更新，请重新查看阵容建议。");
+          return;
+        }
+        setAdvice(value);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted)
+          setError("阵容建议暂时无法读取，请稍后重试。");
+      });
+    return () => controller.abort();
+  }, [account, snapshotId, revision]);
+  const candidates = rows(advice?.candidates);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <h2>主线阵容参考</h2>
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        <p>
+          {error || (advice ? show(advice.message) : "正在分析已读取资料…")}
+        </p>
+        {candidates.map((candidate, index) => (
+          <details key={JSON.stringify(candidate.formation)} open={index === 0}>
+            <summary>
+              {index === 0 ? "首选参考" : "其他参考"} · {show(candidate.label)}
+            </summary>
+            <p>
+              {show(candidate.reason)}。
+              {show(candidate.note) === "未知" ? "" : show(candidate.note)}
+            </p>
+            <p>
+              阵型：{show(candidate.presetName)} · 已知战力合计：
+              {show(candidate.power)}
+            </p>
+            <ul>
+              {rows(candidate.heroes).map((hero) => (
+                <li key={show(hero.heroId)}>
+                  {show(hero.name)} · {show(hero.level)} 级 · 站位{" "}
+                  {show(record(hero.position).x)},{" "}
+                  {show(record(hero.position).y)}
+                </li>
+              ))}
+            </ul>
+          </details>
+        ))}
+        {Array.isArray(advice?.warnings) &&
+          advice.warnings.map((warning) => (
+            <p key={show(warning)}>{show(warning)}</p>
+          ))}
+        <p>
+          这是只读建议，不会修改阵容或启动挑战。游戏数据分批读取，使用前请核对。
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
 function ProfileView({ account, scope }: { account: string; scope: string }) {
   const { model, pending, error, unverified, clock, commands } = useProfile(
     account,
@@ -1204,6 +1292,28 @@ function ProfileView({ account, scope }: { account: string; scope: string }) {
           )}
         </CardContent>
       </Card>
+      {model?.snapshot &&
+        !unverified &&
+        !taskRunning &&
+        (profileStatus(groups?.heroes, clock) === "fresh" &&
+        profileStatus(groups?.lineup, clock) === "fresh" ? (
+          <LineupAdvice
+            account={account}
+            snapshotId={model.snapshot.id}
+            revision={model.snapshot.revision}
+          />
+        ) : (
+          <Card>
+            <CardHeader>
+              <CardTitle>
+                <h2>主线阵容参考</h2>
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p>更新英雄和主线阵容资料后，可以查看基于当前账号的建议。</p>
+            </CardContent>
+          </Card>
+        ))}
       {profileGroups.map((id, index) => (
         <GroupCard
           key={id}

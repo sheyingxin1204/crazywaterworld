@@ -16,6 +16,7 @@ const cases = [
   ['selftest-account-profile.mjs'],
   ['selftest-account-profile-http.mjs'],
   ['selftest-account-profile-client.mjs'],
+  ['selftest-lineup-advice.mjs'],
   ['selftest-account-backup-http.mjs'],
   ['selftest-account-backup-ui.mjs'],
   ['selftest-fleet-speed.mjs'],

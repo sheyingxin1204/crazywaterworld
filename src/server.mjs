@@ -3,6 +3,7 @@ import { serveClientAsset } from './ui-assets.mjs';
 import { normalizeConsoleHost, consoleUrl } from './console-address.mjs';
 import { createConsoleVersion, renderVersionedPage, consoleVersionError } from './console-version.mjs';
 import { createAccountProfile } from './account-profile.mjs';
+import { recommendAccountLineups } from './lineup-advice.mjs';
 import { createTraceLog, traceJson, redactLog } from './trace-log.mjs';
 import { createProtocolDiagnostics } from './protocol-diagnostics.mjs';
 import { createResourceUpdater } from './resource-updater.mjs';
@@ -2124,6 +2125,14 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
       if (route === 'GET /api/resources') {
         json({ ...(resources?.view() ?? { enabled: false, status: 'disabled' }), protocol: protocolStatus() });
         return;
+      }
+      if (route === 'GET /api/lineup-advice') {
+        const store = loadStore(), selector = parsed.searchParams.get('account');
+        const account = parsed.searchParams.has('account') ? store.accounts.find(row => row.id === selector) : pickAccount(store);
+        const profile = accountProfiles.get(account?.id ?? selector);
+        let config = null;
+        try { config = getConfig({ allowStale: true }); } catch { /* Missing configuration yields no candidates. */ }
+        json(recommendAccountLineups(profile, config)); return;
       }
       if (['GET /api/account-profile', 'POST /api/account-profile/refresh', 'GET /api/account-profile/refresh-status'].includes(route)) {
         const store = loadStore(), selector = parsed.searchParams.get('account');

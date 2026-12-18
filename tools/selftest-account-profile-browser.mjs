@@ -23,6 +23,7 @@ const tables = {
     { id: 'b-captain', name: '乙专属船长', quality: 'SSR', career: '输出', faction: '海洋' },
     { id: 'unknown-hero', name: '未知字段船长' },
   ],
+  FormationTypePositionCfg: [{ id: 1, position: [1, 1] }, { id: 1, position: [2, 1] }, { id: 1, position: [3, 1] }],
   FormationHeroNumCfg: [{ mainlineStage: 0, heroNum: 3 }],
   ResourceCfg: [{ id: 'GOLD', show_name: '金币' }],
   ItemCfg: [{ id: 'iron', show_name: '铁矿' }, { id: 'empty', show_name: '已确认空库存' }],
@@ -316,7 +317,7 @@ try {
       const reloadStart = browserRequests.length; const restored = await cacheByUi('a', () => page.reload());
       assert.equal(restored.snapshot.id, initial.snapshot.id, 'F5/历史恢复只复用已有资料缓存');
       assert.deepEqual(browserRequests.slice(reloadStart).filter(row => ['/api/overview', '/api/world/overview', '/api/dailies'].includes(row.path)), [], '资料页F5不能先激活总览并间接读取游戏');
-      const restoreSafePaths = new Set([endpoint, '/api/accounts', '/api/events', '/api/loop', '/api/capture', '/api/lineup-presets']);
+      const restoreSafePaths = new Set([endpoint, '/api/lineup-advice', '/api/accounts', '/api/events', '/api/loop', '/api/capture', '/api/lineup-presets']);
       assert.deepEqual(browserRequests.slice(reloadStart).filter(row => !restoreSafePaths.has(row.path)), [], 'F5不得旁路到任何非缓存/本地元数据API，即使外壳夹具拦截也判失败');
       assert.equal(posts().length, 0); assert.equal(gameCount(), 0); report(stage);
 
@@ -328,6 +329,15 @@ try {
       assert.equal(full.snapshot.groups.identity.data.playerId, exact.uid); assert.equal(full.snapshot.groups.inventory.data.items[0].quantity, exact.stock);
       assert.equal(full.snapshot.groups.inventory.data.resources[0].quantity, exact.power);
       assert.equal(full.snapshot.groups.inventory.data.reservationStatus, 'not_included');
+      await root.getByRole('heading', { name: '主线阵容参考' }).waitFor();
+      await root.getByText('按现有培养程度组成的候选', { exact: false }).first().waitFor();
+      assert.match(await root.innerText(), /未验证敌方克制和实际战斗表现/);
+      if (width === 320 || width === 1440) {
+        const position = await page.evaluate(() => scrollY);
+        await root.getByRole('heading', { name: '主线阵容参考' }).scrollIntoViewIfNeeded();
+        await page.screenshot({ path: path.join(output, 'lineup-advice-' + width + '.png'), animations: 'disabled' });
+        await page.evaluate(y => scrollTo(0, y), position);
+      }
       assert.match(await group('heroes').innerText(), /test-gear.*9007199254741001/);
       assert.equal(full.snapshot.groups.activities.data.weekOrder.materials[0].quantity, '3');
       assert.match(await group('activities').innerText(), /面包/);
@@ -463,6 +473,8 @@ try {
       const beforeExpiry = profileRows().length, beforeExpiryGame = gameCount();
       await page.clock.fastForward(PROFILE_TTL_MS + 2000);
       await root.locator('[data-profile-group="heroes"][data-profile-status="stale"]').waitFor();
+      await root.getByText('更新英雄和主线阵容资料后，可以查看基于当前账号的建议。').waitFor();
+      assert.equal(await root.getByText('按现有培养程度组成的候选', { exact: false }).count(), 0, '资料过期后不能继续展示旧建议');
       await page.waitForTimeout(1200); assert.equal(profileRows().length, beforeExpiry, 'TTL到期只更新本地标签，不GET/POST/轮询');
       assert.equal(gameCount(), beforeExpiryGame); assert.match(await group('heroes').innerText(), /过期|较旧/);
       assert.match(await group('inventory').innerText(), new RegExp(exact.stock));

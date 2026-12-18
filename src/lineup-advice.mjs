@@ -1,0 +1,84 @@
+import { editorLineupRecommendations } from './lineups.mjs';
+
+// Preview only. Profiles are separately timed observations, not an atomic game snapshot.
+export function recommendAccountLineups(profile, config) {
+  const snapshot = profile?.snapshot, groups = snapshot?.groups;
+  const result = { accountId: profile?.account?.id ?? null, snapshotId: snapshot?.id ?? null,
+    revision: snapshot?.revision ?? null, state: 'waiting', message: '', warnings: [], candidates: [] };
+  if (!profile?.account || !snapshot?.identity || !groups) {
+    result.message = '请先选择账号并读取英雄和主线阵容资料。'; return result;
+  }
+  if (!['heroes', 'lineup'].every(key => groups[key]?.status === 'fresh' && groups[key].data)) {
+    result.message = '请先更新英雄和主线阵容资料，再查看建议。'; return result;
+  }
+  const heroes = groups.heroes.data.heroes, lineup = groups.lineup.data;
+  if (!Array.isArray(heroes) || !Number.isSafeInteger(lineup.capacity) || lineup.capacity < 1 || !Array.isArray(lineup.unlockedPresetIds)) {
+    result.message = '上阵人数或英雄资料尚未确认，请重新读取。'; return result;
+  }
+  const roster = new Map(heroes.map(hero => [hero.heroId, hero]));
+  const reserved = new Set();
+  const base = groups.base;
+  if (base?.status === 'fresh' && Array.isArray(base.data?.buildings)) {
+    const fleetBuildings = base.data.buildings.filter(row => /远征船$/.test(row.buildingId));
+    if (fleetBuildings.some(row => row.level === null)) result.warnings.push('部分舰队建筑等级未确认');
+    const docks = fleetBuildings.filter(row => row.level > 0);
+    for (const dock of docks) {
+      if (!Array.isArray(dock.formation?.heroes)) result.warnings.push(dock.buildingId + '编队未完整读取');
+      else for (const hero of dock.formation.heroes) reserved.add(hero.heroId);
+    }
+  } else result.warnings.push('舰队编队尚未读取或已过期');
+  const museum = groups.museum;
+  if (museum?.status === 'fresh' && Array.isArray(museum.data?.stages)) {
+    for (const stage of museum.data.stages) {
+      if (!stage.expedition) continue;
+      if (!Array.isArray(stage.expedition.heroIds) || stage.expedition.endTime == null) result.warnings.push('博物馆探险队伍或结束时间未确认');
+      else if (BigInt(stage.expedition.endTime) > 0n) for (const id of stage.expedition.heroIds) reserved.add(id);
+    }
+  } else if (museum?.status !== 'locked') result.warnings.push('博物馆探险占用尚未确认');
+  result.warnings.push('上阵人数依据角色上次同步进度，使用前需核对。');
+  result.warnings.push('其他玩法的英雄占用尚未全部核对，保存或出战前需要重新检查。');
+  const editor = { heroes, capacity: lineup.capacity, formations: lineup.unlockedPresetIds.map(presetId => ({ presetId, unlocked: true })) };
+  const choices = editorLineupRecommendations(config, editor).filter(choice => choice.formation && choice.label.split(' / ').some(label => !/PVP|巅峰赛|城战|克制|二队|BOSS/i.test(label)));
+  result.candidates = choices.filter(choice => choice.formation.heroPositions.every(slot => !reserved.has(slot.heroId)))
+    .map(choice => {
+      const team = choice.formation.heroPositions.map(slot => {
+        const hero = roster.get(slot.heroId);
+        return { heroId: slot.heroId, name: hero?.name || slot.heroId, level: hero?.level ?? null,
+          power: hero?.power ?? null, position: slot.pos };
+      });
+      const completePower = team.every(hero => typeof hero.power === 'string' && /^\d+$/.test(hero.power));
+      return { label: choice.label, presetName: choice.presetName, formation: choice.formation, heroes: team,
+        power: completePower ? team.reduce((total, hero) => total + BigInt(hero.power), 0n).toString() : null,
+        reason: '攻略阵容与已拥有英雄、解锁阵型和主线上阵人数匹配', note: choice.note };
+    }).sort((a, b) => a.power !== null && b.power !== null ? (BigInt(a.power) > BigInt(b.power) ? -1 : BigInt(a.power) < BigInt(b.power) ? 1 : 0) : 0).slice(0, 3);
+  if (!result.candidates.length && lineup.unlockedPresetIds.includes(1)) {
+    const positions = (config?.tables?.FormationTypePositionCfg?.data ?? [])
+      .filter(row => row.id === 1 && Array.isArray(row.position) && row.position.length === 2 && row.position.every(Number.isSafeInteger))
+      .map(row => ({ x: row.position[0], y: row.position[1] }))
+      .sort((a, b) => b.x - a.x || a.y - b.y);
+    const available = heroes.filter(hero => !reserved.has(hero.heroId));
+    const allPowerKnown = available.every(hero => typeof hero.power === 'string' && /^\d+$/.test(hero.power));
+    available.sort((a, b) => {
+      if (allPowerKnown && BigInt(a.power) !== BigInt(b.power)) return BigInt(a.power) > BigInt(b.power) ? -1 : 1;
+      return (b.level ?? -1) - (a.level ?? -1) || a.heroId.localeCompare(b.heroId);
+    });
+    const picked = available.slice(0, Math.min(lineup.capacity, positions.length));
+    const roleOrder = ['坦克', '战士', '法师', '射手'];
+    picked.sort((a, b) => {
+      const role = hero => roleOrder.includes(hero.career) ? roleOrder.indexOf(hero.career) : roleOrder.length;
+      return role(a) - role(b);
+    });
+    if (picked.length && new Set(positions.map(position => position.x + ',' + position.y)).size === positions.length) {
+      const formation = { presetId: 1, heroPositions: picked.map((hero, index) => ({ heroId: hero.heroId, pos: positions[index] })) };
+      result.candidates.push({ label: '按现有培养程度组成的候选', presetName: '基础阵型', formation,
+        heroes: picked.map((hero, index) => ({ heroId: hero.heroId, name: hero.name || hero.heroId, level: hero.level, power: hero.power, position: positions[index] })),
+        power: allPowerKnown ? picked.reduce((total, hero) => total + BigInt(hero.power), 0n).toString() : null,
+        reason: allPowerKnown ? '优先选择已拥有英雄中战力较高者，并按职业安排基础站位' : '战力数据不全，参考已知等级及职业安排基础站位',
+        note: '尚未验证敌方克制和实际战斗表现' });
+    }
+  }
+  result.state = result.candidates.length ? 'ready' : 'no_candidate';
+  result.message = result.candidates.length ? '根据当前资料生成主线阵容参考。' : '当前资料不足以生成阵容，请保留现有阵容并更新资料。';
+  result.warnings = [...new Set(result.warnings)];
+  return result;
+}
