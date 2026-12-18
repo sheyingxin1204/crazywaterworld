@@ -99,7 +99,7 @@ function installClient(app, id) {
         if (name === 'AllHeroRequest') {
           if (state.holdHero) { const hold = state.holdHero; hold.entered.resolve(); await hold.release.promise; }
           if (state.failHeroes) throw new Error('离线夹具英雄读取失败');
-          return { heroes: [{ heroId: id + '-captain', level: state.heroLevel, star: 3, power: exact.power, skillLevels: [2, 3], skinId: 0, secret: 'profile-secret-hero' },
+          return { heroes: [{ heroId: id + '-captain', level: state.heroLevel, star: 3, power: exact.power, skillLevels: [2, 3], skinId: 0, equips: [{ uid: '9007199254741001' }], secret: 'profile-secret-hero' },
             ...(id === 'a' ? [{ heroId: 'unknown-hero' }] : [])] };
         }
         const replies = {
@@ -327,6 +327,7 @@ try {
       assert.equal(full.snapshot.groups.identity.data.playerId, exact.uid); assert.equal(full.snapshot.groups.inventory.data.items[0].quantity, exact.stock);
       assert.equal(full.snapshot.groups.inventory.data.resources[0].quantity, exact.power);
       assert.equal(full.snapshot.groups.inventory.data.reservationStatus, 'not_included');
+      assert.match(await group('heroes').innerText(), /test-gear.*9007199254741001/);
       assert.equal(full.snapshot.groups.activities.data.weekOrder.materials[0].quantity, '3');
       assert.match(await group('activities').innerText(), /面包/);
       assert.equal(full.snapshot.groups.activities.data.battlePass.tasks[0].claimed, false);

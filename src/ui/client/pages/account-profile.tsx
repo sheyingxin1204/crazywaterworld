@@ -358,9 +358,11 @@ function summary(
 function GroupDetails({
   id,
   data,
+  equipment,
 }: {
   id: ProfileGroupId;
   data: Record<string, unknown>;
+  equipment: ProfileGroup | undefined;
 }) {
   if (id === "identity")
     return (
@@ -383,33 +385,57 @@ function GroupDetails({
         </p>
       </>
     );
-  if (id === "heroes")
-    return (
-      <DataTable
-        title="英雄"
-        headings={[
-          "英雄 / 编号",
-          "等级 / 星级",
-          "战力",
-          "技能等级",
-          "品质 / 职业 / 阵营",
-          "皮肤 ID",
-          "装备 UID",
-        ]}
-        data={rows(data.heroes).map((hero) => ({
-          key: show(hero.heroId),
-          cells: [
-            `${show(hero.name)} · ${show(hero.heroId)}`,
-            `${show(hero.level)} / ${show(hero.star)}`,
-            show(hero.power),
-            scalars(hero.skillLevels),
-            `${show(hero.quality)} / ${show(hero.career)} / ${show(hero.faction)}`,
-            show(hero.skinId),
-            scalars(hero.equipmentUids),
-          ],
-        }))}
-      />
+  if (id === "heroes") {
+    const equipmentNames = new Map(
+      rows(equipment?.data?.items).map((item) => [
+        show(item.uid),
+        show(item.name),
+      ]),
     );
+    const describeEquipment = (value: unknown) => {
+      if (!Array.isArray(value)) return "未知";
+      if (!value.length) return "无";
+      return value
+        .map((uid) => {
+          const id = show(uid),
+            name = equipmentNames.get(id);
+          return name && name !== "未知" ? `${name}（${id}）` : id;
+        })
+        .join("、");
+    };
+    return (
+      <>
+        <p>
+          装备名称参考装备资料，英雄与装备分别读取。装备资料时间：
+          {time(equipment?.readAt)}。
+        </p>
+        <DataTable
+          title="英雄"
+          headings={[
+            "英雄 / 编号",
+            "等级 / 星级",
+            "战力",
+            "技能等级",
+            "品质 / 职业 / 阵营",
+            "皮肤 ID",
+            "穿戴装备（名称 / UID）",
+          ]}
+          data={rows(data.heroes).map((hero) => ({
+            key: show(hero.heroId),
+            cells: [
+              `${show(hero.name)} · ${show(hero.heroId)}`,
+              `${show(hero.level)} / ${show(hero.star)}`,
+              show(hero.power),
+              scalars(hero.skillLevels),
+              `${show(hero.quality)} / ${show(hero.career)} / ${show(hero.faction)}`,
+              show(hero.skinId),
+              describeEquipment(hero.equipmentUids),
+            ],
+          }))}
+        />
+      </>
+    );
+  }
   if (id === "lineup") {
     const formation = record(data.formation);
     return (
@@ -933,6 +959,7 @@ function GroupCard({
   status,
   running,
   disabled,
+  equipment,
   refresh,
 }: {
   id: ProfileGroupId;
@@ -940,6 +967,7 @@ function GroupCard({
   status: ProfileStatus;
   running: boolean;
   disabled: boolean;
+  equipment: ProfileGroup | undefined;
   refresh(): void;
 }) {
   return (
@@ -1010,7 +1038,7 @@ function GroupCard({
               ]}
             />
             {group?.data ? (
-              <GroupDetails id={id} data={group.data} />
+              <GroupDetails id={id} data={group.data} equipment={equipment} />
             ) : (
               <p>
                 本组没有可展示的数据。未知不等于 0，也不表示已解锁或可以执行。
@@ -1058,8 +1086,8 @@ function ProfileView({ account, scope }: { account: string; scope: string }) {
             <h2>只读账号资料</h2>
           </CardTitle>
           <CardDescription>
-            {model?.account?.label ?? "当前账号"} · 本批接入 13 组，能力目录其余
-            11 组尚未接入
+            {model?.account?.label ?? "当前账号"} · 当前已接入 13
+            组，其他资料将逐步补充
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -1161,6 +1189,7 @@ function ProfileView({ account, scope }: { account: string; scope: string }) {
           key={id}
           id={id}
           group={groups?.[id]}
+          equipment={groups?.equipment}
           status={statuses[index]}
           running={taskRunning && !!model?.task?.groups.includes(id)}
           disabled={disabled}
