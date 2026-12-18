@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 
-export const PROFILE_GROUPS = Object.freeze(['identity', 'heroes', 'lineup', 'pets', 'equipment', 'base', 'fleets', 'collections', 'museum', 'inventory', 'progression']);
+export const PROFILE_GROUPS = Object.freeze(['identity', 'heroes', 'lineup', 'pets', 'equipment', 'base', 'fleets', 'collections', 'museum', 'activities', 'inventory', 'progression']);
 export const PROFILE_TTL_MS = 60_000;
 export const PROFILE_REFRESH_INTERVAL_MS = 2_000;
 // Explicit pure reads only: game.mjs ENTRY_QUERIES, saved-lineups.mjs
@@ -15,6 +15,7 @@ export const PROFILE_READ_REQUESTS = Object.freeze({
   MyFleetsRequest: 'MyFleetsResponse',
   AllAntiqueRequest: 'AllAntiqueResponse',
   MuseumInfoRequest: 'MuseumInfoResponse',
+  WeekInfoRequest: 'WeekInfoResponse',
   AllItemRequest: 'AllItemResponse',
   AllResourceRequest: 'AllResourceResponse',
   MainTaskInfoRequest: 'MainTaskInfoResponse',
@@ -23,7 +24,7 @@ export const PROFILE_READ_REQUESTS = Object.freeze({
 const GROUP_REQUESTS = Object.freeze({
   identity: [], heroes: ['AllHeroRequest'],
   lineup: ['GetFormationRequest', 'MyFormationPresetRequest'],
-  pets: ['AllPetRequest'], equipment: ['EquipsRequest'], base: ['OnWaterRequest'], fleets: ['MyFleetsRequest'], collections: ['AllAntiqueRequest'], museum: ['OnWaterRequest'],
+  pets: ['AllPetRequest'], equipment: ['EquipsRequest'], base: ['OnWaterRequest'], fleets: ['MyFleetsRequest'], collections: ['AllAntiqueRequest'], museum: ['OnWaterRequest'], activities: ['WeekInfoRequest'],
   inventory: ['AllItemRequest', 'AllResourceRequest'],
   progression: ['MainTaskInfoRequest'],
 });
@@ -280,6 +281,14 @@ function projectMuseum(reply, observedAt) {
     uncollectedRevenue: profileInteger(ownField(reply, 'uncollectedRevenue'), { zero: true }),
     revenueLastSettleTime: profileInteger(ownField(reply, 'revenueLastSettleTime'), { zero: true }), source: 'game', observedAt };
 }
+function projectActivities(reply, observedAt) {
+  const activities = list(ownField(reply, 'activityTime')).map(row => ({
+    type: number(ownField(row, 'type')), period: profileInteger(ownField(row, 'period'), { zero: true }),
+    startTime: profileInteger(ownField(row, 'startTime'), { zero: true }),
+    endTime: profileInteger(ownField(row, 'endTime'), { zero: true }),
+  }));
+  return { activities, source: 'game', observedAt };
+}
 function projectInventory(itemsReply, resourcesReply, config, observedAt) {
   // Existing game.mjs reads AllItemResponse.items[].num and AllResourceResponse.list[].amount.
   const items = unique(list(ownField(itemsReply, 'items')).map(item => {
@@ -502,6 +511,10 @@ export function createAccountProfile({ getContext, schedule, now = Date.now, ttl
         throw new ProfileError('museum_locked', '博物馆尚未建成或仍在施工', { status: 'locked' });
       const reply = await request('MuseumInfoRequest'), readAt = now();
       return { data: projectMuseum(reply, readAt), readAt, kind: 'game' };
+    }
+    if (key === 'activities') {
+      const reply = await request('WeekInfoRequest'), readAt = now();
+      return { data: projectActivities(reply, readAt), readAt, kind: 'game' };
     }
     if (key === 'inventory') {
       const items = await request('AllItemRequest'), resources = await request('AllResourceRequest'), readAt = now();

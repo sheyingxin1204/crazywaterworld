@@ -10,6 +10,7 @@ export const profileGroups = [
   "fleets",
   "collections",
   "museum",
+  "activities",
   "inventory",
   "progression",
 ] as const;
@@ -272,6 +273,17 @@ function dataValid(id: ProfileGroupId, data: Record<string, unknown>): boolean {
           integer(stage.stageId) &&
           nullableInteger(stage.progress) &&
           (stage.expedition === null || isRecord(stage.expedition)),
+      )
+    );
+  if (id === "activities")
+    return (
+      records(data.activities) &&
+      data.activities.every(
+        (activity) =>
+          nullableInteger(activity.type) &&
+          nullableQuantity(activity.period) &&
+          nullableQuantity(activity.startTime) &&
+          nullableQuantity(activity.endTime),
       )
     );
   if (id === "inventory")

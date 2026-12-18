@@ -110,6 +110,7 @@ function installClient(app, id) {
           MainTaskInfoRequest: { task: { taskId: id === 'a' ? 1001 : 1002, progress: '3' } },
           AllAntiqueRequest: { antiques: [{ id: 'test-antique', star: 2 }], suits: [{ id: 1, level: 3 }], masterLv: 4 },
           MyFleetsRequest: { fleets: [{ buildingId: '1远征船', state: 1, durability: 100, maxDura: 200 }] },
+          WeekInfoRequest: { activityTime: [{ type: 1, period: 2, startTime: 1700000000, endTime: 1700100000 }] },
           MuseumInfoRequest: { exploreStages: [{ stageId: 1, progress: 2 }] },
           OnWaterRequest: { building: [{ buildingId: '1博物馆', level: 3, buildStartTime: 0, buildFinishTime: 0 }] },
           EquipsRequest: { equip: [{ uid: '9007199254741001', equipId: 'test-gear', level: 3, star: 1 }] },
@@ -235,7 +236,7 @@ try {
       const gameCount = () => [...clients.values()].reduce((count, fixture) => count + fixture.client.calls.length, 0);
       async function accountReady(id) {
         await root.locator('[data-profile-account="' + id + '"]').waitFor();
-        await group('identity').waitFor(); assert.equal(await root.locator('[data-profile-group]').count(), 11);
+        await group('identity').waitFor(); assert.equal(await root.locator('[data-profile-group]').count(), 12);
       }
       async function cacheByUi(id, action) {
         const start = profileReplies.length, postCount = posts().length, count = gameCount();
@@ -318,7 +319,7 @@ try {
       stage = 'N02 显式全组纯读、精确ID和库存、来源与原始时间';
       const full = await refresh('a'); await expandDetails();
       assert(profileReplies.some(row => row.path === statusPath && row.account === 'a' && row.data.taskId === full.taskId && row.sent), '显式全组更新必须实际产生账号/task绑定的状态GET');
-      assert.deepEqual(a.client.calls.map(call => call.name), ['AllHeroRequest','GetFormationRequest','MyFormationPresetRequest','AllPetRequest','EquipsRequest','OnWaterRequest','MyFleetsRequest','AllAntiqueRequest','OnWaterRequest','MuseumInfoRequest','AllItemRequest','AllResourceRequest','MainTaskInfoRequest','TrialRaidInfoRequest']);
+      assert.deepEqual(a.client.calls.map(call => call.name), ['AllHeroRequest','GetFormationRequest','MyFormationPresetRequest','AllPetRequest','EquipsRequest','OnWaterRequest','MyFleetsRequest','AllAntiqueRequest','OnWaterRequest','MuseumInfoRequest','WeekInfoRequest','AllItemRequest','AllResourceRequest','MainTaskInfoRequest','TrialRaidInfoRequest']);
       assert.equal(full.snapshot.groups.identity.readAt, a.observedAt); assert.equal(full.snapshot.groups.progression.readAt, a.observedAt);
       assert.equal(full.snapshot.groups.identity.data.playerId, exact.uid); assert.equal(full.snapshot.groups.inventory.data.items[0].quantity, exact.stock);
       assert.equal(full.snapshot.groups.inventory.data.resources[0].quantity, exact.power);

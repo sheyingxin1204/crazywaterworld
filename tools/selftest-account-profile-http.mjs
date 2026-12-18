@@ -58,6 +58,7 @@ const replies = {
   MainTaskInfoRequest: { task: { taskId: 1001, progress: '3' } },
   AllAntiqueRequest: { antiques: [{ id: 'test-antique', star: 2 }], suits: [{ id: 1, level: 3 }], masterLv: 4 },
   MyFleetsRequest: { fleets: [{ buildingId: '1远征船', state: 1, durability: 100, maxDura: 200 }] },
+  WeekInfoRequest: { activityTime: [{ type: 1, period: 2, startTime: 1700000000, endTime: 1700100000 }] },
   MuseumInfoRequest: { exploreStages: [{ stageId: 1, progress: 2 }] },
   OnWaterRequest: { building: [{ buildingId: '1博物馆', level: 3, buildStartTime: 0, buildFinishTime: 0 }] },
   EquipsRequest: { equip: [{ uid: '9007199254741001', equipId: 'test-gear', level: 3, star: 1 }] },
@@ -120,11 +121,11 @@ try {
   const pendingFiles = localFiles(), loginTime = a.session.profilePlayerObservation.at;
   const accepted = await api('account-profile/refresh', {}); assert.equal(accepted.status, 202); assert(accepted.data.taskId);
   const complete = await finished(accepted.data.taskId);
-  assert.equal(complete.task.status, 'completed'); assert.equal(complete.task.completed, 11); assert.equal(complete.snapshot.accountId, aId); assert.equal(complete.identity.playerId, largeId); assert.equal(complete.identity.worldId, '18');
+  assert.equal(complete.task.status, 'completed'); assert.equal(complete.task.completed, 12); assert.equal(complete.snapshot.accountId, aId); assert.equal(complete.identity.playerId, largeId); assert.equal(complete.identity.worldId, '18');
   const groups = complete.snapshot.groups; assert.equal(groups.identity.status, 'stale'); assert.equal(groups.identity.readAt, loginTime); assert.equal(groups.progression.status, 'stale'); assert.equal(groups.progression.data.mainline.observedAt, loginTime);
   assert.equal(groups.heroes.status, 'fresh'); assert.equal(groups.inventory.data.items[0].quantity, largeId); assert.equal(groups.inventory.data.resources[0].quantity, '9007199254740995');
   assert.equal(groups.lineup.data.formation.petUid, '0', 'own zero must remain confirmed no pet over HTTP');
-  assert.deepEqual(a.client.requests.map(row => row.name), ['AllHeroRequest', 'GetFormationRequest', 'MyFormationPresetRequest', 'AllPetRequest', 'EquipsRequest', 'OnWaterRequest', 'MyFleetsRequest', 'AllAntiqueRequest', 'OnWaterRequest', 'MuseumInfoRequest', 'AllItemRequest', 'AllResourceRequest', 'MainTaskInfoRequest', 'TrialRaidInfoRequest']); assert.equal(a.client.maximumPending, 1);
+  assert.deepEqual(a.client.requests.map(row => row.name), ['AllHeroRequest', 'GetFormationRequest', 'MyFormationPresetRequest', 'AllPetRequest', 'EquipsRequest', 'OnWaterRequest', 'MyFleetsRequest', 'AllAntiqueRequest', 'OnWaterRequest', 'MuseumInfoRequest', 'WeekInfoRequest', 'AllItemRequest', 'AllResourceRequest', 'MainTaskInfoRequest', 'TrialRaidInfoRequest']); assert.equal(a.client.maximumPending, 1);
   assert.deepEqual(localFiles(), pendingFiles, 'pure profile read must not restore or alter pending formation, credentials, settings or ledgers'); assert.equal(b.client.requests.length, 0);
   for (const secret of ['secret-token', 'secret-openid', 'secret-frame', 'secret-player', 'secret-hero', 'secret-url']) assert(!JSON.stringify(complete).includes(secret), secret);
   const readCount = a.client.requests.length; const unchanged = ok(await api('account-profile')); assert.equal(unchanged.taskId, complete.taskId); assert.equal(a.client.requests.length, readCount); assert.deepEqual(localFiles(), pendingFiles);

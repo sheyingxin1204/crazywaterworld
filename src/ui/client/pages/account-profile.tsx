@@ -45,6 +45,7 @@ const titles: Record<ProfileGroupId, string> = {
   fleets: "舰队",
   collections: "藏品",
   museum: "博物馆",
+  activities: "周期活动",
   inventory: "库存",
   progression: "主线与已知进度",
 };
@@ -81,6 +82,20 @@ const fleetState = (value: unknown) => {
     5: "等待中",
   };
   return typeof value === "number" ? labels[value] || `状态 ${value}` : "未知";
+};
+const activityName = (value: unknown) => {
+  const names: Record<number, string> = {
+    1: "勇士战令",
+    2: "累计充值",
+    3: "英雄升星",
+    4: "幸运转盘",
+    5: "不差钱商人",
+    6: "芯片活动",
+    7: "周翻牌",
+  };
+  return typeof value === "number"
+    ? names[value] || `周期活动 ${value}`
+    : "未知活动";
 };
 const documentVisible = () => !document.hidden;
 function subscribeVisibility(listener: () => void) {
@@ -325,6 +340,14 @@ function summary(
   if (id === "heroes") return `${show(data.count)} 名已返回英雄`;
   if (id === "lineup")
     return `${rows(record(data.formation).heroPositions).length} 名已上阵英雄 · 阵型 ${show(record(data.formation).presetId)}`;
+  if (id === "pets") return `${show(data.count)} 只已返回海兽`;
+  if (id === "equipment") return `${show(data.count)} 件已返回装备`;
+  if (id === "base") return `${show(data.count)} 座已返回建筑`;
+  if (id === "fleets") return `${show(data.count)} 支已返回舰队`;
+  if (id === "collections") return `${show(data.count)} 件已返回藏品`;
+  if (id === "museum") return `${rows(data.stages).length} 个探险关卡`;
+  if (id === "activities")
+    return `${rows(data.activities).length} 条周期活动记录`;
   if (id === "inventory")
     return `${rows(data.resources).length} 项资源 · ${rows(data.items).length} 种物品`;
   return `主线阶段记录 ${show(record(data.mainline).stage)} · ${rows(data.trials).length} 项已知试炼`;
@@ -671,6 +694,27 @@ function GroupDetails({
         />
       </>
     );
+  if (id === "activities")
+    return (
+      <>
+        <p>
+          这里只展示游戏返回的周期活动记录，活动内容和可领取奖励请查看活动中心。
+        </p>
+        <DataTable
+          title="周期活动"
+          headings={["活动", "期次", "开始时间", "结束时间"]}
+          data={rows(data.activities).map((activity, index) => ({
+            key: String(index),
+            cells: [
+              activityName(activity.type),
+              show(activity.period),
+              gameSeconds(activity.startTime),
+              gameSeconds(activity.endTime),
+            ],
+          }))}
+        />
+      </>
+    );
   if (id === "inventory")
     return (
       <>
@@ -878,7 +922,7 @@ function ProfileView({ account, scope }: { account: string; scope: string }) {
             <h2>只读账号资料</h2>
           </CardTitle>
           <CardDescription>
-            {model?.account?.label ?? "当前账号"} · 本批接入 11 组，能力目录其余
+            {model?.account?.label ?? "当前账号"} · 本批接入 12 组，能力目录其余
             11 组尚未接入
           </CardDescription>
         </CardHeader>
@@ -933,7 +977,7 @@ function ProfileView({ account, scope }: { account: string; scope: string }) {
             {pending && !model && <p>正在查看资料缓存…</p>}
             {model && (
               <p>
-                有资料 {hasData} / 11 组 · 有效期内{" "}
+                有资料 {hasData} / 12 组 · 有效期内{" "}
                 {statuses.filter((status) => status === "fresh").length} 组 ·
                 失败 {statuses.filter((status) => status === "failed").length}{" "}
                 组
