@@ -1885,6 +1885,30 @@ function LineupAdvice({
                         {target.exp} 英雄经验。
                       </p>
                     ))}
+                    {record(visiblePlan.configuration).state === "mapped" && (
+                      <p>
+                        主线阵容绑定计划：
+                        {show(
+                          record(record(visiblePlan.configuration).lineup)
+                            .previous,
+                        )}{" "}
+                        →{" "}
+                        {show(
+                          record(record(visiblePlan.configuration).lineup).name,
+                        )}
+                        ；
+                        {show(
+                          record(record(visiblePlan.configuration).lineup).pet,
+                        )}
+                        。
+                      </p>
+                    )}
+                    {record(visiblePlan.configuration).state === "blocked" && (
+                      <p>
+                        阵容绑定待核对：
+                        {show(record(visiblePlan.configuration).message)}
+                      </p>
+                    )}
                     <p>
                       本方案仅供核对；阵容绑定和托管执行尚未完成，暂不能应用或启动。
                     </p>

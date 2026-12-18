@@ -474,6 +474,7 @@ try {
       assert.match(await planRegion.innerText(), /8 次等级提升/);
       await planRegion.getByText(/甲专属船长：42 级 → 50 级，预计 80 英雄经验/).waitFor();
       assert.match(await planRegion.innerText(), /暂不能应用或启动/);
+      await planRegion.getByText(/主线阵容绑定计划：使用当前阵容 → 推荐主线 · 主线稳健；当前未携带海兽/).waitFor();
       const liveRevisionForRace = loadAutomationSettings('a').revision;
       const updateLiveRevision = value => page.evaluate(revision => {
         const store = window.cwConsoleStore, state = store.getState(), current = state.gameByAccount.a ?? {};
@@ -496,6 +497,7 @@ try {
       const savedEntry = historySection.locator('details').first();
       await savedEntry.locator('summary').focus(); await page.keyboard.press('Space');
       await savedEntry.getByText('队伍：甲专属船长').waitFor();
+      await savedEntry.getByText(/主线阵容绑定计划：使用当前阵容 → 推荐主线 · 主线稳健；当前未携带海兽/).waitFor();
       if (width === 320 || width === 1440) await historySection.screenshot({ path: path.join(output, 'saved-history-' + width + '.png'), animations: 'disabled' });
       await savedEntry.getByText(/预计使用 80 英雄经验，至少保留 20/).waitFor();
       await savedEntry.getByRole('button', { name: '删除这条预览' }).click();
@@ -690,6 +692,10 @@ try {
       assert.deepEqual(a.client.calls.slice(beforeAbsentPet).map(call => call.name), ['GetFormationRequest', 'MyFormationPresetRequest']);
       assert.equal(absentPet.snapshot.groups.lineup.data.formation.petUid, null); await expandDetails();
       assert.equal(await group('lineup').locator('dl > div').filter({ has: page.locator('dt', { hasText: /^海兽 UID$/ }) }).locator('dd').innerText(), '未知', '缺失海兽字段不能伪装成未携带');
+      const beforeUnknownPetPreview = gameCount();
+      await root.getByRole('button', { name: '查看培养方案' }).click();
+      await root.getByText('阵容绑定待核对：当前海兽未确认，暂不能生成阵容绑定。').waitFor();
+      assert.equal(gameCount(), beforeUnknownPetPreview, '海兽未知时的配置映射不能触发游戏请求');
       assert.deepEqual(absentPet.snapshot.groups.inventory, originalInventory); report(stage);
 
       stage = 'N04 账号隔离、断开/暂停、缺协议与真实迟到缓存GET';

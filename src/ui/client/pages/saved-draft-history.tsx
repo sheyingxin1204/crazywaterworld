@@ -132,6 +132,8 @@ export function SavedDraftHistory({
       ? plan.team.heroes.filter(isRecord)
       : [];
   const budget = isRecord(plan?.budget) ? plan.budget : null;
+  const config = isRecord(plan?.configuration) ? plan.configuration : null;
+  const binding = isRecord(config?.lineup) ? config.lineup : null;
   const names = new Map(
     team.map((hero) => [
       hero.heroId,
@@ -240,6 +242,16 @@ export function SavedDraftHistory({
                             {target.to} 级，预计 {target.exp} 英雄经验。
                           </p>
                         ))}
+                        {config?.state === "mapped" && binding && (
+                          <p>
+                            主线阵容绑定计划：{String(binding.previous)} →{" "}
+                            {String(binding.name)}；{String(binding.pet)}。
+                          </p>
+                        )}
+                        {config?.state === "blocked" &&
+                          typeof config.message === "string" && (
+                            <p>阵容绑定待核对：{config.message}</p>
+                          )}
                         <p>
                           仅为保存时的参考，未应用或启动；使用前需要重新核对。
                         </p>

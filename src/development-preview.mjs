@@ -19,6 +19,13 @@ const fields = [
 ];
 const get = (obj, path) => path.split('.').reduce((value, key) => value?.[key], obj);
 
+// The same target drives the visible diff and the internal configuration proposal.
+export function developmentDesiredSettings(candidate) {
+  const ids = Array.isArray(candidate?.heroes) ? candidate.heroes.map(hero => hero?.heroId) : null;
+  if (!Array.isArray(ids) || !ids.length || ids.some(id => typeof id !== 'string' || !id) || new Set(ids).size !== ids.length) return null;
+  return [...fields.map(field => [...field]), ['heroes.heroIds', '培养英雄名单', ids]];
+}
+
 export function developmentSettingsToken(entry) {
   if (!entry?.settings || !Number.isSafeInteger(entry.revision) || entry.revision < 0 ||
       entry.revision === 0 && (typeof entry.baseRevision !== 'string' || !/^[a-f0-9]{64}$/.test(entry.baseRevision))) return null;
@@ -30,10 +37,10 @@ export function developmentPreview(profile, candidate, entry) {
     accountId: profile?.account?.id ?? null, snapshotId: profile?.snapshot?.id ?? null,
     snapshotRevision: profile?.snapshot?.revision ?? null, settingsRevision: null, settingsToken: null };
   const settingsToken = developmentSettingsToken(entry);
-  if (!candidate?.heroes?.length || !settingsToken || entry.recovery?.required) {
+  if (!Array.isArray(candidate?.heroes) || !candidate.heroes.length || !settingsToken || entry.recovery?.required) {
     result.message = '当前已保存配置尚未完整确认，暂不能比较配置变化。'; return result;
   }
-  const ids = candidate.heroes.map(hero => hero.heroId);
+  const ids = candidate.heroes.map(hero => hero?.heroId);
   const settings = entry.settings;
   if (ids.some(id => typeof id !== 'string' || !id) || new Set(ids).size !== ids.length ||
       !Array.isArray(settings.heroes?.heroIds) || settings.heroes.heroIds.some(id => typeof id !== 'string') ||
@@ -43,7 +50,7 @@ export function developmentPreview(profile, candidate, entry) {
   }
   result.settingsRevision = entry.revision;
   result.settingsToken = settingsToken;
-  const proposed = [...fields, ['heroes.heroIds', '培养英雄名单', ids]];
+  const proposed = developmentDesiredSettings(candidate);
   result.changes = proposed.flatMap(([path, label, after]) => {
     const before = get(settings, path);
     return JSON.stringify(before) === JSON.stringify(after) ? [] : [{ path, label, before, after }];

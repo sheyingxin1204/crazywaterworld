@@ -58,6 +58,30 @@ export function parseDevelopmentPlanPreview(
     value.expiresAt <= expected.now
   )
     return invalid();
+  // Older saved reviews do not contain a configuration mapping.
+  if (value.configuration !== undefined) {
+    const config = value.configuration;
+    if (
+      !isRecord(config) ||
+      typeof config.message !== "string" ||
+      "proposedSettings" in config
+    )
+      return invalid();
+    if (config.state === "mapped") {
+      if (
+        !isRecord(config.lineup) ||
+        !["reuse", "create"].includes(String(config.lineup.action)) ||
+        typeof config.lineup.name !== "string" ||
+        typeof config.lineup.previous !== "string" ||
+        typeof config.lineup.pet !== "string" ||
+        typeof config.lineup.message !== "string" ||
+        typeof config.settingsDigest !== "string" ||
+        !/^[a-f0-9]{64}$/.test(config.settingsDigest)
+      )
+        return invalid();
+    } else if (config.state !== "blocked" || typeof config.code !== "string")
+      return invalid();
+  }
   const budget = value.budget;
   if (
     budget.requestedMaxExp !== expected.maxExp ||

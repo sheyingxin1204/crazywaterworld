@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { compileDevelopmentSteps } from './development-plan-steps.mjs';
 import { lineupCandidateId } from './lineup-advice.mjs';
 import { developmentSettingsToken } from './development-preview.mjs';
+import { buildDevelopmentConfiguration } from './development-configuration.mjs';
 
 export class DevelopmentPreviewError extends Error {
   constructor(code, message, status = 409) { super(message); this.code = code; this.status = status; }
@@ -68,10 +69,14 @@ export function buildDevelopmentPlanPreview({ profile, advice, config, settingsE
   }
   const configDigest = hash(tables.map(name => [name, config.tables[name]?.data ?? null]));
   const settingsDigest = hash(settingsEntry.settings);
+  const mapped = buildDevelopmentConfiguration({ profile, candidate, settingsEntry, config });
+  const configuration = mapped.state === 'ready'
+    ? { state: 'mapped', message: mapped.message, lineup: mapped.lineup, settingsDigest: mapped.settingsDigest }
+    : { state: 'blocked', code: mapped.code, message: mapped.message };
   const semantic = { accountId: profile.account.id, roleKey: identity.roleKey, playerLevel: identity.level, snapshotId: snapshot.id,
     snapshotRevision: snapshot.revision, sessionGeneration: snapshot.sessionGeneration, configGeneration: snapshot.configGeneration,
     settingsRevision: settingsEntry.revision, settingsToken: expected.settingsToken, configDigest, settingsDigest, expiresAt, candidateId: expected.candidateId,
-    goal: 'mainline_growth', team: { label: candidate.label, heroes: candidate.heroes.map(hero => ({ heroId: hero.heroId, name: hero.name, level: hero.level })) },
+    configuration, goal: 'mainline_growth', team: { label: candidate.label, heroes: candidate.heroes.map(hero => ({ heroId: hero.heroId, name: hero.name, level: hero.level })) },
     formation: candidate.formation, budget: { requestedMaxExp: maxExp, maxExp: growth.budget, reserve: growth.reserve, estimatedExp: growth.total },
     steps, changes: development.changes, warnings: [...new Set([...(advice.warnings ?? []), ...(development.warnings ?? []), ...(growth.warnings ?? [])])],
     blockers: development.blockers };

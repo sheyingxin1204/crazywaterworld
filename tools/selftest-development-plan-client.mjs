@@ -18,6 +18,13 @@ try {
     budget: { requestedMaxExp: 10, maxExp: 10, reserve: 2, estimatedExp: 5 },
     steps: [{ heroId: 'h', from: 1, to: 2, exp: 2 }, { heroId: 'h', from: 2, to: 3, exp: 3 }] };
   assert.equal(parseDevelopmentPlanPreview(valid, expected).state, 'review_only');
+  const mapped = structuredClone(valid); mapped.configuration = { state: 'mapped', message: '只读', settingsDigest: 'd'.repeat(64),
+    lineup: { action: 'create', name: '推荐主线', previous: '当前阵容', pet: '保留当前海兽', message: '需核对' } };
+  assert.equal(parseDevelopmentPlanPreview(mapped, expected).configuration.state, 'mapped');
+  const badMapping = structuredClone(mapped); badMapping.configuration.proposedSettings = { secret: true };
+  assert.throws(() => parseDevelopmentPlanPreview(badMapping, expected), /无效/);
+  const blockedMapping = structuredClone(valid); blockedMapping.configuration = { state: 'blocked', code: 'pet_unknown', message: '海兽未确认' };
+  assert.equal(parseDevelopmentPlanPreview(blockedMapping, expected).configuration.state, 'blocked');
   const invalid = mutate => { const copy = structuredClone(valid); mutate(copy); assert.throws(() => parseDevelopmentPlanPreview(copy, expected), /无效/); };
   invalid(v => { v.accountId = 'b'; }); invalid(v => { v.roleKey = '9@2'; });
   invalid(v => { v.snapshotRevision++; }); invalid(v => { v.settingsToken = '0'.repeat(64); });
