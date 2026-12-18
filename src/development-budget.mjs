@@ -44,15 +44,15 @@ function checkRecord(record, accountId, planId) {
   if (plain(record) && record.version === 1) throw new Error('旧版方案记录需要迁移和核对保留量');
   if (!plain(record) || record.version !== 2 || !plain(record.basis) || record.basis.accountId !== accountId || record.basis.planId !== planId) throw new Error('方案记录损坏或不属于当前账号');
   checkBasis(record.basis);
-  if (record.digest !== digest(record.basis) || !['draft', 'authorized', 'paused', 'stopping', 'stopped', 'completed'].includes(record.state) ||
+  if (record.digest !== digest(record.basis) || !['draft', 'voided', 'authorized', 'paused', 'stopping', 'stopped', 'completed'].includes(record.state) ||
       !natural(record.revision) || !natural(record.cursor) || record.cursor > record.basis.steps.length || !natural(record.spent) ||
       !Array.isArray(record.history) || record.history.length > 10000 ||
-      (record.state === 'draft' ? record.authorizedAt !== null : !natural(record.authorizedAt) || record.authorizedAt >= record.basis.expiresAt)) throw new Error('方案记录损坏，已停止执行');
+      (['draft', 'voided'].includes(record.state) ? record.authorizedAt !== null : !natural(record.authorizedAt) || record.authorizedAt >= record.basis.expiresAt)) throw new Error('方案记录损坏，已停止执行');
   let spent = 0;
   for (const step of record.basis.steps.slice(0, record.cursor)) spent += step.exp;
   if (!Number.isSafeInteger(spent) || spent !== record.spent || spent > record.basis.maxExp ||
       (record.state === 'completed') !== (record.cursor === record.basis.steps.length) ||
-      record.state === 'draft' && (record.cursor !== 0 || record.pending !== null || record.history.length)) throw new Error('方案进度与预算不一致');
+      ['draft', 'voided'].includes(record.state) && (record.cursor !== 0 || record.pending !== null || record.history.length)) throw new Error('方案进度与预算不一致');
   let confirmed = 0;
   const ids = new Set();
   for (const item of record.history) {
@@ -185,6 +185,14 @@ export function createDevelopmentBudget(accountId, planId, { file = developmentB
       return { state: record.state, total: record.basis.maxExp, spent: record.spent, pendingExp,
         remaining: record.basis.maxExp - record.spent - pendingExp, completed: record.cursor,
         steps: record.basis.steps.length, awaitingConfirmation: record.pending !== null };
+    },
+    voidDraft({ digest: expectedDigest, consent }) {
+      return update(record => {
+        if (consent !== true || expectedDigest !== record.digest) throw new Error('预算草稿已变化，请重新核对');
+        if (record.state === 'voided') return { changed: false };
+        if (record.state !== 'draft') throw new Error('已授权或执行的预算不能作为草稿作废');
+        record.state = 'voided'; return { changed: true };
+      });
     },
     authorize({ digest: expectedDigest, roleKey, snapshotId, snapshotRevision, settingsRevision, configVersion, ruleVersion, consent }) {
       return update((record, account, store) => {

@@ -6,6 +6,12 @@ export interface DevelopmentRecovery {
   role: "unknown" | "current" | "other";
   message: string;
   cancel?: { transactionId: string; token: string } | null;
+  restore?: {
+    transactionId: string;
+    restoreId: string;
+    token: string;
+    voidDraft: boolean;
+  } | null;
   pending: {
     hero: string;
     from: number;
@@ -62,6 +68,27 @@ export function parseDevelopmentRecovery(
       ) ||
       typeof value.cancel.token !== "string" ||
       !/^[a-f0-9]{64}$/.test(value.cancel.token))
+  )
+    return fail();
+  if (
+    value.restore !== undefined &&
+    value.restore !== null &&
+    (!isRecord(value.restore) ||
+      value.state !== "review" ||
+      value.role === "other" ||
+      value.cancel != null ||
+      typeof value.restore.transactionId !== "string" ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+        value.restore.transactionId,
+      ) ||
+      typeof value.restore.restoreId !== "string" ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+        value.restore.restoreId,
+      ) ||
+      value.restore.restoreId === value.restore.transactionId ||
+      typeof value.restore.token !== "string" ||
+      !/^[a-f0-9]{64}$/.test(value.restore.token) ||
+      typeof value.restore.voidDraft !== "boolean")
   )
     return fail();
   if ((value.state === "other_role") !== (value.role === "other"))

@@ -147,6 +147,7 @@ try {
   assert.throws(() => restoreApp.restore('a', id, { consent: false, restoreId, assertCurrent: () => true }), /确认/);
   assert.throws(() => restoreApp.restore('a', id, { consent: true, restoreId: id, assertCurrent: () => true }), /确认/);
   assert.throws(() => restoreApp.restore('a', id, { consent: true, restoreId, assertCurrent: () => false }), /保护/);
+  assert.throws(() => restoreApp.restore('a', id, { consent: true, restoreId, assertCurrent: async () => { throw Error('异步保护不能放行'); } }), /保护/);
   assert.equal(loadAutomationSettings('a', { file: restoreSettings }).revision, 2);
   let restoreChecks = 0;
   assert.throws(() => restoreApp.restore('a', id, { consent: true, restoreId, assertCurrent: () => ++restoreChecks === 1 }), /保护/);
@@ -158,12 +159,28 @@ try {
   assert.equal(loadAutomationSettings('a', { file: restoreSettings }).revision, 3);
   assert.deepEqual(loadAutomationSettings('a', { file: restoreSettings }).settings, baseline.settings);
   assert.equal(restoreApp.inspect('a', id).status, 'restore_needs_recovery');
-  const restored = restoreApp.restore('a', id, { consent: true, restoreId, assertCurrent: () => { throw new Error('恢复回执不应重复写入'); } });
+  assert.throws(() => restoreApp.restore('a', id, { consent: true, restoreId, assertCurrent: () => false }), /保护/, '恢复回执确认前仍须持有保护');
+  assert.equal(restoreApp.inspect('a', id).status, 'restore_needs_recovery');
+  const recoveryVersions = [];
+  const restored = restoreApp.restore('a', id, { consent: true, restoreId, assertCurrent: scope => { recoveryVersions.push(scope.settingsRevision); return true; } });
+  assert.deepEqual(recoveryVersions, [3, 3], '恢复回执阶段应校验恢复后的配置版本');
   assert.equal(restored.state, 'restored'); assert.equal(restored.revision, 4);
   assert.equal(restoreApp.legacyStatus('a', '1@2').blocked, false, '完成恢复后旧功能可继续');
   assert.equal(restoreApp.restore('a', id, { consent: true, restoreId, assertCurrent: () => true }).revision, 4);
   assert.deepEqual(loadAutomationSettings('b', { file: restoreSettings }), otherBefore);
   assert.equal(loadAutomationSettings('a', { file: restoreSettings }).revision, 3);
+  const guardAfterFile = path.join(dir, 'guard-after-journal.json'), guardAfterSettings = path.join(dir, 'guard-after-settings.json');
+  fs.copyFileSync(journalFile, guardAfterFile); fs.copyFileSync(journalFile + '.initialized', guardAfterFile + '.initialized'); fs.copyFileSync(settingsFile, guardAfterSettings);
+  let stillProtected = true; const restoreVersions = [];
+  const guardAfter = createDevelopmentApplication({ journalFile: guardAfterFile, settingsFile: guardAfterSettings, now: () => restorationTime,
+    afterWrite: phase => { if (phase === 'restore') stillProtected = false; } });
+  assert.throws(() => guardAfter.restore('a', id, { consent: true, restoreId, assertCurrent: scope => { restoreVersions.push(scope.settingsRevision); return stillProtected; } }), /保护/, '写入后保护失效不能确认事务');
+  assert.equal(restoreVersions[0], 2); assert.equal(restoreVersions.at(-1), 3, '落盘前后应核对不同配置版本');
+  assert.equal(guardAfter.inspect('a', id).status, 'restore_needs_recovery');
+  const afterWriteRevision = loadAutomationSettings('a', { file: guardAfterSettings }).revision;
+  stillProtected = true;
+  assert.equal(guardAfter.restore('a', id, { consent: true, restoreId, assertCurrent: () => stillProtected }).state, 'restored');
+  assert.equal(loadAutomationSettings('a', { file: guardAfterSettings }).revision, afterWriteRevision, '重试仅确认回执，不能重复写配置');
   const manualAfterFile = path.join(dir, 'manual-after-journal.json'), manualAfterSettings = path.join(dir, 'manual-after-settings.json');
   fs.copyFileSync(restoreFile, manualAfterFile); fs.copyFileSync(restoreFile + '.initialized', manualAfterFile + '.initialized');
   fs.copyFileSync(restoreSettings, manualAfterSettings);

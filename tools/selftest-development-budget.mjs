@@ -65,6 +65,7 @@ if (process.argv[2] === 'worker') {
     }
     const authorized = ledger.authorize(approval);
     assert.equal(authorized.state, 'authorized'); assert.equal(authorized.authorizedAt, clock);
+    assert.throws(() => ledger.voidDraft({ digest: draft.digest, consent: true }), /已授权/, '已授权预算不能当作草稿作废');
     assert.equal(ledger.authorize(approval).revision, 1, '重复确认不增加版本');
     assert.throws(() => ledger.reserve({ ...input, roleKey: '9@2' }), /变化/);
     assert.throws(() => ledger.reserve({ ...input, settingsRevision: 4 }), /变化/);
@@ -117,6 +118,19 @@ if (process.argv[2] === 'worker') {
     const invalidFile = path.join(temporary, 'invalid.json');
     const invalid = createDevelopmentBudget('a', 'invalid', { file: invalidFile, now });
     const fresh = { ...basis, expiresAt: clock + 1000 };
+    const voided = createDevelopmentBudget('void-account', 'void-plan', { file: path.join(temporary, 'void.json'), now });
+    const voidDraft = voided.create(fresh);
+    assert.throws(() => voided.voidDraft({ digest: voidDraft.digest, consent: false }), /核对/);
+    assert.throws(() => voided.voidDraft({ digest: '0'.repeat(64), consent: true }), /核对/);
+    assert.equal(voided.voidDraft({ digest: voidDraft.digest, consent: true }).state, 'voided');
+    assert.equal(voided.voidDraft({ digest: voidDraft.digest, consent: true }).revision, 1, '作废草稿可幂等重试');
+    assert.equal(voided.legacyStatus('1@2').blocked, false);
+    assert.throws(() => voided.authorize({ ...approval, digest: voidDraft.digest }), /结束|暂停/);
+    assert.equal(createDevelopmentBudget('void-account', 'void-plan', { file: path.join(temporary, 'void.json'), now }).read().state, 'voided', '重启后不得重新授权旧草稿');
+    const voidFile = path.join(temporary, 'void.json'), voidBytes = fs.readFileSync(voidFile), malformedVoid = JSON.parse(voidBytes);
+    malformedVoid.accounts['void-account'].plans['void-plan'].authorizedAt = clock;
+    fs.writeFileSync(voidFile, JSON.stringify(malformedVoid)); assert.throws(() => voided.read(), /损坏/, '作废记录不得伪造授权');
+    fs.writeFileSync(voidFile, voidBytes);
     assert.throws(() => invalid.create({ ...fresh, maxExp: 9 }), /超过/);
     const missingReserve = { ...fresh }; delete missingReserve.minReserve;
     assert.throws(() => invalid.create(missingReserve), /身份|预算/);

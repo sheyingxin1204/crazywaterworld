@@ -8,7 +8,7 @@ import { recommendTrialLineups } from './trial-lineup-advice.mjs';
 import { buildDevelopmentPlanPreview, DevelopmentPreviewError } from './development-plan-preview.mjs';
 import { createDevelopmentDrafts } from './development-plan-drafts.mjs';
 import { createDevelopmentApplication } from './development-application.mjs';
-import { readDevelopmentRecovery, cancelUnappliedDevelopment } from './development-recovery.mjs';
+import { readDevelopmentRecovery, cancelUnappliedDevelopment, restoreDevelopmentConfiguration } from './development-recovery.mjs';
 import { createDevelopmentExecutionLeases } from './development-execution-lease.mjs';
 import { createTraceLog, traceJson, redactLog } from './trace-log.mjs';
 import { createProtocolDiagnostics } from './protocol-diagnostics.mjs';
@@ -2321,6 +2321,32 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
           json({ schemaVersion: 1, accountId, ...result });
         } catch {
           json({ code: 'RECOVERY_CHANGED', error: '方案状态已变化或存在关联操作，请重新查看后再试。' }, 409);
+        }
+        return;
+      }
+      if (route === 'POST /api/development-plans/restore-configuration') {
+        const accounts = parsed.searchParams.getAll('account');
+        let payload;
+        try { payload = body.length <= 4096 ? jsonBody() : null; } catch { payload = null; }
+        if (accounts.length !== 1 || !accounts[0] || [...parsed.searchParams.keys()].some(key => key !== 'account') ||
+            !payload || typeof payload !== 'object' || Array.isArray(payload) ||
+            Object.keys(payload).length !== 4 || Object.keys(payload).some(key => !['transactionId', 'restoreId', 'token', 'confirm'].includes(key)) || payload.confirm !== true ||
+            typeof payload.transactionId !== 'string' || typeof payload.restoreId !== 'string' || typeof payload.token !== 'string') {
+          json({ error: '请重新查看并确认要恢复的配置。' }, 400); return;
+        }
+        const accountId = accounts[0];
+        if (!loadStore().accounts.some(row => row.id === accountId)) { json({ error: '账号不存在。' }, 404); return; }
+        const session = sessions.get(accountId), player = session?.client?.connected ? session.player : null;
+        const playerId = player && exactAutomationId(player.playerId ?? player.id), worldId = player && exactAutomationId(player.worldId);
+        const roleKey = playerId && worldId ? playerId + '@' + worldId : null;
+        try {
+          const settings = settingsFile(), application = createDevelopmentApplication({
+            journalFile: path.join(path.dirname(settings), 'development-applications.json'), settingsFile: settings,
+          });
+          const result = restoreDevelopmentConfiguration({ accountId, roleKey, transactionId: payload.transactionId, restoreId: payload.restoreId, token: payload.token, application });
+          json({ schemaVersion: 1, accountId, ...result });
+        } catch {
+          json({ code: 'RECOVERY_CHANGED', error: '方案、配置或预算状态已变化，请重新查看后再试。' }, 409);
         }
         return;
       }

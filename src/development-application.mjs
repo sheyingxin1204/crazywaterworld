@@ -287,13 +287,17 @@ export function createDevelopmentApplication({ journalFile, settingsFile, budget
           if (!restored) throw new Error('恢复后的配置已变化，请先核对');
           return clone(record);
         }
+        const guard = settingsRevision => {
+          const allowed = assertCurrent({ accountId, roleKey: preview.roleKey, sessionGeneration: preview.sessionGeneration,
+            configGeneration: preview.configGeneration, configVersion: record.basis.configVersion, configDigest: preview.configDigest,
+            recommendationRuleVersion: preview.recommendationRuleVersion, growthRuleVersion: preview.growthRuleVersion ?? null, transactionId, restoreId, settingsRevision, fingerprint: preview.fingerprint });
+          if (allowed && typeof allowed.then === 'function') Promise.resolve(allowed).catch(() => {});
+          return allowed === true;
+        };
+        if (!guard(preview.settingsRevision + (restored ? 2 : 1))) throw new Error('账号执行保护已变化，未恢复配置');
         if (!restored) {
           const matches = receiptMatches(current.developmentReceipt, record) && isDeepStrictEqual(current.settings, record.basis.after);
           if (!matches) throw new Error('配置已变化，不能覆盖用户修改');
-          const guard = () => assertCurrent({ accountId, roleKey: preview.roleKey, sessionGeneration: preview.sessionGeneration,
-            configGeneration: preview.configGeneration, configVersion: record.basis.configVersion, configDigest: preview.configDigest,
-            recommendationRuleVersion: preview.recommendationRuleVersion, growthRuleVersion: preview.growthRuleVersion ?? null, transactionId, restoreId, settingsRevision: preview.settingsRevision + 1, fingerprint: preview.fingerprint }) === true;
-          if (!guard()) throw new Error('账号执行保护已变化，未恢复配置');
           if (record.state === 'applied') {
             for (const data of Object.values(store.accounts)) {
               if (Object.hasOwn(data.transactions, restoreId) || Object.values(data.transactions).some(item => item.restoreId === restoreId))
@@ -303,13 +307,14 @@ export function createDevelopmentApplication({ journalFile, settingsFile, budget
             validRecord(record, accountId, transactionId); persist(store);
           }
           writeDevelopmentSettings(accountId, record.basis.before, { file: settingsFile, before: record.basis.after,
-            revision: preview.settingsRevision + 1, transactionId: restoreId, assertCurrent: guard });
+            revision: preview.settingsRevision + 1, transactionId: restoreId, assertCurrent: () => guard(preview.settingsRevision + 1) });
           afterWrite('restore');
         }
         return withFileLock(settingsFile, () => {
           const verified = readDevelopmentSettingsReceipt(accountId, { file: settingsFile });
           if (!restoreMatches(verified.developmentReceipt, record) || !isDeepStrictEqual(verified.settings, record.basis.before))
             throw new Error('恢复后配置已变化，请先核对');
+          if (!guard(preview.settingsRevision + 2)) throw new Error('账号执行保护已变化，恢复状态待核对');
           record.state = 'restored'; record.restoredAt = time(); record.revision++;
           store.accounts[accountId].activeId = null;
           validRecord(record, accountId, transactionId); persist(store); return clone(record);

@@ -15,7 +15,7 @@ const { buildDevelopmentPlanPreview } = await import('../src/development-plan-pr
 const { createDevelopmentApplication } = await import('../src/development-application.mjs');
 const { createDevelopmentBudget } = await import('../src/development-budget.mjs');
 const { createBudgetForAppliedDevelopment } = await import('../src/development-budget-link.mjs');
-const { readDevelopmentRecovery, cancelUnappliedDevelopment } = await import('../src/development-recovery.mjs');
+const { readDevelopmentRecovery, cancelUnappliedDevelopment, restoreDevelopmentConfiguration } = await import('../src/development-recovery.mjs');
 const { createConsole } = await import('../src/server.mjs');
 const { GameClient } = await import('../src/client.mjs');
 const { createDeclaredProtocol } = await import('./fixtures/declared-protocol.mjs');
@@ -59,6 +59,8 @@ try {
   assert.throws(() => crash.apply('a', transactionId, { assertCurrent: () => true }), /中断/);
   assert.equal(readDevelopmentRecovery({ accountId: 'a', roleKey: '1@2', application }).state, 'review');
   application.apply('a', transactionId, { assertCurrent: () => true });
+  const aRestoreBeforeBudget = readDevelopmentRecovery({ accountId: 'a', roleKey: '1@2', application }).restore;
+  assert(aRestoreBeforeBudget, '无预算时可以预览恢复配置');
   const linked = createBudgetForAppliedDevelopment({ application, accountId: 'a', transactionId, assertCurrent: () => true });
   const budget = createDevelopmentBudget('a', transactionId), basis = linked.draft.basis;
   budget.authorize({ digest: linked.draft.digest, roleKey: basis.roleKey, snapshotId: basis.snapshotId, snapshotRevision: basis.snapshotRevision,
@@ -74,6 +76,8 @@ try {
     inspect: () => application.inspect('a', transactionId), legacyStatus: (...args) => application.legacyStatus(...args) };
   const mismatch = readDevelopmentRecovery({ accountId: 'a', roleKey: '1@2', application: mismatchedApplication });
   assert.equal(mismatch.state, 'unavailable'); assert.equal(mismatch.pending, null, '不同事务不能拼接成已知操作');
+  assert.throws(() => restoreDevelopmentConfiguration({ accountId: 'a', roleKey: '1@2', ...aRestoreBeforeBudget, application }), /变化|待确认/, '出现待确认预算后旧恢复确认必须失效');
+  assert.equal(budget.summary().awaitingConfirmation, true);
   const pending = readDevelopmentRecovery({ accountId: 'a', roleKey: '1@2', application });
   assert.equal(pending.state, 'pending'); assert.equal(pending.role, 'current');
   assert.equal(pending.cancel, null, '存在待确认结果时不能提供丢弃入口');
@@ -326,6 +330,80 @@ try {
   assert.equal((await postDiscard(staleChoice)).status, 409, '配置已写入后旧确认不能丢弃');
   assert.equal(application.inspect('b', appliedId).record.state, 'applied');
   assert.equal((await read('?account=b')).body.cancel, null);
+  const postRestore = async (body, account = 'b', headers = {}) => {
+    const response = await fetch(base + '/api/development-plans/restore-configuration?account=' + account, { method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-cw-console-version': version, ...headers }, body: JSON.stringify(body) });
+    return { status: response.status, body: await response.json() };
+  };
+  let restoreView = await read('?account=b'); assert(restoreView.body.restore, '配置已应用且预算安全时可确认恢复');
+  assert.equal(parseDevelopmentRecovery(restoreView.body, 'b').restore.voidDraft, false);
+  assert.throws(() => parseDevelopmentRecovery({ ...restoreView.body, restore: { ...restoreView.body.restore, restoreId: restoreView.body.restore.transactionId } }, 'b'), /无效/);
+  assert.throws(() => parseDevelopmentRecovery({ ...restoreView.body, restore: { ...restoreView.body.restore, voidDraft: 'yes' } }, 'b'), /无效/);
+  assert.throws(() => parseDevelopmentRecovery({ ...restoreView.body, cancel: { transactionId: restoreView.body.restore.transactionId, token: restoreView.body.restore.token } }, 'b'), /无效/, '不能同时提供丢弃和恢复');
+  let restoreChoice = { ...restoreView.body.restore }; delete restoreChoice.voidDraft; restoreChoice.confirm = true;
+  assert.equal((await postRestore({ ...restoreChoice, confirm: false })).status, 400);
+  assert.equal((await postRestore({ ...restoreChoice, token: '0'.repeat(64) })).status, 409);
+  assert.equal((await postRestore(restoreChoice, 'a')).status, 409, '不能跨账号恢复');
+  assert.equal((await postRestore(restoreChoice, 'b', { 'x-cw-console-version': 'old-version', origin: base })).status, 409);
+  const appliedBytes = fs.readFileSync(settingsFile()), manual = loadAutomationSettings('b'); manual.settings.heroes.keepExp++;
+  saveAutomationSettings('b', manual.settings, { revision: manual.revision });
+  assert.equal((await read('?account=b')).body.restore, null, '用户修改配置后不能提供覆盖恢复');
+  assert.equal((await postRestore(restoreChoice)).status, 409, '旧确认不能覆盖用户修改');
+  assert.equal(loadAutomationSettings('b').settings.heroes.keepExp, manual.settings.heroes.keepExp);
+  fs.writeFileSync(settingsFile(), appliedBytes);
+  const bSessionForRestore = consoleApp.sessions.get('b'), previousRestoreSession = { client: bSessionForRestore.client, player: bSessionForRestore.player };
+  bSessionForRestore.client = { connected: true, stop() { this.connected = false; } }; bSessionForRestore.player = { playerId: 1, worldId: 2 };
+  assert.equal((await postRestore(restoreChoice)).status, 409, '角色不一致不能恢复');
+  bSessionForRestore.client = previousRestoreSession.client; bSessionForRestore.player = previousRestoreSession.player;
+  const oldLease = createDevelopmentExecutionLeases().acquire({ accountId: 'b', roleKey: '9@2', mode: 'legacy' });
+  assert.equal((await postRestore(restoreChoice)).status, 409, '旧操作在途不能恢复'); oldLease.release();
+  assert.equal((await read('?account=a')).body.restore, null, '待确认预算不得提供恢复入口');
+  const appliedSettingsSnapshot = loadAutomationSettings('b');
+  const draftLink = createBudgetForAppliedDevelopment({ application, accountId: 'b', transactionId: appliedId, assertCurrent: () => true });
+  const bBudget = createDevelopmentBudget('b', appliedId);
+  const staleRestoreChoice = restoreChoice;
+  restoreView = await read('?account=b'); assert.equal(restoreView.body.restore.voidDraft, true, '须告知草稿会作废');
+  assert.equal((await postRestore(staleRestoreChoice)).status, 409, '确认后新增草稿必须重新确认');
+  restoreChoice = { ...restoreView.body.restore }; delete restoreChoice.voidDraft; restoreChoice.confirm = true;
+  // Race a different process authorizing the same role while restore waits on the shared budget lock.
+  const restoreMarker = path.join(dir, 'restore-budget-race-ready'), restoreWorkerFile = path.join(dir, 'restore-budget-race.mjs');
+  fs.writeFileSync(restoreWorkerFile, fs.readFileSync(workerFile, 'utf8').replaceAll('"race"', '"restore-race"'));
+  const restoreWorker = spawn(process.execPath, [restoreWorkerFile, restoreMarker], { cwd: process.cwd(), env: { ...process.env }, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+  let restoreWorkerError = ''; restoreWorker.stderr.on('data', chunk => { restoreWorkerError += chunk; });
+  const restoreWorkerExit = new Promise((resolve, reject) => { restoreWorker.once('error', reject); restoreWorker.once('exit', resolve); });
+  try {
+    const deadline = Date.now() + 5000;
+    while (!fs.existsSync(restoreMarker)) { assert(Date.now() < deadline, '恢复预算竞争进程未启动'); await new Promise(resolve => setTimeout(resolve, 10)); }
+    assert.equal((await postRestore(restoreChoice)).status, 409, '并发授权的同角色预算必须阻止恢复');
+    assert.equal(await restoreWorkerExit, 0, restoreWorkerError);
+    assert.equal(bBudget.read().state, 'draft', '被阻止的恢复不能作废草稿');
+    assert.deepEqual(loadAutomationSettings('b'), appliedSettingsSnapshot, '并发预算阻止恢复时不能修改配置');
+    createDevelopmentBudget('race-alias', 'restore-race').stop({ consent: true });
+  } finally { if (restoreWorker.exitCode === null) restoreWorker.kill(); }
+  const beforeWriteFailure = { activeId: (...args) => application.activeId(...args), inspect: (...args) => application.inspect(...args),
+    restore: () => { throw Error('模拟写入前失败'); } };
+  assert.throws(() => restoreDevelopmentConfiguration({ accountId: 'b', transactionId: appliedId, restoreId: restoreChoice.restoreId, token: restoreChoice.token, application: beforeWriteFailure }), /写入前失败/);
+  assert.equal(bBudget.read().state, 'voided'); assert.equal(application.inspect('b', appliedId).status, 'applied');
+  const afterVoidFailure = await read('?account=b'); assert.equal(afterVoidFailure.body.restore.token, restoreChoice.token, '草稿作废后仍可安全重试恢复');
+  const crashRestore = createDevelopmentApplication({ journalFile, settingsFile: settingsFile(), afterWrite: phase => { if (phase === 'restore') throw Error('模拟恢复中断'); } });
+  assert.throws(() => restoreDevelopmentConfiguration({ accountId: 'b', transactionId: appliedId, restoreId: restoreChoice.restoreId, token: restoreChoice.token, application: crashRestore }), /中断/);
+  assert.equal(bBudget.read().state, 'voided', '恢复前先持久作废未授权草稿');
+  assert.equal(application.inspect('b', appliedId).status, 'restore_needs_recovery');
+  const restoredSettings = loadAutomationSettings('b'); assert.deepEqual(restoredSettings.settings, bSettings.settings);
+  const statusAfterCrash = await read('?account=b'); assert.equal(statusAfterCrash.body.restore.token, restoreChoice.token, '中断后恢复标识必须稳定');
+  const recoveredRestore = await postRestore(restoreChoice); assert.equal(recoveredRestore.status, 200); assert.equal(recoveredRestore.body.alreadyRestored, false);
+  assert.equal(application.inspect('b', appliedId).record.state, 'restored');
+  assert.equal(application.legacyStatus('b', '9@2').blocked, false, '恢复完成后原有功能不应继续被旧方案阻断');
+  assert.equal(readDevelopmentRecovery({ accountId: 'b', roleKey: '9@2', application }).state, 'none');
+  assert.equal(loadAutomationSettings('b').revision, restoredSettings.revision, '回执恢复不得重复写配置');
+  const repeatedRestore = await postRestore(restoreChoice); assert.equal(repeatedRestore.status, 200); assert.equal(repeatedRestore.body.alreadyRestored, true);
+  assert.throws(() => bBudget.authorize({ digest: draftLink.draft.digest, roleKey: draftLink.draft.basis.roleKey, snapshotId: draftLink.draft.basis.snapshotId,
+    snapshotRevision: draftLink.draft.basis.snapshotRevision, settingsRevision: draftLink.draft.basis.settingsRevision, configVersion: draftLink.draft.basis.configVersion, ruleVersion: draftLink.draft.basis.ruleVersion, consent: true }), /结束|暂停/, '作废草稿不能再授权');
+  assert.equal(budget.summary().awaitingConfirmation, true, '恢复其他角色不得清除待确认预算');
+  const edited = loadAutomationSettings('b'); edited.settings.heroes.keepExp++;
+  saveAutomationSettings('b', edited.settings, { revision: edited.revision });
+  assert.equal((await postRestore(restoreChoice)).status, 409, '恢复后手动修改不可被旧请求覆盖或误报');
+  assert.equal(loadAutomationSettings('b').settings.heroes.keepExp, edited.settings.heroes.keepExp);
   if (process.argv.includes('--browser')) {
     const store = loadStore(); store.accounts.push({ id: 'd', label: '丢弃测试账号', url: 'wss://fixture.invalid', login: {}, automation: { enabled: false, autoStart: false } });
     setActive(store, 'd'); saveStore(store); saveAutomationSettings('d', initial, { revision: 0 });
@@ -381,6 +459,68 @@ try {
           assert(beforeSettings.equals(fs.readFileSync(settingsFile())), '丢弃不能更改设置');
           assert(beforeBudget.equals(fs.readFileSync(budgetFile)), '丢弃不能更改预算'); assert.deepEqual(wire, []); assert.deepEqual(errors, []);
           console.log('丢弃未应用方案浏览器 ' + width + 'px：双重确认与丢失响应后幂等重试通过');
+        } finally { await browserContext.close(); }
+      }
+    } finally { await browser.close(); }
+  }
+  if (process.argv.includes('--browser')) {
+    const store = loadStore(); store.accounts.push({ id: 'e', label: '恢复测试账号', url: 'wss://fixture.invalid', login: {}, automation: { enabled: false, autoStart: false } });
+    setActive(store, 'e'); saveStore(store); saveAutomationSettings('e', initial, { revision: 0 });
+    const { chromium } = await import('playwright-core');
+    const executablePath = [process.env.CW_BROWSER_TEST_EXECUTABLE, chromium.executablePath(), 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(file => file && fs.existsSync(file));
+    const browser = await chromium.launch({ executablePath, headless: true });
+    try {
+      for (const width of [320, 1440]) {
+        const eProfile = structuredClone(profile); eProfile.account.id = 'e'; eProfile.identity.roleKey = '7@2'; eProfile.snapshot.identity.roleKey = '7@2';
+        const eSettings = loadAutomationSettings('e'), eGrowth = { reserve: eSettings.settings.heroes.keepExp, revision: eSettings.revision, pending: false };
+        const eAdvice = recommendAccountLineups(eProfile, config, eGrowth, 3, eSettings);
+        const eExpected = { snapshotId: eProfile.snapshot.id, snapshotRevision: eProfile.snapshot.revision, settingsRevision: eSettings.revision,
+          settingsToken: eAdvice.candidates[0].development.settingsToken, candidateId: eAdvice.candidates[0].candidateId };
+        const eContext = { profile: eProfile, config, settingsEntry: eSettings, growthBasis: eGrowth, advice: eAdvice };
+        const ePreview = buildDevelopmentPlanPreview({ ...eContext, expected: eExpected, maxExp: 3 });
+        const eId = width === 320 ? '77777777-7777-4777-8777-777777777777' : '88888888-8888-4888-8888-888888888888';
+        application.prepare({ accountId: 'e', transactionId: eId, context: eContext, expected: eExpected, fingerprint: ePreview.fingerprint, maxExp: 3, consent: true });
+        application.apply('e', eId, { assertCurrent: () => true });
+        createBudgetForAppliedDevelopment({ application, accountId: 'e', transactionId: eId, assertCurrent: () => true });
+        const eBudget = createDevelopmentBudget('e', eId), browserContext = await browser.newContext({ viewport: { width, height: 900 } });
+        try {
+          const tab = await browserContext.newPage(), posts = [], errors = []; tab.setDefaultTimeout(12000);
+          tab.on('pageerror', error => errors.push(error.message));
+          tab.on('request', request => { if (request.method() === 'POST') posts.push(new URL(request.url()).pathname); });
+          let drop = true;
+          await tab.route('**/*', async route => {
+            const request = route.request(), url = new URL(request.url());
+            if (url.origin !== new URL(base).origin) return route.abort();
+            if (url.pathname === '/api/overview') return route.fulfill({ json: { base: { ok: true, connected: false, player: null, resources: [], world: [] }, quests: { ok: true, list: [] } } });
+            if (url.pathname === '/api/dailies') return route.fulfill({ json: { tasks: [] } });
+            if (url.pathname === '/api/development-plans/restore-configuration' && drop) {
+              drop = false; await route.fetch(); return route.abort();
+            }
+            return route.continue();
+          });
+          await tab.goto(base);
+          if (width === 1440) { await tab.locator('.harbor-more').click(); await tab.locator('#home-menu .menu-account-profile').click(); }
+          const card = tab.getByRole('heading', { name: '发展方案状态需核对' }).locator('xpath=ancestor::div[@data-slot="card"][1]');
+          await card.getByText(/可以确认后恢复方案应用前的本地配置/).waitFor();
+          await card.getByText('当前角色未确认；恢复只作用于本账号的本地配置。').waitFor();
+          await card.getByRole('button', { name: '恢复原配置' }).click();
+          await card.getByText('确认恢复方案应用前的本地配置？已发生的游戏操作不会撤销。').waitFor();
+          await card.getByText('尚未授权的预算草稿将作废，需要时请重新生成。').waitFor();
+          assert.equal(await card.getByRole('button', { name: '确认恢复' }).evaluate(node => getComputedStyle(node).color), 'rgb(255, 255, 255)');
+          assert.equal(posts.length, 0, '首次点击只能展开确认');
+          const output = path.resolve('output/development-recovery'); fs.mkdirSync(output, { recursive: true });
+          await card.screenshot({ path: path.join(output, 'restore-confirm-' + width + '.png'), animations: 'disabled' });
+          await card.getByRole('button', { name: '返回' }).click(); assert.equal(posts.length, 0);
+          await card.getByRole('button', { name: '恢复原配置' }).click();
+          await card.getByRole('button', { name: '确认恢复' }).click();
+          await card.getByText('未能确认恢复结果，请重新查看状态或重试。').waitFor();
+          assert.equal(application.inspect('e', eId).record.state, 'restored'); assert.equal(eBudget.read().state, 'voided');
+          await card.getByRole('button', { name: '确认恢复' }).click();
+          await tab.getByText('原配置已恢复；游戏内已发生的操作不会撤销。').waitFor();
+          assert.deepEqual(posts, ['/api/development-plans/restore-configuration', '/api/development-plans/restore-configuration']);
+          assert.deepEqual(loadAutomationSettings('e').settings, eSettings.settings); assert.equal(budget.summary().awaitingConfirmation, true);
+          assert.deepEqual(wire, []); assert.deepEqual(errors, []);
+          console.log('恢复原配置浏览器 ' + width + 'px：明确确认、草稿作废和丢失响应重试通过');
         } finally { await browserContext.close(); }
       }
     } finally { await browser.close(); }
