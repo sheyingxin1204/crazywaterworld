@@ -16,6 +16,18 @@ if (process.argv[2] === 'worker') {
     ? budget.reserve({ id: 'race-send', roleKey: '1@2', settingsRevision: 3, configVersion: 'cfg-1', ruleVersion: 'rules-1', heroId: 'hero-a', level: 1, exp: 4 })
     : budget.stop({ consent: true });
   console.log(JSON.stringify(result));
+} else if (process.argv[2] === 'role-create-worker') {
+  const budget = createDevelopmentBudget(process.argv[4], 'same-plan', { file: process.argv[3] });
+  budget.create({ roleKey: '1@2', snapshotId: 'snapshot', snapshotRevision: 4, settingsRevision: 3, configVersion: 'cfg-1', ruleVersion: 'rules-1',
+    expiresAt: Date.now() + 60_000, maxExp: 10, steps: [{ heroId: 'hero-a', from: 1, to: 2, exp: 4 }, { heroId: 'hero-b', from: 4, to: 5, exp: 6 }] });
+  console.log(JSON.stringify({ created: true, account: process.argv[4] }));
+} else if (process.argv[2] === 'role-authorize-worker') {
+  const budget = createDevelopmentBudget(process.argv[4], 'same-plan', { file: process.argv[3] });
+  const draft = budget.read();
+  try {
+    budget.authorize({ digest: draft.digest, roleKey: '1@2', snapshotId: 'snapshot', snapshotRevision: 4, settingsRevision: 3, configVersion: 'cfg-1', ruleVersion: 'rules-1', consent: true });
+    console.log(JSON.stringify({ authorized: true, account: process.argv[4] }));
+  } catch (error) { console.log(JSON.stringify({ authorized: false, account: process.argv[4], error: error.message })); }
 } else if (process.argv[2] === 'create-plan-worker') {
   const budget = createDevelopmentBudget('a', process.argv[4], { file: process.argv[3] });
   budget.create({ roleKey: '1@2', snapshotId: 'snapshot', snapshotRevision: 4, settingsRevision: 3, configVersion: 'cfg-1', ruleVersion: 'rules-1',
@@ -39,7 +51,7 @@ if (process.argv[2] === 'worker') {
     expiresAt: clock + 1000, maxExp: 10,
     steps: [{ heroId: 'hero-a', from: 1, to: 2, exp: 4 }, { heroId: 'hero-b', from: 4, to: 5, exp: 6 }] };
   try {
-    assert.notEqual(developmentBudgetFile('a', 'plan-1'), developmentBudgetFile('b', 'plan-1'));
+    assert.equal(developmentBudgetFile('a', 'plan-1'), developmentBudgetFile('b', 'plan-1'), '所有账号和角色必须共享同一原子账本');
     assert.equal(developmentBudgetFile('a', 'plan-1'), developmentBudgetFile('a', 'plan-2'), '同账号方案必须共享同一原子账本');
     assert.throws(() => ledger.read(), /不存在/);
     const draft = ledger.create(basis);
@@ -73,7 +85,7 @@ if (process.argv[2] === 'worker') {
     clock += 86_400_000;
     assert.equal(reopened.read().pending.id, 'one', '重启和跨日保留未知操作');
     assert.equal(reopened.reserve({ ...input, id: 'other-day' }).reason, 'pending');
-    assert.throws(() => createDevelopmentBudget('b', 'plan-1', { file, now }).read(), /初始化记录/);
+    assert.throws(() => createDevelopmentBudget('b', 'plan-1', { file, now }).read(), /不存在/);
     assert.throws(() => createDevelopmentBudget('a', 'plan-2', { file, now }).read(), /不存在/);
     reopened.cancelUnsent({ id: 'one', notSent: true });
     assert.equal(reopened.reserve(input).reason, 'already_recorded', '已取消的请求标识不能重发');
@@ -90,11 +102,11 @@ if (process.argv[2] === 'worker') {
     const corrupt = createDevelopmentBudget('a', 'plan-1', { file: corruptFile, now });
     corrupt.create({ ...basis, expiresAt: clock + 1000 });
     const corruptStore = JSON.parse(fs.readFileSync(corruptFile, 'utf8'));
-    corruptStore.plans['plan-1'] = { ...record, spent: 9 };
+    corruptStore.accounts.a.plans['plan-1'] = { ...record, spent: 9 };
     fs.writeFileSync(corruptFile, JSON.stringify(corruptStore));
     assert.throws(() => corrupt.read(), /不一致/);
     const repeated = structuredClone(record); repeated.history.push({ ...repeated.history[0] });
-    corruptStore.plans['plan-1'] = repeated;
+    corruptStore.accounts.a.plans['plan-1'] = repeated;
     fs.writeFileSync(corruptFile, JSON.stringify(corruptStore));
     assert.throws(() => corrupt.read(), /损坏/);
     assert.equal(reopened.reserve({ ...input, id: 'four' }).sendAllowed, false);
@@ -110,7 +122,7 @@ if (process.argv[2] === 'worker') {
     assert.throws(() => invalid.authorize({ ...approval, digest: expired.digest }), /有效期/);
     const originalStore = fs.readFileSync(invalidFile, 'utf8');
     const modified = JSON.parse(originalStore);
-    modified.plans.invalid.basis.steps[0].exp = 3; fs.writeFileSync(invalidFile, JSON.stringify(modified));
+    modified.accounts.a.plans.invalid.basis.steps[0].exp = 3; fs.writeFileSync(invalidFile, JSON.stringify(modified));
     assert.throws(() => invalid.read(), /损坏/);
     fs.writeFileSync(invalidFile, originalStore);
     const wrongTime = createDevelopmentBudget('a', 'invalid', { file: invalidFile, now: () => NaN });
@@ -146,7 +158,7 @@ if (process.argv[2] === 'worker') {
     const otherRole = createDevelopmentBudget('a', 'other-role', { file: crossFile });
     const otherRoleDraft = otherRole.create({ ...basis, roleKey: '3@4', expiresAt: Date.now() + 60_000 });
     assert.throws(() => otherRole.authorize({ ...approval, digest: otherRoleDraft.digest, roleKey: '3@4' }), /已有方案/, '同账号换角色不能绕过待确认操作');
-    const other = createDevelopmentBudget('b', 'other-account', { file: path.join(temporary, 'other-account.json') });
+    const other = createDevelopmentBudget('b', 'other-account', { file: crossFile });
     const otherDraft = other.create({ ...basis, roleKey: '3@4', expiresAt: Date.now() + 60_000 });
     assert.equal(other.authorize({ ...approval, digest: otherDraft.digest, roleKey: '3@4' }).state, 'authorized', '不同账号互不阻塞');
     assert.equal(other.stop({ consent: true }).state, 'stopped');
@@ -208,10 +220,10 @@ if (process.argv[2] === 'worker') {
     createDevelopmentBudget('a', 'gate-two', { file: badGateFile }).create(liveBasis);
     const badGate = JSON.parse(fs.readFileSync(badGateFile, 'utf8'));
     const multiGate = structuredClone(badGate);
-    for (const id of ['gate', 'gate-two']) { multiGate.plans[id].state = 'authorized'; multiGate.plans[id].authorizedAt = Date.now(); }
-    multiGate.activePlanId = 'gate'; fs.writeFileSync(badGateFile, JSON.stringify(multiGate));
-    assert.throws(() => badGatePlan.read(), /多个方案/);
-    badGate.activePlanId = 'gate'; fs.writeFileSync(badGateFile, JSON.stringify(badGate));
+    for (const id of ['gate', 'gate-two']) { multiGate.accounts.a.plans[id].state = 'authorized'; multiGate.accounts.a.plans[id].authorizedAt = Date.now(); }
+    multiGate.accounts.a.activePlanId = 'gate'; fs.writeFileSync(badGateFile, JSON.stringify(multiGate));
+    assert.throws(() => badGatePlan.read(), /多个.*方案/);
+    badGate.accounts.a.activePlanId = 'gate'; fs.writeFileSync(badGateFile, JSON.stringify(badGate));
     assert.throws(() => badGatePlan.read(), /状态不一致/);
     const completeFile = path.join(temporary, 'completed-gate.json');
     const completedPlan = createDevelopmentBudget('a', 'complete', { file: completeFile });
@@ -238,6 +250,62 @@ if (process.argv[2] === 'worker') {
       assert.equal(first.read().pending, null);
       assert.equal(second.authorize({ ...approval, digest: secondDraft.digest }).state, 'authorized');
     }
+    const roleFile = path.join(temporary, 'role-race.json');
+    const roleCreates = await Promise.all(['role-a', 'role-b'].map(id => run(process.execPath, [import.meta.filename, 'role-create-worker', roleFile, id]).then(({ stdout }) => JSON.parse(stdout))));
+    assert(roleCreates.every(result => result.created), '不同账号的草稿不能互相覆盖');
+    const roleAttempts = await Promise.all(['role-a', 'role-b'].map(id => run(process.execPath, [import.meta.filename, 'role-authorize-worker', roleFile, id]).then(({ stdout }) => JSON.parse(stdout))));
+    assert.equal(roleAttempts.filter(result => result.authorized).length, 1, '不同账号指向同一角色时只能有一套方案运行');
+    assert.match(roleAttempts.find(result => !result.authorized).error, /同一角色/);
+    const roleOwnerId = roleAttempts.find(result => result.authorized).account;
+    const roleWaiterId = roleOwnerId === 'role-a' ? 'role-b' : 'role-a';
+    const roleOwner = createDevelopmentBudget(roleOwnerId, 'same-plan', { file: roleFile });
+    const roleWaiter = createDevelopmentBudget(roleWaiterId, 'same-plan', { file: roleFile });
+    const roleWaitingDraft = roleWaiter.read();
+    assert.equal(roleWaitingDraft.basis.accountId, roleWaiterId);
+    assert.equal(roleOwner.read().basis.accountId, roleOwnerId, '相同方案编号也不能串读其他账号');
+    const roleWaitingApproval = { ...approval, digest: roleWaitingDraft.digest };
+    assert.equal(roleOwner.reserve({ ...nextInput, id: 'role-pending' }).sendAllowed, true);
+    assert.equal(roleOwner.stop({ consent: true }).state, 'stopping');
+    assert.throws(() => roleWaiter.authorize(roleWaitingApproval), /同一角色/);
+    const otherWorld = createDevelopmentBudget('role-c', 'same-plan', { file: roleFile });
+    const otherWorldDraft = otherWorld.create({ ...liveBasis, roleKey: '1@3' });
+    assert.equal(otherWorld.authorize({ ...approval, digest: otherWorldDraft.digest, roleKey: '1@3' }).state, 'authorized', '同一玩家在不同区服不共享角色锁');
+    assert.equal(otherWorld.stop({ consent: true }).state, 'stopped');
+    const roleOwnerRestarted = createDevelopmentBudget(roleOwnerId, 'same-plan', { file: roleFile });
+    assert.equal(roleOwnerRestarted.read().pending.id, 'role-pending');
+    assert.throws(() => roleWaiter.authorize(roleWaitingApproval), /同一角色/);
+    assert.equal(roleOwnerRestarted.confirm({ id: 'role-pending', roleKey: '1@2', heroId: 'hero-a', from: 1, to: 2 }).state, 'stopped');
+    assert.equal(roleWaiter.authorize(roleWaitingApproval).state, 'authorized');
+    const originalRoleStore = fs.readFileSync(roleFile, 'utf8');
+    const corruptedRoleStore = JSON.parse(originalRoleStore);
+    corruptedRoleStore.accounts[roleOwnerId].plans['same-plan'].state = 'authorized';
+    corruptedRoleStore.accounts[roleOwnerId].activePlanId = 'same-plan';
+    fs.writeFileSync(roleFile, JSON.stringify(corruptedRoleStore));
+    assert.throws(() => roleWaiter.read(), /同一角色存在多个运行方案/);
+    fs.writeFileSync(roleFile, originalRoleStore);
+    const anchor = roleFile + '.initialized', savedAnchor = fs.readFileSync(anchor);
+    fs.unlinkSync(anchor);
+    assert.throws(() => roleWaiter.read(), /初始化记录/);
+    fs.writeFileSync(anchor, savedAnchor);
+    assert.equal(roleOwnerRestarted.confirm({ id: 'role-pending', roleKey: '1@2', heroId: 'hero-a', from: 1, to: 2 }).state, 'stopped');
+    assert.equal(roleWaiter.read().state, 'authorized', '旧账号迟到回执不能解除同角色新方案的保护');
+    assert.equal(roleWaiter.stop({ consent: true }).state, 'stopped');
+    const legacyDirectory = path.join(temporary, 'legacy-directory'); fs.mkdirSync(legacyDirectory);
+    const legacyFile = path.join(legacyDirectory, 'a'.repeat(64) + '.json');
+    const newLedgerFile = path.join(legacyDirectory, 'ledger-v3.json');
+    fs.writeFileSync(legacyFile, JSON.stringify({ version: 2, accountId: 'legacy' }));
+    const legacyGuard = createDevelopmentBudget('a', 'new', { file: newLedgerFile });
+    assert.throws(() => legacyGuard.create(liveBasis), /旧版方案账本/);
+    assert.equal(fs.existsSync(newLedgerFile), false); assert.equal(fs.existsSync(newLedgerFile + '.initialized'), false);
+    fs.unlinkSync(legacyFile);
+    fs.writeFileSync(legacyFile + '.initialized', JSON.stringify({ version: 1 }));
+    assert.throws(() => legacyGuard.create(liveBasis), /旧版方案账本/, '旧账本丢失但锚点仍在时也必须阻止初始化');
+    fs.unlinkSync(legacyFile + '.initialized');
+    legacyGuard.create(liveBasis);
+    fs.writeFileSync(legacyFile, '{bad');
+    assert.throws(() => legacyGuard.read(), /旧版方案账本/, '运行中发现未知旧账本也必须停止');
+    fs.unlinkSync(legacyFile); fs.writeFileSync(legacyFile + '.initialized', JSON.stringify({ version: 1 }));
+    assert.throws(() => legacyGuard.read(), /旧版方案账本/, '运行中发现残留旧锚点也必须停止');
     const loss = createDevelopmentBudget('a', 'new-after-loss', { file: crossFile });
     fs.unlinkSync(crossFile);
     assert.throws(() => loss.create({ ...basis, expiresAt: Date.now() + 60_000 }), /缺失/, '删除账号账本不能绕过旧方案');
@@ -245,6 +313,6 @@ if (process.argv[2] === 'worker') {
     const noMarker = createDevelopmentBudget('a', 'legacy', { file: noMarkerFile });
     fs.writeFileSync(noMarkerFile, JSON.stringify({ version: 1, accountId: 'a' }));
     assert.throws(() => noMarker.create({ ...basis, expiresAt: Date.now() + 60_000 }), /初始化记录/, '旧文件或缺少锚点不能静默覆盖');
-    console.log('方案经验账本通过：跨方案原子互斥、暂停停止、未知结果、授权版本、重启及并发');
+    console.log('方案经验账本通过：跨账号同角色互斥、跨进程竞争、旧账本阻断、暂停停止与未知结果');
   } finally { assert.equal(path.dirname(temporary), tempRoot); fs.rmSync(temporary, { recursive: true, force: true }); }
 }

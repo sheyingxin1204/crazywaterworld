@@ -1,4 +1,4 @@
-// Durable account-scoped experience budgets. This module does not connect to the game,
+// Durable account- and role-scoped experience budgets. This module does not connect to the game,
 // save automation settings, or start execution. Callers must verify live evidence.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,8 +18,7 @@ const digest = basis => createHash('sha256').update(JSON.stringify(basis)).diges
 export function developmentBudgetFile(accountId, planId) {
   accountKey(accountId);
   if (!operationId(planId)) throw new Error('方案标识不合法');
-  const name = createHash('sha256').update(accountId).digest('hex');
-  return path.join(dataDirectory(), 'development-plans', name + '.json');
+  return path.join(dataDirectory(), 'development-plans', 'ledger-v3.json');
 }
 
 function checkBasis(basis) {
@@ -69,53 +68,73 @@ function checkRecord(record, accountId, planId) {
   return record;
 }
 
-// An account's plans and active-plan gate share one atomic file. The separate
-// initialization anchor makes a missing account file fail closed after creation.
+// All accounts and roles share one transaction. The anchor prevents a missing
+// ledger from silently resetting pending reservations. Old hashed ledgers must
+// be migrated under an explicit recovery procedure before this store is used.
 export function createDevelopmentBudget(accountId, planId, { file = developmentBudgetFile(accountId, planId), now = Date.now } = {}) {
   accountKey(accountId);
   if (!operationId(planId) || ['__proto__', 'prototype', 'constructor'].includes(planId)) throw new Error('方案标识不合法');
   const time = () => { const value = now(); if (!natural(value)) throw new Error('系统时间不可用，已停止操作'); return value; };
   const anchorFile = file + '.initialized';
-  const owner = createHash('sha256').update(accountId).digest('hex');
+  const guardLegacy = () => {
+    let names;
+    try { names = fs.readdirSync(path.dirname(path.resolve(file))); }
+    catch (error) { if (error.code === 'ENOENT') return; throw error; }
+    const comparePath = value => process.platform === 'win32' ? value.toLowerCase() : value;
+    const current = comparePath(path.resolve(file)), currentAnchor = comparePath(path.resolve(anchorFile));
+    if (names.some(name => {
+      const candidate = comparePath(path.resolve(path.dirname(file), name));
+      return /^[0-9a-f]{64}\.json(?:\.initialized)?$/i.test(name) && candidate !== current && candidate !== currentAnchor;
+    })) {
+      throw new Error('发现旧版方案账本，请先完成迁移和待确认记录核对');
+    }
+  };
   const load = (initialize = false) => {
+    guardLegacy();
     const marker = readJson(anchorFile, null);
     const exists = fs.existsSync(file);
     if (!exists) {
       if (marker !== null || fs.existsSync(anchorFile)) throw new Error('方案账本缺失，已停止执行');
       if (!initialize) throw new Error('方案记录不存在，已停止执行');
-      // Write the anchor first. A crash before the account file is saved blocks
-      // future creation rather than forgetting a potentially authorized plan.
-      atomicJson(anchorFile, { version: 1, owner });
-      return { version: 2, accountId, activePlanId: null, plans: {} };
+      // The anchor is committed first. A crash before the ledger is saved must
+      // require recovery, rather than permitting a silent budget reset.
+      atomicJson(anchorFile, { version: 2, kind: 'development-budget-v3' });
+      return { version: 3, accounts: {} };
     }
-    if (!plain(marker) || marker.version !== 1 || marker.owner !== owner) throw new Error('方案账本初始化记录缺失或损坏');
+    if (!plain(marker) || marker.version !== 2 || marker.kind !== 'development-budget-v3') throw new Error('方案账本初始化记录缺失或损坏');
     return validateStore(readJson(file, null));
   };
   const validateStore = store => {
-    if (!plain(store) || store.version !== 2 || store.accountId !== accountId || !plain(store.plans) ||
-        !(store.activePlanId === null || operationId(store.activePlanId))) throw new Error('方案账本损坏或不属于当前账号');
-    let active = null;
-    for (const [id, value] of Object.entries(store.plans)) {
-      if (!operationId(id) || ['__proto__', 'prototype', 'constructor'].includes(id)) throw new Error('方案标识不合法');
-      const record = checkRecord(value, accountId, id);
-      if (['authorized', 'paused', 'stopping'].includes(record.state)) {
-        if (active !== null) throw new Error('多个方案同时运行，已停止执行');
-        active = id;
+    if (!plain(store) || store.version !== 3 || !plain(store.accounts)) throw new Error('方案账本损坏，已停止执行');
+    const runningRoles = new Set();
+    for (const [id, account] of Object.entries(store.accounts)) {
+      accountKey(id);
+      if (!plain(account) || !plain(account.plans) || !(account.activePlanId === null || operationId(account.activePlanId))) throw new Error('账号方案账本损坏');
+      let active = null;
+      for (const [plan, value] of Object.entries(account.plans)) {
+        if (!operationId(plan) || ['__proto__', 'prototype', 'constructor'].includes(plan)) throw new Error('方案标识不合法');
+        const record = checkRecord(value, id, plan);
+        if (['authorized', 'paused', 'stopping'].includes(record.state)) {
+          if (active !== null) throw new Error('账号存在多个运行方案，已停止执行');
+          if (runningRoles.has(record.basis.roleKey)) throw new Error('同一角色存在多个运行方案，已停止执行');
+          active = plan; runningRoles.add(record.basis.roleKey);
+        }
       }
+      if (account.activePlanId !== active) throw new Error('方案运行状态不一致，已停止执行');
     }
-    if (store.activePlanId !== active) throw new Error('方案运行状态不一致，已停止执行');
     return store;
   };
+  const accountFor = store => Object.hasOwn(store.accounts, accountId) ? store.accounts[accountId] : null;
   const read = () => {
-    const store = load();
-    if (!Object.hasOwn(store.plans, planId)) throw new Error('方案记录不存在，已停止执行');
-    return store.plans[planId];
+    const account = accountFor(load());
+    if (!account || !Object.hasOwn(account.plans, planId)) throw new Error('方案记录不存在，已停止执行');
+    return account.plans[planId];
   };
   const update = action => withFileLock(file, () => {
-    const store = load();
-    if (!Object.hasOwn(store.plans, planId)) throw new Error('方案记录不存在，已停止执行');
-    const record = store.plans[planId];
-    const result = action(record, store);
+    const store = load(), account = accountFor(store);
+    if (!account || !Object.hasOwn(account.plans, planId)) throw new Error('方案记录不存在，已停止执行');
+    const record = account.plans[planId];
+    const result = action(record, account, store);
     if (result.changed) { record.revision++; validateStore(store); atomicJson(file, store); }
     return clone(result.value ?? record);
   });
@@ -126,11 +145,13 @@ export function createDevelopmentBudget(accountId, planId, { file = developmentB
       if (expiresAt <= time()) throw new Error('资料已过期，请重新生成方案');
       return withFileLock(file, () => {
         const store = load(true);
-        if (Object.hasOwn(store.plans, planId)) throw new Error('方案记录已存在，不能覆盖');
-        if (Object.keys(store.plans).length >= 1000) throw new Error('方案记录数量已达上限');
+        if (!Object.hasOwn(store.accounts, accountId)) store.accounts[accountId] = { activePlanId: null, plans: {} };
+        const account = store.accounts[accountId];
+        if (Object.hasOwn(account.plans, planId)) throw new Error('方案记录已存在，不能覆盖');
+        if (Object.keys(account.plans).length >= 1000) throw new Error('方案记录数量已达上限');
         const record = { version: 1, basis, digest: digest(basis), state: 'draft', revision: 0, authorizedAt: null, cursor: 0, spent: 0, pending: null, history: [] };
         checkRecord(record, accountId, planId);
-        store.plans[planId] = record; validateStore(store); atomicJson(file, store); return clone(record);
+        account.plans[planId] = record; validateStore(store); atomicJson(file, store); return clone(record);
       });
     },
     read() { return clone(read()); },
@@ -142,15 +163,18 @@ export function createDevelopmentBudget(accountId, planId, { file = developmentB
         steps: record.basis.steps.length, awaitingConfirmation: record.pending !== null };
     },
     authorize({ digest: expectedDigest, roleKey, snapshotId, snapshotRevision, settingsRevision, configVersion, ruleVersion, consent }) {
-      return update((record, store) => {
+      return update((record, account, store) => {
         const basis = record.basis, approvedAt = time();
         if (consent !== true || expectedDigest !== record.digest || roleKey !== basis.roleKey || snapshotId !== basis.snapshotId ||
             snapshotRevision !== basis.snapshotRevision || settingsRevision !== basis.settingsRevision || configVersion !== basis.configVersion ||
             ruleVersion !== basis.ruleVersion || approvedAt >= basis.expiresAt) throw new Error('方案身份、版本或有效期已变化，请重新预览');
         if (record.state === 'authorized') return { changed: false };
         if (record.state !== 'draft') throw new Error('方案已结束或暂停，不能重复确认');
-        if (store.activePlanId !== null) throw new Error('已有方案运行或等待确认，请先处理原方案');
-        record.state = 'authorized'; record.authorizedAt = approvedAt; store.activePlanId = planId; return { changed: true };
+        if (account.activePlanId !== null) throw new Error('已有方案运行或等待确认，请先处理原方案');
+        for (const other of Object.values(store.accounts)) {
+          if (other.activePlanId !== null && other.plans[other.activePlanId].basis.roleKey === basis.roleKey) throw new Error('同一角色已有方案运行或等待确认，请先处理原方案');
+        }
+        record.state = 'authorized'; record.authorizedAt = approvedAt; account.activePlanId = planId; return { changed: true };
       });
     },
     reserve({ id, roleKey, settingsRevision, configVersion, ruleVersion, heroId, level, exp }) {
@@ -169,7 +193,7 @@ export function createDevelopmentBudget(accountId, planId, { file = developmentB
       });
     },
     confirm({ id, roleKey, heroId, from, to }) {
-      return update((record, store) => {
+      return update((record, account) => {
         if (roleKey !== record.basis.roleKey) throw new Error('角色已变化，保留待确认记录');
         const previous = record.history.find(item => item.id === id && item.result === 'confirmed');
         if (previous) {
@@ -181,14 +205,14 @@ export function createDevelopmentBudget(accountId, planId, { file = developmentB
         if (!pending || pending.id !== id || !step || heroId !== step.heroId || from !== step.from || to !== step.to) throw new Error('回读结果不足以确认，保留待确认记录');
         record.history.push({ id, index: pending.index, result: 'confirmed', at: time() });
         record.pending = null; record.cursor++; record.spent += step.exp;
-        if (record.cursor === record.basis.steps.length) { record.state = 'completed'; store.activePlanId = null; }
-        else if (record.state === 'stopping') { record.state = 'stopped'; store.activePlanId = null; }
+        if (record.cursor === record.basis.steps.length) { record.state = 'completed'; account.activePlanId = null; }
+        else if (record.state === 'stopping') { record.state = 'stopped'; account.activePlanId = null; }
         return { changed: true };
       });
     },
     // Rejection must be verified against this request by the execution layer.
     reject({ id, roleKey, heroId, from, to, rejected }) {
-      return update((record, store) => {
+      return update((record, account) => {
         if (rejected !== true || roleKey !== record.basis.roleKey) throw new Error('拒绝结果未确认，保留待确认记录');
         const previous = record.history.find(item => item.id === id && item.result === 'rejected');
         if (previous) {
@@ -200,19 +224,19 @@ export function createDevelopmentBudget(accountId, planId, { file = developmentB
         if (!pending || pending.id !== id || !step || heroId !== step.heroId || from !== step.from || to !== step.to) throw new Error('拒绝结果不足以确认，保留待确认记录');
         record.history.push({ id, index: pending.index, result: 'rejected', at: time() });
         record.pending = null;
-        if (record.state === 'stopping') { record.state = 'stopped'; store.activePlanId = null; }
+        if (record.state === 'stopping') { record.state = 'stopped'; account.activePlanId = null; }
         return { changed: true };
       });
     },
     cancelUnsent({ id, notSent }) {
-      return update((record, store) => {
+      return update((record, account) => {
         if (notSent !== true) throw new Error('无法证明未发送，保留待确认记录');
         if (record.history.some(item => item.id === id && item.result === 'not_sent')) return { changed: false };
         const pending = record.pending;
         if (!pending || pending.id !== id) throw new Error('待确认操作已变化');
         record.history.push({ id, index: pending.index, result: 'not_sent', at: time() });
         record.pending = null;
-        if (record.state === 'stopping') { record.state = 'stopped'; store.activePlanId = null; }
+        if (record.state === 'stopping') { record.state = 'stopped'; account.activePlanId = null; }
         return { changed: true };
       });
     },
@@ -236,12 +260,12 @@ export function createDevelopmentBudget(accountId, planId, { file = developmentB
       });
     },
     stop({ consent }) {
-      return update((record, store) => {
+      return update((record, account) => {
         if (consent !== true) throw new Error('停止方案需要明确确认');
         if (['stopping', 'stopped', 'completed'].includes(record.state)) return { changed: false };
         if (!['authorized', 'paused'].includes(record.state)) throw new Error('当前方案不能停止');
         if (record.pending) record.state = 'stopping';
-        else { record.state = 'stopped'; store.activePlanId = null; }
+        else { record.state = 'stopped'; account.activePlanId = null; }
         return { changed: true };
       });
     },
