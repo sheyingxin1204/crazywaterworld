@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
+import { spawnSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createDeclaredProtocol } from './fixtures/declared-protocol.mjs';
 
@@ -20,7 +21,7 @@ const tables = {
   HeroUpgradeCfg: Array.from({ length: 6 }, (_, index) => ({ level: index + 1, reqPlayerLv: 1, exp: index ? 10 : 0 })),
   FormationTypePositionCfg: [{ id: 1, position: [1, 1] }, { id: 1, position: [2, 1] }],
   FormationHeroNumCfg: [{ mainlineStage: 0, heroNum: 2 }],
-  AppointPosCfg: [{ posId: 1, effectId: 1, playerLevel: 1 }],
+  AppointPosCfg: [{ posId: 1, effectId: 1, playerLevel: 99 }],
   TrialRaidCfg: [{ raidId: 2, title: '隔离试炼' }],
   TrialRaidStageCfg: [{ raidId: 2, stageId: 201, stageLevel: 1, openLevel: 1 }],
   HeroStrategyFormationCfg: [{ formId: 1, formInfo: '主线', heros: [['high'], ['low']], heroPos: [['前'], ['后']], heroStance: [['1,1'], ['2,1']] }],
@@ -31,6 +32,7 @@ const { GameClient } = await import('../src/client.mjs');
 const { saveStore } = await import('../src/accounts.mjs');
 const { defaultSettings, saveAutomationSettings, loadAutomationSettings } = await import('../src/automation-settings.mjs');
 const { createDevelopmentApplication } = await import('../src/development-application.mjs');
+const { createDevelopmentExecutionLeases } = await import('../src/development-execution-lease.mjs');
 const { giftCodeStatus } = await import('../src/gift-codes.mjs');
 const { beginOrderMaterialSpend, cancelOrderMaterialSpend } = await import('../src/order-reservations.mjs');
 const { getConfig } = await import('../src/config.mjs');
@@ -46,6 +48,7 @@ const app = createConsole({ port: 0, protocol, resourceUpdates: false });
 try {
   const base = await app.listen(), first = await fetch(base), version = first.headers.get('x-cw-console-version'); await first.text();
   const session = app.sessions.get('a'), calls = [], unexpected = [], client = new EventEmitter();
+  let holdAppointment = null;
   const replies = {
     AllHeroRequest: { heroes: [{ heroId: 'high', level: 5, star: 1, skillLevels: [1, 1], power: '500' }, { heroId: 'low', level: 1, star: 1, skillLevels: [1], power: '100' }] },
     GetFormationRequest: { formation: { presetId: 1, petUid: '0', heroPositions: [{ heroId: 'high', pos: { x: 1, y: 1 } }, { heroId: 'low', pos: { x: 2, y: 1 } }] } },
@@ -58,6 +61,7 @@ try {
     async request(name) {
       if (this.heldByRead()) { await this.readGate; return this.request(name); }
       calls.push(name); if (!Object.hasOwn(replies, name)) { unexpected.push(name); throw new Error('非预期请求'); }
+      if (name === 'AppointInfoRequest' && holdAppointment) { holdAppointment.entered = true; await holdAppointment.wait; }
       return structuredClone(replies[name]);
     },
     send() { throw new Error('禁止游戏写入'); }, sendWatch() { throw new Error('禁止游戏写入'); }, stop() { this.connected = false; },
@@ -79,6 +83,55 @@ try {
     await sleep(10);
   }
   assert.equal(view.body.task.status, 'completed');
+  const managedLease = createDevelopmentExecutionLeases().acquire({ accountId: 'alias', roleKey: '1@2', mode: 'managed' });
+  try {
+    const reads = calls.length, blocked = await api('appointments/run', { confirm: true });
+    assert.equal(blocked.status, 400); assert.match(blocked.body.error, /互斥/);
+    assert.equal((await api('settings/players')).status, 200, '托管租约不应阻止纯读取');
+    assert.equal(calls.length, reads, '被互斥阻止的操作不能连接或发送游戏请求');
+  } finally { managedLease.release(); }
+  let releaseQueued; session.queueTail = new Promise(resolve => { releaseQueued = resolve; });
+  const waitingLegacy = api('appointments/run', { confirm: true });
+  for (let tries = 0; tries < 500 && !session.appointmentJob; tries++) await sleep(10);
+  if (!session.appointmentJob) releaseQueued();
+  assert(session.appointmentJob, '旧写入应先进入账号队列');
+  let between;
+  try { between = createDevelopmentExecutionLeases().acquire({ accountId: 'alias', roleKey: '1@2', mode: 'managed' }); }
+  catch (error) { releaseQueued(); throw error; }
+  try {
+    const reads = calls.length; releaseQueued();
+    const blocked = await waitingLegacy; assert.equal(blocked.status, 400); assert.match(blocked.body.error, /互斥/);
+    assert.equal(calls.length, reads, '出队前取得的托管租约必须阻止旧写入');
+  } finally { between.release(); }
+  let releaseAppointment;
+  holdAppointment = { entered: false, wait: new Promise(resolve => { releaseAppointment = resolve; }) };
+  const activeLegacy = api('appointments/run', { confirm: true });
+  for (let tries = 0; tries < 500 && !holdAppointment.entered; tries++) await sleep(10);
+  if (!holdAppointment.entered) releaseAppointment();
+  assert(holdAppointment.entered, '旧操作应持有租约并进入隔离读取');
+  const worker = path.resolve('tools/fixtures/development-lease-worker.mjs'), leaseFile = path.join(directory, 'development-execution-leases.json');
+  const probe = (account, role) => spawnSync(process.execPath, [worker, leaseFile, account, role, 'managed', 'probe'],
+    { encoding: 'utf8', windowsHide: true, timeout: 10000 });
+  try {
+    const blockedLease = probe('alias', '1@2'); assert.equal(blockedLease.status, 2); assert.match(blockedLease.stderr, /互斥/);
+    assert.equal(probe('other', '9@2').status, 0, '不同角色仍可获得租约');
+  } finally { releaseAppointment(); }
+  assert.equal((await activeLegacy).status, 200); holdAppointment = null;
+  assert.equal(probe('alias', '1@2').status, 0, '旧操作完成后应释放租约');
+  const position = getConfig({ allowStale: true }).tables.AppointPosCfg.data[0], oldLevel = position.playerLevel;
+  position.playerLevel = 1;
+  let releaseInvalid; holdAppointment = { entered: false, wait: new Promise(resolve => { releaseInvalid = resolve; }) };
+  const invalidated = api('appointments/run', { confirm: true });
+  for (let tries = 0; tries < 500 && !holdAppointment.entered; tries++) await sleep(10);
+  if (!holdAppointment.entered) releaseInvalid();
+  assert(holdAppointment.entered);
+  try {
+    const disk = JSON.parse(fs.readFileSync(leaseFile, 'utf8')); disk.leases = [];
+    fs.writeFileSync(leaseFile, JSON.stringify(disk));
+  } finally { releaseInvalid(); }
+  const invalidResult = await invalidated; assert.equal(invalidResult.status, 400);
+  assert.match(invalidResult.body.error, /租约/); assert(!calls.includes('AutoAppointRequest'), '租约失效后不能发送任命');
+  position.playerLevel = oldLevel; holdAppointment = null;
   const beforeCalls = calls.length, advice = await api('lineup-advice'); assert.equal(advice.status, 200);
   assert.equal(advice.body.trials.state, 'ready');
   assert.equal(advice.body.trials.raids[0].progress.stageLevel, 1);
@@ -206,10 +259,10 @@ try {
   assert.deepEqual(fs.readFileSync(lineupFile), lineupBefore, '断开后保留待恢复记录');
   session.productionSyncRequired = false; // This case isolates lineup recovery from the separately tested production sync.
   const oldConnect = GameClient.prototype.connect, oldSend = GameClient.prototype.send, oldRequest = GameClient.prototype.request;
-  const loginFrames = [], loginReads = [];
+  const loginFrames = [], loginReads = []; let sendHook = null;
   try {
     GameClient.prototype.connect = async function() { this.socket = { readyState: 1, close() { this.readyState = 3; } }; return { result: 0, playerInfo: player }; };
-    GameClient.prototype.send = function(name) { loginFrames.push(name); return 1; };
+    GameClient.prototype.send = function(name, ...args) { loginFrames.push(name); return sendHook ? sendHook.call(this, name, ...args) : 1; };
     GameClient.prototype.request = async function(name) { loginReads.push(name); throw new Error('隔离连接未提供该读取：' + name); };
     const reconnected = await api('connect', {}); assert.equal(reconnected.status, 200, JSON.stringify(reconnected.body));
     assert.deepEqual(loginFrames, ['LoginFinishRequest'], '隔离登录后不得发送阵容恢复写入');
@@ -222,6 +275,59 @@ try {
   assert.equal(managed.legacyStatus('a', '1@2').blocked, false, '无写入地取消后恢复旧入口');
   const releasedGuard = await api('loop/task', { confirm: true, key: 'fixture-invalid', enabled: true });
   assert.equal(releasedGuard.status, 400); assert.match(releasedGuard.body.error, /无效的自动任务/, '缓存必须随事务结束失效');
+  // A delayed push created during a queued action must not inherit its expired lease.
+  const previousRequest = GameClient.prototype.request, previousPreferences = session.preferences;
+  const previousRunning = session.loop.running, previousReports = session.loop.tasks.campaignReports;
+  let reportReads = 0, strayError = null;
+  try {
+    session.preferences = null; session.loop.running = true; session.loop.tasks.campaignReports = true;
+    GameClient.prototype.request = async function(name) {
+      if (name === 'AppointInfoRequest') {
+        setTimeout(() => this.emit('message', { name: 'SCNewCampaignReport', body: {} }), 250);
+        setTimeout(() => { try { this.send('UnexpectedWriteRequest', {}); } catch (error) { strayError = error; } }, 300);
+        return { priorPosIds: [], heroes: [] };
+      }
+      if (name === 'CampaignReportsRequest') { reportReads++; return { reports: [], total: 0 }; }
+      if (name === 'OnWaterRequest') return { building: [] };
+      if (name === 'MyFleetsRequest') return { fleets: [] };
+      throw new Error('隔离推送测试未提供读取 ' + name);
+    };
+    const appointment = await api('appointments/run', { confirm: true }); assert.equal(appointment.status, 200, JSON.stringify(appointment.body));
+    for (let tries = 0; tries < 500 && !reportReads; tries++) await sleep(10);
+    assert.equal(reportReads, 1, '延迟推送不能继承已结束租约而被错误阻断');
+    for (let tries = 0; tries < 500 && !strayError; tries++) await sleep(10);
+    assert.match(strayError?.message ?? '', /租约/, '脱离任务的延迟发送必须被阻止');
+    assert(!loginFrames.includes('UnexpectedWriteRequest'));
+  } finally {
+    session.productionSyncRequired = true; await sleep(350);
+    session.productionSyncRequired = false; session.preferences = previousPreferences;
+    session.loop.running = previousRunning; session.loop.tasks.campaignReports = previousReports;
+    GameClient.prototype.request = previousRequest;
+  }
+  // The real GameClient can wait on a read gate after the recovery check.
+  const delayedFile = path.join(directory, 'lineup-runtime.json'), delayedTarget = { ...formation, presetId: 2 };
+  fs.writeFileSync(delayedFile, JSON.stringify({ version: 1, accounts: { a: { transactionId: 'fixture-delayed', phase: 'pending',
+    role: { playerId: '1', worldId: '2' }, original: formation, target: delayedTarget } } }));
+  let releaseGate; const readGate = new Promise(resolve => { releaseGate = resolve; });
+  sendHook = function(name) {
+    if (name === 'GetFormationRequest') {
+      const entry = this.pending.find(item => item.name === name); assert(entry);
+      queueMicrotask(() => { this.pending.splice(this.pending.indexOf(entry), 1); clearTimeout(entry.timer);
+        this.readGate = readGate; entry.resolve({ formation: delayedTarget }); });
+    }
+    return 1;
+  };
+  try {
+    const delayed = api('lineup-presets/recover', { confirm: true, resolution: 'auto', expectedTransactionId: 'fixture-delayed' });
+    for (let tries = 0; tries < 500 && session.client.readGate !== readGate; tries++) await sleep(10);
+    assert.equal(session.client.readGate, readGate, '恢复写入应等待读取门');
+    const store = JSON.parse(fs.readFileSync(leaseFile, 'utf8'));
+    store.leases = store.leases.filter(row => !(row.accountId === 'a' && row.mode === 'legacy'));
+    fs.writeFileSync(leaseFile, JSON.stringify(store)); session.client.readGate = null; releaseGate();
+    const rejected = await delayed; assert.equal(rejected.status, 400);
+    assert(!loginFrames.includes('SaveFormationRequest'), '读取门释放前租约失效不得发送恢复写入');
+    assert.equal(JSON.parse(fs.readFileSync(delayedFile, 'utf8')).accounts.a.phase, 'pending');
+  } finally { session.client.readGate = null; releaseGate(); sendHook = null; if (fs.existsSync(delayedFile)) fs.unlinkSync(delayedFile); }
   assert.equal(forbiddenConnections, 0); assert.deepEqual(unexpected, []);
   console.log('培养顺序和旧执行互斥 HTTP 通过：角色与预算、只读访问和零游戏写入');
 } finally {

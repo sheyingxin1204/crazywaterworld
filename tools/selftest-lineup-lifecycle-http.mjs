@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
+import { spawnSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const temporaryRoot = fs.realpathSync(os.tmpdir());
@@ -18,7 +19,7 @@ const tables = {
 fs.writeFileSync(process.env.CW_CONFIG_PACK, JSON.stringify(Object.entries(tables).map(([name, data], index) => [index, name, { data }])));
 const { createConsole } = await import('../src/server.mjs');
 const { saveStore } = await import('../src/accounts.mjs');
-const { withTemporaryLineup, readLineupRuntime } = await import('../src/lineup-runtime.mjs');
+const { withTemporaryLineup, readLineupRuntime, recoverLineup } = await import('../src/lineup-runtime.mjs');
 const { normalizeFormation } = await import('../src/saved-lineups.mjs');
 const { createStageTask } = await import('../src/stages.mjs');
 const { createTrialTask } = await import('../src/trials.mjs');
@@ -80,6 +81,7 @@ function fixture(account = 'a') {
         return { formation: structuredClone(this.current) };
       }
       if (name === 'SaveFormationRequest') {
+        if (this.saveGate) { this.saveGate.entered = true; await this.saveGate.promise; }
         if (this.failRestore && body.formation.presetId === original.presetId) throw new Error('模拟恢复失败');
         this.current = normalizeFormation(body.formation, { allowEmpty: true });
         return { formation: structuredClone(this.current) };
@@ -158,6 +160,10 @@ try {
     client.readGate = deferred();
     const recovery = api('lineup-presets/recover', { confirm: true, resolution: 'auto', expectedTransactionId: pending.transactionId });
     await until(() => session.lineupJob);
+    const probe = spawnSync(process.execPath, [path.resolve('tools/fixtures/development-lease-worker.mjs'),
+      path.join(directory, 'development-execution-leases.json'), 'alias', '11@31', 'managed', 'probe'],
+      { encoding: 'utf8', windowsHide: true, timeout: 10000 });
+    assert.equal(probe.status, 2); assert.match(probe.stderr, /互斥/, '阵容恢复在途时同角色托管不能取得租约');
     const pause = api('accounts/pause', { paused: true });
     await until(() => session.connectionDrain);
     assert.equal(client.stopped, undefined);
@@ -202,6 +208,62 @@ try {
     }
     assert.equal(loop.challenges.mainline.wins, 2);
     assert.equal(loop.challenges.trials[2].wins, 1);
+  });
+
+  await test('异步或失败的恢复保护不能放行', async () => {
+    const { client } = fixture(); const pending = await leavePending(client); client.requests.length = 0;
+    await assert.rejects(recoverLineup(client, { accountId: 'a', role, enabled: async () => { throw new Error('不允许异步保护'); } }), /保护/);
+    assert.deepEqual(client.requests, []); assert.equal(readLineupRuntime('a').pending, true);
+    ok(await api('lineup-presets/recover', { confirm: true, resolution: 'auto', expectedTransactionId: pending.transactionId }));
+  });
+
+  await test('只读入口触发旧阵容恢复时也持有角色租约', async () => {
+    const { client, session } = fixture();
+    await leavePending(client); client.requests.length = 0; client.readGate = deferred();
+    const reading = api('settings/players');
+    await until(() => session.lineupJob && client.requests.includes('GetFormationRequest'));
+    const probe = spawnSync(process.execPath, [path.resolve('tools/fixtures/development-lease-worker.mjs'),
+      path.join(directory, 'development-execution-leases.json'), 'alias', '11@31', 'managed', 'probe'],
+      { encoding: 'utf8', windowsHide: true, timeout: 10000 });
+    assert.equal(probe.status, 2); assert.match(probe.stderr, /互斥/);
+    client.readGate.resolve(); ok(await reading);
+    assert.equal(readLineupRuntime('a').pending, false); assert.deepEqual(client.current, original);
+  });
+
+  await test('读取期间租约失效时保留待恢复阵容，不能发送恢复写入', async () => {
+    const { client, session } = fixture();
+    const pending = await leavePending(client); client.requests.length = 0; client.readGate = deferred();
+    const recovery = api('lineup-presets/recover', { confirm: true, resolution: 'auto', expectedTransactionId: pending.transactionId });
+    await until(() => session.lineupJob && client.requests.includes('GetFormationRequest'));
+    const file = path.join(directory, 'development-execution-leases.json');
+    const store = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert(store.leases.some(row => row.accountId === 'a' && row.mode === 'legacy'));
+    store.leases = store.leases.filter(row => !(row.accountId === 'a' && row.mode === 'legacy'));
+    fs.writeFileSync(file, JSON.stringify(store)); client.readGate.resolve();
+    const result = await recovery; assert.equal(result.status, 400); assert.match(result.data.error, /租约|保护/);
+    assert(!client.requests.includes('SaveFormationRequest'), '租约失效后不得发送恢复写入');
+    assert.equal(readLineupRuntime('a').pending, true);
+    client.readGate = null;
+    ok(await api('lineup-presets/recover', { confirm: true, resolution: 'auto', expectedTransactionId: pending.transactionId }));
+    assert.equal(readLineupRuntime('a').pending, false);
+  });
+
+  await test('恢复请求发出后租约失效时保留待核对记录，不重复发送', async () => {
+    const { client, session } = fixture();
+    const pending = await leavePending(client); client.requests.length = 0; client.saveGate = deferred();
+    const recovery = api('lineup-presets/recover', { confirm: true, resolution: 'auto', expectedTransactionId: pending.transactionId });
+    await until(() => session.lineupJob && client.saveGate.entered);
+    const file = path.join(directory, 'development-execution-leases.json'), store = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert(store.leases.some(row => row.accountId === 'a' && row.mode === 'legacy'));
+    store.leases = store.leases.filter(row => !(row.accountId === 'a' && row.mode === 'legacy'));
+    fs.writeFileSync(file, JSON.stringify(store)); client.saveGate.resolve();
+    const result = await recovery; assert.equal(result.status, 400);
+    assert.equal(client.requests.filter(name => name === 'SaveFormationRequest').length, 1);
+    assert.equal(readLineupRuntime('a').pending, true, '发送后保护失效不能误报已恢复');
+    client.saveGate = null;
+    ok(await api('lineup-presets/recover', { confirm: true, resolution: 'auto', expectedTransactionId: pending.transactionId }));
+    assert.equal(client.requests.filter(name => name === 'SaveFormationRequest').length, 1, '回读确认已有结果后不能重复写入');
+    assert.equal(readLineupRuntime('a').pending, false);
   });
 
   await test('断开收尾按原角色核对，不能因会话切换绕过其他账号的预算', async () => {

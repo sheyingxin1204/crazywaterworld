@@ -8,6 +8,7 @@ import { recommendTrialLineups } from './trial-lineup-advice.mjs';
 import { buildDevelopmentPlanPreview, DevelopmentPreviewError } from './development-plan-preview.mjs';
 import { createDevelopmentDrafts } from './development-plan-drafts.mjs';
 import { createDevelopmentApplication } from './development-application.mjs';
+import { createDevelopmentExecutionLeases } from './development-execution-lease.mjs';
 import { createTraceLog, traceJson, redactLog } from './trace-log.mjs';
 import { createProtocolDiagnostics } from './protocol-diagnostics.mjs';
 import { createResourceUpdater } from './resource-updater.mjs';
@@ -198,6 +199,8 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
   const streams = new Set();
   const sessions = new Map();
   const legacyMutationScope = new AsyncLocalStorage();
+  const legacyExecutionScope = new AsyncLocalStorage();
+  const executionLeases = createDevelopmentExecutionLeases();
   const hostingChanges = new Map();
   const worldReads = new Map();
   let closing = false;
@@ -697,20 +700,27 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     if (session.queueTail && label) emit(session, 'info', label + '已排队，当前操作结束后执行');
     const scope = legacyMutationScope.getStore();
     const generation = session.generation, legacyMutation = guardedWrite || scope?.mutating === true, legacyRead = scope?.readOnly === true;
-    const run = async () => {
-      if (closing || session.connectionDrain || session.paused || generation !== session.generation) throw new Error('账号已暂停，已取消排队操作');
-      if (label || legacyMutation) assertLegacyActionsAllowed(session);
-      if (recoverFormation && !session.lineupJob && session.client?.connected && session.player
-        && readLineupRuntime(session.id).pending) {
-        if (!legacyActionsAllowed(session)) {
-          if (!legacyRead) assertLegacyActionsAllowed(session);
-        } else {
-          await recoverSessionLineup(session);
-          if (session.paused || generation !== session.generation) throw new Error('账号已暂停，已完成阵容恢复');
+    const run = () => legacyExecutionScope.run(null, async () => {
+      const current = () => !closing && !session.connectionDrain && !session.paused && generation === session.generation;
+      if (!current()) throw new Error('账号已暂停，已取消排队操作');
+      const execute = async () => {
+        if (!current()) throw new Error('账号已暂停，已取消排队操作');
+        if (recoverFormation && !session.lineupJob && session.client?.connected && session.player
+          && readLineupRuntime(session.id).pending) {
+          if (!legacyActionsAllowed(session)) {
+            if (!legacyRead) assertLegacyActionsAllowed(session);
+          } else {
+            if (legacyExecutionScope.getStore()) await recoverSessionLineup(session);
+            else await withLegacyExecution(session, session.player, () => recoverSessionLineup(session));
+            if (!current()) throw new Error('账号已暂停，已完成阵容恢复');
+          }
         }
-      }
-      return work();
-    };
+        return await work();
+      };
+      if (!label && !legacyMutation) return await execute();
+      assertLegacyActionsAllowed(session);
+      return await withLegacyExecution(session, session.player, execute);
+    });
     const job = (session.queueTail ?? Promise.resolve()).then(run, run);
     session.queueTail = job;
     const clear = () => { if (session.queueTail === job) session.queueTail = null; };
@@ -916,7 +926,25 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     } finally { session.settingsReading = false; }
   }
 
+  async function withLegacyExecution(session, player, work) {
+    const id = player && exactAutomationId(player.playerId ?? player.id), world = player && exactAutomationId(player.worldId);
+    const roleKey = id && world ? id + '@' + world : null;
+    const lease = executionLeases.acquire({ accountId: session.id, roleKey, mode: 'legacy' });
+    try {
+      return await legacyExecutionScope.run(lease, async () => {
+        assertLegacyActionsAllowed(session, player);
+        return await work();
+      });
+    } finally { lease.release(); }
+  }
+
   function assertLegacyActionsAllowed(session, player = session.player) {
+    const activeLease = legacyExecutionScope.getStore();
+    const activeId = player && exactAutomationId(player.playerId ?? player.id), activeWorld = player && exactAutomationId(player.worldId);
+    const activeRole = activeId && activeWorld ? activeId + '@' + activeWorld : null;
+    if (activeLease && (activeLease.accountId !== session.id || activeLease.mode !== 'legacy' ||
+        activeLease.roleKey !== null && activeLease.roleKey !== activeRole || !activeLease.isCurrent()))
+      throw new Error('账号执行租约已变化，操作已停止');
     const settings = settingsFile(), directory = path.dirname(settings), journalFile = path.join(directory, 'development-applications.json');
     const id = player && exactAutomationId(player.playerId ?? player.id);
     const world = player && exactAutomationId(player.worldId), roleKey = id && world ? id + '@' + world : null;
@@ -1014,8 +1042,10 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
   }
 
   async function recoverSessionLineup(session, options = {}) {
-    const job = recoverLineup(session.client, { accountId: session.id, role: lineupRole(session.player),
-      ...options, onPhase: event => observeLineup(session, event) });
+    const client = session.client, player = session.player;
+    const job = recoverLineup(client, { accountId: session.id, role: lineupRole(player),
+      ...options, enabled: () => client?.connected && session.client === client && session.player === player && legacyActionsAllowed(session, player),
+      onPhase: event => observeLineup(session, event) });
     session.lineupJob = job;
     try { return await job; }
     finally { if (session.lineupJob === job) session.lineupJob = null; }
@@ -1027,6 +1057,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
       accountId: session.id, presetId, getPlayer: () => session.player,
       getConfig: loadConfigSafe, getSettings: () => settingsView(session).settings,
       enabled: () => session.client === client && client.connected && !session.paused && session.generation === generation && legacyActionsAllowed(session),
+      restoreEnabled: () => client.connected && legacyActionsAllowed(session),
       onPhase: event => observeLineup(session, event),
     });
     return async (work, context) => {
@@ -1043,8 +1074,9 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     try {
       if (readLineupRuntime(session.id).pending) {
         if (!legacyActionsAllowed(session, player)) throw new Error('发展方案保护中，未自动恢复阵容');
-        await recoverLineup(client, { accountId: session.id, role: lineupRole(player),
-          onPhase: event => observeLineup(session, event) });
+        await legacyExecutionScope.run(null, () => withLegacyExecution(session, player, () => recoverLineup(client, {
+          accountId: session.id, role: lineupRole(player), enabled: () => client.connected && legacyActionsAllowed(session, player),
+          onPhase: event => observeLineup(session, event) })));
       }
     }
     catch (error) { emit(session, 'warn', '已保留待恢复阵容，下一次连接时继续核对 · ' + error.message); }
@@ -1199,12 +1231,13 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
   function actionGuard(session, client, config) {
     const generation = session.generation;
     const assertRuntime = () => {
+      assertLegacyActionsAllowed(session);
       assertResourcesReady({ resources: config?.resources });
       validateRuntimeSettings(session.preferences, config);
     };
     return guardRuntimeActions(createActionGuard(client, () => session.preferences, usageFor(session), {
       player: session.player,
-      enabled: () => !session.paused && session.generation === generation && session.client === client && client.connected,
+      enabled: () => !session.paused && session.generation === generation && session.client === client && client.connected && legacyActionsAllowed(session),
     }), assertRuntime);
   }
 
@@ -1213,6 +1246,20 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
   }
 
   function wire(session, instance) {
+    // Socket events and observers are independent work, not children of the
+    // queued action that happened to create the connection or emit an event.
+    const emit = instance.emit, send = instance.send;
+    instance.emit = function(name, ...args) {
+      return legacyExecutionScope.exit(() => emit.call(this, name, ...args));
+    };
+    instance.send = function(name, ...args) {
+      if (legacyExecutionScope.getStore()) assertLegacyActionsAllowed(session);
+      return send.call(this, name, ...args);
+    };
+    return legacyExecutionScope.exit(() => wireObservers(session, instance));
+  }
+
+  function wireObservers(session, instance) {
     watchBasePushes(instance);
     watchProductionTimings(instance, loadConfigSafe);
     watchGuildShipPushes(instance);
@@ -1712,7 +1759,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     client.send('LoginFinishRequest', {});
     if (readLineupRuntime(session.id).pending) {
       if (!legacyActionsAllowed(session)) emit(session, 'warn', '发展方案保护中，原阵容仍待核对，未自动恢复。', { lineupChanged: true });
-      else try { await recoverSessionLineup(session); }
+      else try { await withLegacyExecution(session, session.player, () => recoverSessionLineup(session)); }
       catch (error) { emit(session, 'warn', '登录后阵容仍待恢复 · ' + error.message, { lineupChanged: true }); }
     }
     if (syncToken) {
@@ -1753,9 +1800,9 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     try {await checkFleetSettlement(client,session.player,usageFor(session));}
     catch(error){emit(session,'warn','舰队历史占用待核对：'+error.message);}
     try {
-      if (legacyActionsAllowed(session)) await recoverFleetLineups(client,session.player,usageFor(session),{
+      if (legacyActionsAllowed(session)) await withLegacyExecution(session, session.player, () => recoverFleetLineups(client,session.player,usageFor(session),{
         enabled:()=>session.client===client&&session.generation===generation&&!session.paused&&client.connected&&legacyActionsAllowed(session),
-        report:entry=>emit(session,entry.ok?'info':'warn',entry.label+' · '+(entry.reason||entry.error||''))});
+        report:entry=>emit(session,entry.ok?'info':'warn',entry.label+' · '+(entry.reason||entry.error||''))}));
     }
     catch(error){emit(session,'warn','舰队阵容仍待恢复：'+error.message);}
     if (session.client !== client || session.generation !== generation || session.paused || !client.connected) {
@@ -1814,7 +1861,8 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     if (!options?.allowLineupPending && !session.lineupJob && readLineupRuntime(session.id).pending) {
       if (!legacyActionsAllowed(session)) {
         if (legacyMutationScope.getStore()?.readOnly !== true) assertLegacyActionsAllowed(session);
-      } else await recoverSessionLineup(session);
+      } else if (legacyExecutionScope.getStore()) await recoverSessionLineup(session);
+      else await withLegacyExecution(session, session.player, () => recoverSessionLineup(session));
     }
     bridgeFleetReservations(session.client, () => session.preferences, usageFor(session), exactAutomationId(session.player?.worldId));
     return session.client;
@@ -4492,9 +4540,11 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
         }
         const job = { assign };
         job.promise = enqueue(session, async () => {
-          const client = await ensureConnected(session, account);
+          const client = await ensureConnected(session, account), generation = session.generation;
+          const enabled = () => session.client === client && client.connected && !session.paused &&
+            session.generation === generation && legacyActionsAllowed(session);
           const result = await appointments(client, loadConfigSafe(), session.player?.level, {
-            assign, priorities: session.preferences?.appointments?.priorities,
+            assign, priorities: session.preferences?.appointments?.priorities, enabled,
           });
           if (assign) emit(session, 'info', `英雄任命 · ${result.occupied}/${result.slots.length} 个开放职位有人，${result.changed} 个职位有变化`);
           return result;
@@ -4989,7 +5039,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
         await runLoop(client, protocolFor(client), { config: loadConfigSafe(), refreshConfig: loadConfigSafe, player: session.player,
           adChannel: { clientInfo: { appId, channelId, originVersion }, language: currentAccount.login?.language },
           rounds: rounds === 0 ? 0 : rounds - completedBefore, everyMs: loop.everyMs, allowMutate: true, stop: attemptController.signal,
-          schedule: work => enqueue(session, work),
+          schedule: work => enqueue(session, work, undefined, { guardedWrite: true }),
           assertExecutionAllowed: () => assertLegacyActionsAllowed(session),
           isEnabled: key => loop.tasks[key] === true,
           getCompassSpinCount: () => loop.compassSpinCount,

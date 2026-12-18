@@ -32,7 +32,7 @@ export function selectedSavedLineup(settings, { mode, raidId, presetId } = {}) {
 // Call within the caller's account queue. Both console and CLI use this path.
 export function createLineupExecutor(client, {
   accountId, getPlayer, getSettings, getConfig, presetId,
-  enabled = () => client.connected !== false, onPhase = () => {},
+  enabled = () => client.connected !== false, restoreEnabled = () => true, onPhase = () => {},
 }) {
   return async (work, context = {}) => {
     const current = () => enabled() && !context.signal?.aborted && context.enabled?.() !== false;
@@ -47,14 +47,14 @@ export function createLineupExecutor(client, {
       // Runtime checks pending recovery after acquiring account ownership. Even
       // a default-lineup battle must not cross another task's snapshot window.
       return withTemporaryLineup(client, {
-        accountId, role: optionalRole(player), formation: null, enabled: current, onPhase: notify,
+        accountId, role: optionalRole(player), formation: null, enabled: current, restoreEnabled, onPhase: notify,
       }, work);
     }
     const role = lineupRole(player);
     const editor = await readLineupEditor(client, getConfig(), player);
     const formation = validateEditorFormation(preset.formation, editor);
     return withTemporaryLineup(client, {
-      accountId, role, formation, enabled: current,
+      accountId, role, formation, enabled: current, restoreEnabled,
       onPhase: event => notify({ ...event, lineupId: preset.id, lineupName: preset.name }),
     }, work);
   };

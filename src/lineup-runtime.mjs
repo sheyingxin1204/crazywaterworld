@@ -128,7 +128,16 @@ async function saveFormation(client, formation) {
   if (formationSignature(current) !== formationSignature(formation)) throw new Error('服务端尚未确认目标阵容');
 }
 
-async function recover(client, { accountId, role, resolution = 'auto', expectedTransactionId, onPhase }) {
+async function recover(client, { accountId, role, resolution = 'auto', expectedTransactionId, onPhase, enabled = () => true }) {
+  const check = () => {
+    let allowed = false;
+    try {
+      const value = enabled();
+      if (value && typeof value.then === 'function') Promise.resolve(value).catch(() => {});
+      else allowed = value === true;
+    } catch { /* Failure to verify preserves the pending record. */ }
+    if (!allowed) throw new Error('账号或执行保护已变化，未确认阵容恢复');
+  };
   let record = recordFor(readStore(), accountId);
   if (expectedTransactionId !== undefined && expectedTransactionId !== (record?.transactionId ?? null)) {
     throw new Error('阵容恢复记录已变化，请刷新后重试');
@@ -141,7 +150,9 @@ async function recover(client, { accountId, role, resolution = 'auto', expectedT
   }
   if (!['auto', 'restore', 'keep'].includes(resolution)) throw new Error('未知阵容恢复方式');
   try {
+    check();
     const current = await readFormation(client);
+    check();
     const currentSignature = formationSignature(current);
     if (resolution === 'keep' || currentSignature === formationSignature(record.original)) {
       return clearRecord(accountId, record, onPhase);
@@ -152,6 +163,7 @@ async function recover(client, { accountId, role, resolution = 'auto', expectedT
     }
     record = setPhase(accountId, record, 'restoring', onPhase);
     let writeError;
+    check();
     try { await saveFormation(client, record.original); }
     catch (error) { writeError = error; }
     if (writeError) {
@@ -159,6 +171,7 @@ async function recover(client, { accountId, role, resolution = 'auto', expectedT
       const after = await readFormation(client);
       if (formationSignature(after) !== formationSignature(record.original)) throw writeError;
     }
+    check();
     return clearRecord(accountId, record, onPhase);
   } catch (error) {
     if (error.lineupRestorePending) throw error;
@@ -193,12 +206,12 @@ export async function recoverLineup(client, options) {
   return exclusive(options.accountId, () => recover(client, { ...options, role }));
 }
 
-export async function withTemporaryLineup(client, { accountId, role, formation, enabled = () => true, onPhase }, work) {
+export async function withTemporaryLineup(client, { accountId, role, formation, enabled = () => true, restoreEnabled = () => true, onPhase }, work) {
   const target = formation == null ? null : normalizeFormation(formation);
   return exclusive(accountId, async () => {
     const pending = recordFor(readStore(), accountId);
     if (target || pending) role = identity(role);
-    if (pending) await recover(client, { accountId, role, onPhase });
+    if (pending) await recover(client, { accountId, role, onPhase, enabled: restoreEnabled });
     if (!enabled()) throw new Error('账号状态已变化，取消阵容挑战');
     let record = null, result, failure;
     try {
@@ -220,7 +233,7 @@ export async function withTemporaryLineup(client, { accountId, role, formation, 
     } catch (error) { failure = error instanceof Error ? error : new Error(String(error), { cause: error }); }
     finally {
       if (record) {
-        try { await recover(client, { accountId, role, onPhase }); }
+        try { await recover(client, { accountId, role, onPhase, enabled: restoreEnabled }); }
         catch (restoreError) {
           restoreError.lineupRestorePending = true;
           restoreError.lineupRecovery ??= { phase: 'pending', transactionId: record.transactionId, reason: restoreError.message };
