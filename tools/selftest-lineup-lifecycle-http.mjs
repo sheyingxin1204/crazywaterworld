@@ -23,6 +23,7 @@ const { normalizeFormation } = await import('../src/saved-lineups.mjs');
 const { createStageTask } = await import('../src/stages.mjs');
 const { createTrialTask } = await import('../src/trials.mjs');
 const { getConfig } = await import('../src/config.mjs');
+const { createDevelopmentBudget } = await import('../src/development-budget.mjs');
 saveStore({ activeId: 'a', accounts: ['a', 'b'].map(id => ({ id, label: id, url: 'ws://fixture.invalid', login: {},
   automation: { enabled: false, autoStart: false } })) });
 const app = createConsole({ port: 0, protocol: {} });
@@ -201,6 +202,26 @@ try {
     }
     assert.equal(loop.challenges.mainline.wins, 2);
     assert.equal(loop.challenges.trials[2].wins, 1);
+  });
+
+  await test('断开收尾按原角色核对，不能因会话切换绕过其他账号的预算', async () => {
+    const budget = createDevelopmentBudget('a', 'fixture-plan');
+    const basis = { roleKey: '11@31', snapshotId: 'fixture', snapshotRevision: 1, settingsRevision: 1,
+      configVersion: 'fixture', ruleVersion: 'fixture', expiresAt: Date.now() + 60000, minReserve: 0, maxExp: 1,
+      steps: [{ heroId: 'a', from: 1, to: 2, exp: 1 }] };
+    const draft = budget.create(basis);
+    budget.authorize({ digest: draft.digest, ...basis, consent: true });
+    const file = path.join(directory, 'lineup-runtime.json');
+    fs.writeFileSync(file, JSON.stringify({ version: 1, accounts: { b: { transactionId: 'fixture-pending', phase: 'pending', role, original, target } } }));
+    const before = fs.readFileSync(file), { client, session } = fixture('b');
+    const gate = holdLineup(session);
+    const disconnect = api('disconnect', {}, 'b');
+    await until(() => session.connectionDrain);
+    session.generation++; session.player = { ...player, playerId: '22', worldId: 32 };
+    gate.resolve(); ok(await disconnect);
+    assert.deepEqual(client.requests, [], '不得用新角色身份放行旧角色的恢复请求');
+    assert.deepEqual(fs.readFileSync(file), before, '保留待恢复记录');
+    budget.stop({ consent: true }); fs.unlinkSync(file);
   });
 
   await test('控制台关闭同步停止各账号任务，各自完成恢复后才关闭连接', async () => {

@@ -63,6 +63,7 @@ import { setTimeout as recoveryWait } from 'node:timers/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import zlib from 'node:zlib';
 import { GameClient, toNumber } from './client.mjs';
 import { challengeTrial, trialProgress, createTrialTask } from './trials.mjs';
@@ -196,6 +197,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
   const globalLog = [];
   const streams = new Set();
   const sessions = new Map();
+  const legacyMutationScope = new AsyncLocalStorage();
   const hostingChanges = new Map();
   const worldReads = new Map();
   let closing = false;
@@ -684,17 +686,22 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     } catch { /* 诊断记录失败不得影响请求、调度与网页日志。 */ }
   }
 
-  function enqueue(session, work, label, { recoverFormation = true } = {}) {
+  function enqueue(session, work, label, { recoverFormation = true, guardedWrite = false } = {}) {
     if (closing || session.connectionDrain) return Promise.reject(new Error('账号正在结束当前挑战并恢复阵容，请稍后操作'));
     if (session.queueTail && label) emit(session, 'info', label + '已排队，当前操作结束后执行');
-    const generation = session.generation;
+    const scope = legacyMutationScope.getStore();
+    const generation = session.generation, legacyMutation = guardedWrite || scope?.mutating === true, legacyRead = scope?.readOnly === true;
     const run = async () => {
       if (closing || session.connectionDrain || session.paused || generation !== session.generation) throw new Error('账号已暂停，已取消排队操作');
-      if (label) assertLegacyActionsAllowed(session);
+      if (label || legacyMutation) assertLegacyActionsAllowed(session);
       if (recoverFormation && !session.lineupJob && session.client?.connected && session.player
         && readLineupRuntime(session.id).pending) {
-        await recoverSessionLineup(session);
-        if (session.paused || generation !== session.generation) throw new Error('账号已暂停，已完成阵容恢复');
+        if (!legacyActionsAllowed(session)) {
+          if (!legacyRead) assertLegacyActionsAllowed(session);
+        } else {
+          await recoverSessionLineup(session);
+          if (session.paused || generation !== session.generation) throw new Error('账号已暂停，已完成阵容恢复');
+        }
       }
       return work();
     };
@@ -807,16 +814,19 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     return read();
   }
 
-  function progressionJob(session, account, key, label, action, { read = false, shouldStart, checkSettings = !read } = {}) {
+  function progressionJob(session, account, key, label, action, { read = false, shouldStart, checkSettings = !read, skipFormationRecovery = false } = {}) {
     if (!session.progressionJobs.has(key)) {
       const generation = session.generation;
-      const schedule = read ? work => readJob(session, work) : work => enqueue(session, work, label);
+      const schedule = read ? work => readJob(session, work, { recoverFormation: !skipFormationRecovery }) : work => enqueue(session, work, label, { guardedWrite: true });
       const job = schedule(async () => {
         if (shouldStart?.() === false) throw new Error('操作已取消，尚未连接游戏');
         if (checkSettings) validateRuntimeSettings(session.preferences, loadConfigSafe());
-        const client = await ensureConnected(session, account);
-        const enabled = () => session.client === client && client.connected && !session.paused && generation === session.generation;
-        if (!enabled()) throw new Error('账号连接已变化，请刷新后再试');
+        if (skipFormationRecovery && (session.connecting || !session.client?.connected || !session.player))
+          throw new Error('请先连接当前账号，再读取阵容资料');
+        const client = await ensureConnected(session, account, skipFormationRecovery ? { allowLineupPending: true } : undefined);
+        const enabled = () => session.client === client && client.connected && !session.paused && generation === session.generation
+          && (read || legacyActionsAllowed(session));
+        if (!enabled()) throw new Error('账号连接或方案状态已变化，请刷新后再试');
         return action(client, enabled);
       }).finally(() => session.progressionJobs.delete(key));
       session.progressionJobs.set(key, job);
@@ -900,9 +910,9 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     } finally { session.settingsReading = false; }
   }
 
-  function assertLegacyActionsAllowed(session) {
+  function assertLegacyActionsAllowed(session, player = session.player) {
     const settings = settingsFile(), directory = path.dirname(settings), journalFile = path.join(directory, 'development-applications.json');
-    const player = session.player, id = player && exactAutomationId(player.playerId ?? player.id);
+    const id = player && exactAutomationId(player.playerId ?? player.id);
     const world = player && exactAutomationId(player.worldId), roleKey = id && world ? id + '@' + world : null;
     const stamp = file => {
       try { const stat = fs.statSync(file, { bigint: true }); return [stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':'); }
@@ -922,8 +932,8 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     if (status.blocked) throw Object.assign(new Error(status.reason), { code: 'DEVELOPMENT_PLAN_ACTIVE' });
   }
 
-  function legacyActionsAllowed(session) {
-    try { assertLegacyActionsAllowed(session); return true; } catch { return false; }
+  function legacyActionsAllowed(session, player = session.player) {
+    try { assertLegacyActionsAllowed(session, player); return true; } catch { return false; }
   }
 
   function assertSettingsReady(session) {
@@ -1010,7 +1020,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     const execute = createLineupExecutor(client, {
       accountId: session.id, presetId, getPlayer: () => session.player,
       getConfig: loadConfigSafe, getSettings: () => settingsView(session).settings,
-      enabled: () => session.client === client && client.connected && !session.paused && session.generation === generation,
+      enabled: () => session.client === client && client.connected && !session.paused && session.generation === generation && legacyActionsAllowed(session),
       onPhase: event => observeLineup(session, event),
     });
     return async (work, context) => {
@@ -1026,6 +1036,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     if (!client?.connected || !player) return;
     try {
       if (readLineupRuntime(session.id).pending) {
+        if (!legacyActionsAllowed(session, player)) throw new Error('发展方案保护中，未自动恢复阵容');
         await recoverLineup(client, { accountId: session.id, role: lineupRole(player),
           onPhase: event => observeLineup(session, event) });
       }
@@ -1230,8 +1241,8 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
           settlementDirty=false;
           if(current()){const changes=await checkFleetSettlement(instance,session.player,usageFor(session),{afterPush:true});
             for(const change of changes)if(change.repairRecovery)emit(session,'info','战后维修 · '+change.buildingId+' · '+change.reason+'（已确认）');
-            await recoverFleetLineups(instance,session.player,usageFor(session),{enabled:current,report:entry=>emit(session,entry.ok?'info':'warn',entry.label+' · '+(entry.reason||entry.error||''))});}
-        }).catch(error=>{if(current())emit(session,'warn','舰队归队状态待核对：'+error.message);}).finally(()=>{
+            await recoverFleetLineups(instance,session.player,usageFor(session),{enabled:()=>current()&&legacyActionsAllowed(session),report:entry=>emit(session,entry.ok?'info':'warn',entry.label+' · '+(entry.reason||entry.error||''))});}
+        }, undefined, { guardedWrite: true }).catch(error=>{if(current())emit(session,'warn','舰队归队状态待核对：'+error.message);}).finally(()=>{
           settlementBusy=false;
           if(settlementDirty&&current())scheduleSettlement();
         });
@@ -1243,12 +1254,12 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
         invalidateFleetReports(instance);
         // 推送领奖遵循当前挂机状态与活动开关，排队和发送前继续核对。
         const generation=session.generation;
-        const enabled=()=>current()&&generation===session.generation&&session.loop.running&&session.loop.tasks.campaignReports&&nativePreferenceEnabled(session.preferences,'campaignReports');
+        const enabled=()=>current()&&generation===session.generation&&session.loop.running&&session.loop.tasks.campaignReports&&nativePreferenceEnabled(session.preferences,'campaignReports')&&legacyActionsAllowed(session);
         if(enabled()&&!session.reportClaim){
           session.reportClaim=enqueue(session,()=>claimReportRewards(instance,loadConfigSafe(),{
             enabled,ledger:usageFor(session),report:entry=>emit(session,entry.ok||entry.skipped?'info':'warn',
               '战报 · '+(entry.reason||entry.error||entry.label),{pirateUpdated:true}),
-          })).catch(error=>{if(current())emit(session,'warn','领取战报奖励失败：'+error.message);})
+          }), undefined, { guardedWrite: true }).catch(error=>{if(current())emit(session,'warn','领取战报奖励失败：'+error.message);})
             .finally(()=>{session.reportClaim=null;});
         }
       }
@@ -1694,7 +1705,8 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     watchResidentRefreshes(client,usageFor(session),session.player);
     client.send('LoginFinishRequest', {});
     if (readLineupRuntime(session.id).pending) {
-      try { await recoverSessionLineup(session); }
+      if (!legacyActionsAllowed(session)) emit(session, 'warn', '发展方案保护中，原阵容仍待核对，未自动恢复。', { lineupChanged: true });
+      else try { await recoverSessionLineup(session); }
       catch (error) { emit(session, 'warn', '登录后阵容仍待恢复 · ' + error.message, { lineupChanged: true }); }
     }
     if (syncToken) {
@@ -1734,9 +1746,11 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
 
     try {await checkFleetSettlement(client,session.player,usageFor(session));}
     catch(error){emit(session,'warn','舰队历史占用待核对：'+error.message);}
-    try {await recoverFleetLineups(client,session.player,usageFor(session),{
-      enabled:()=>session.client===client&&session.generation===generation&&!session.paused&&client.connected,
-      report:entry=>emit(session,entry.ok?'info':'warn',entry.label+' · '+(entry.reason||entry.error||''))});}
+    try {
+      if (legacyActionsAllowed(session)) await recoverFleetLineups(client,session.player,usageFor(session),{
+        enabled:()=>session.client===client&&session.generation===generation&&!session.paused&&client.connected&&legacyActionsAllowed(session),
+        report:entry=>emit(session,entry.ok?'info':'warn',entry.label+' · '+(entry.reason||entry.error||''))});
+    }
     catch(error){emit(session,'warn','舰队阵容仍待恢复：'+error.message);}
     if (session.client !== client || session.generation !== generation || session.paused || !client.connected) {
       throw new Error('连接初始化期间已断开或取消');
@@ -1791,7 +1805,11 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     if (closing || session.connectionDrain) throw new Error('账号正在结束当前挑战并恢复阵容，请稍后操作');
     if (session.paused) throw new Error('账号已暂停，请先恢复托管');
     if (session.connecting || !session.client?.connected || !session.player) await connect(session, account, options);
-    if (!options?.allowLineupPending && !session.lineupJob && readLineupRuntime(session.id).pending) await recoverSessionLineup(session);
+    if (!options?.allowLineupPending && !session.lineupJob && readLineupRuntime(session.id).pending) {
+      if (!legacyActionsAllowed(session)) {
+        if (legacyMutationScope.getStore()?.readOnly !== true) assertLegacyActionsAllowed(session);
+      } else await recoverSessionLineup(session);
+    }
     bridgeFleetReservations(session.client, () => session.preferences, usageFor(session), exactAutomationId(session.player?.worldId));
     return session.client;
   }
@@ -2150,7 +2168,11 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
       if (req.method === 'POST' && !['/api/settings', '/api/settings/validate', '/api/logs/clear',
         '/api/connect', '/api/disconnect', '/api/accounts/pause', '/api/accounts/active', '/api/accounts/label', '/api/accounts/remove', '/api/worlds/save-role',
         '/api/loop/stop', '/api/loop/auto-start', '/api/stages/stop', '/api/pirates/advance/stop',
-        '/api/guild/mutual/stop', '/api/trials/stop'].includes(parsed.pathname)) assertSettingsReady(found.session);
+        '/api/guild/mutual/stop', '/api/trials/stop'].includes(parsed.pathname)) {
+        assertSettingsReady(found.session);
+        const scope = legacyMutationScope.getStore();
+        if (scope) scope.mutating = true;
+      }
       if (req.method === 'POST' && found.session.syncingProduction
         && !['/api/accounts/pause', '/api/disconnect', '/api/loop/stop', '/api/stages/stop', '/api/pirates/advance/stop',
           '/api/guild/mutual/stop', '/api/loop/auto-start', '/api/loop/interval', '/api/settings', '/api/settings/validate', '/api/login-settings', '/api/week-order/settings', '/api/hero-raid/settings', '/api/merchant/settings', '/api/guild-ship/settings', '/api/activities/settings', '/api/appointments/settings', '/api/logs/clear',
@@ -2164,6 +2186,8 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
       const versionError = consoleVersionError(req, consoleVersion);
       if (versionError) { json(versionError, versionError.status); return; }
       if (['POST /api/dailies/run', 'POST /api/tasks/run', 'POST /api/world/run', 'POST /api/worlds/enter'].includes(route)) {
+        const scope = legacyMutationScope.getStore();
+        if (scope) scope.mutating = true;
         const { session } = resolve(parsed);
         parsed.searchParams.set('account', session.id);
         await new Promise((acquired, reject) => {
@@ -3762,11 +3786,12 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
       }
       if (route === 'GET /api/lineup-editor') {
         const { session, account } = scoped_(parsed);
+        const readOnly = !legacyActionsAllowed(session);
         json(await progressionJob(session, account, route, '读取布阵信息', async client => {
           const config = loadConfigSafe();
           const editor = await readLineupEditor(client, config, session.player);
           return { ...editor, recommendations: editorLineupRecommendations(config, editor), ...lineupPresetsView(session) };
-        }));
+        }, { read: readOnly, skipFormationRecovery: readOnly }));
         return;
       }
       if (route === 'POST /api/lineup-presets/save') {
@@ -5192,7 +5217,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
       body += chunk;
     });
     req.on('end', () => {
-      void handle(req, res, body).catch(error => {
+      void legacyMutationScope.run({ mutating: false, readOnly: req.method === 'GET' }, () => handle(req, res, body)).catch(error => {
         emit(null, 'error', '控制台请求处理失败：' + error.message);
         res.destroy();
       });

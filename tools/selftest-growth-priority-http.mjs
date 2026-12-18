@@ -17,6 +17,7 @@ const tables = {
   HeroUpgradeCfg: Array.from({ length: 6 }, (_, index) => ({ level: index + 1, reqPlayerLv: 1, exp: index ? 10 : 0 })),
   FormationTypePositionCfg: [{ id: 1, position: [1, 1] }, { id: 1, position: [2, 1] }],
   FormationHeroNumCfg: [{ mainlineStage: 0, heroNum: 2 }],
+  AppointPosCfg: [{ posId: 1, effectId: 1, playerLevel: 1 }],
   TrialRaidCfg: [{ raidId: 2, title: '隔离试炼' }],
   TrialRaidStageCfg: [{ raidId: 2, stageId: 201, stageLevel: 1, openLevel: 1 }],
   HeroStrategyFormationCfg: [{ formId: 1, formInfo: '主线', heros: [['high'], ['low']], heroPos: [['前'], ['后']], heroStance: [['1,1'], ['2,1']] }],
@@ -27,6 +28,7 @@ const { GameClient } = await import('../src/client.mjs');
 const { saveStore } = await import('../src/accounts.mjs');
 const { defaultSettings, saveAutomationSettings, loadAutomationSettings } = await import('../src/automation-settings.mjs');
 const { createDevelopmentApplication } = await import('../src/development-application.mjs');
+const { giftCodeStatus } = await import('../src/gift-codes.mjs');
 const { getConfig } = await import('../src/config.mjs');
 getConfig({ allowStale: true }).version = 'fixture-config-v1';
 const { createConsole } = await import('../src/server.mjs');
@@ -43,7 +45,7 @@ try {
   const replies = {
     AllHeroRequest: { heroes: [{ heroId: 'high', level: 5, power: '500' }, { heroId: 'low', level: 1, power: '100' }] },
     GetFormationRequest: { formation: { presetId: 1, petUid: '0', heroPositions: [{ heroId: 'high', pos: { x: 1, y: 1 } }, { heroId: 'low', pos: { x: 2, y: 1 } }] } },
-    MyFormationPresetRequest: { ids: [1] }, MainTaskInfoRequest: { task: { taskId: 1, progress: 1 } },
+    MyFormationPresetRequest: { ids: [1] }, AllPetRequest: { pets: [] }, AppointInfoRequest: { priorPosIds: [], heroes: [] }, MainTaskInfoRequest: { task: { taskId: 1, progress: 1 } },
     TrialRaidInfoRequest: { raid: { raidId: 2, passedStage: 0, buySweepTimes: 0, sweepTimes: 0 } }, AllItemRequest: { items: [{ itemId: '英雄经验', num: '20' }] }, AllResourceRequest: { list: [] },
   };
   Object.assign(client, { connected: true, protocol, pending: [], watchers: [], readGate: null, readTail: null,
@@ -112,17 +114,62 @@ try {
   const queuedHero = api('heroes/run', { confirm: true });
   for (let tries = 0; tries < 500 && !session.heroJob; tries++) await sleep(10);
   assert(session.heroJob, '旧英雄操作应先进入等待队列');
+  const heroTail = session.queueTail;
+  const queuedDaily = api('dailies/run', { confirm: true });
+  for (let tries = 0; tries < 500 && session.queueTail === heroTail; tries++) await sleep(10);
+  assert.notEqual(session.queueTail, heroTail, '无标识写操作应进入等待队列');
+  const queuedAppointment = api('appointments/run', { confirm: true });
+  for (let tries = 0; tries < 500 && !session.appointmentJob; tries++) await sleep(10);
+  assert(session.appointmentJob, '普通无标识手动操作应进入等待队列');
   managed.prepare({ accountId: 'a', transactionId, context: { profile: currentProfile.body, config: getConfig({ allowStale: true }),
     settingsEntry: entry, growthBasis: { reserve: entry.settings.heroes.keepExp, revision: entry.revision, pending: false }, advice: advice.body },
     expected: request, maxExp: null, fingerprint: preview.body.fingerprint, consent: true });
   releaseQueue();
   const blockedQueued = await queuedHero; assert.equal(blockedQueued.status, 400); assert.match(blockedQueued.body.error, /发展方案/);
+  const blockedDaily = await queuedDaily; assert.equal(blockedDaily.status, 400); assert.match(blockedDaily.body.error, /发展方案/, '无标识写操作也须在出队时重新核对');
+  const blockedAppointment = await queuedAppointment; assert.equal(blockedAppointment.status, 400); assert.match(blockedAppointment.body.error, /发展方案/, '普通无标识手动操作须在出队时重新核对');
   const blockedHero = await api('heroes/run', { confirm: true });
   assert.equal(blockedHero.status, 400); assert.match(blockedHero.body.error, /发展方案/);
   const blockedLoop = await api('loop/start', { confirm: true });
   assert.equal(blockedLoop.status, 400); assert.match(blockedLoop.body.error, /发展方案/);
   assert.equal((await api('account-profile')).status, 200, '方案互斥不阻止只读资料');
+  const queuedRead = await api('settings/players'); assert.equal(queuedRead.status, 200, '无标识排队只读请求仍可使用');
+  const gift = await api('gift-codes/redeem', { confirm: true, accounts: ['a'], codes: 'ISOLATED-TEST' });
+  assert.equal(gift.status, 200); assert.equal(gift.body.accepted, 1);
+  for (let tries = 0; tries < 500 && giftCodeStatus('a').running; tries++) await sleep(10);
+  const giftRecord = giftCodeStatus('a'); assert.equal(giftRecord.running, false);
+  assert.equal(giftRecord.rows[0].status, 'skipped'); assert.match(giftRecord.rows[0].detail, /发展方案/);
   assert.equal(calls.length, beforeCalls, '已拦截的旧执行入口不能发游戏请求');
+  const lineupFile = path.join(directory, 'lineup-runtime.json');
+  const formation = replies.GetFormationRequest.formation;
+  fs.writeFileSync(lineupFile, JSON.stringify({ version: 1, accounts: { a: { transactionId: 'fixture-pending', phase: 'pending',
+    role: { playerId: '1', worldId: '2' }, original: formation, target: formation } } }));
+  const lineupBefore = fs.readFileSync(lineupFile);
+  const beforeEditor = calls.length;
+  const editor = await api('lineup-editor'); assert.equal(editor.status, 200, JSON.stringify(editor.body));
+  assert.deepEqual(calls.slice(beforeEditor), ['GetFormationRequest', 'AllHeroRequest', 'MyFormationPresetRequest', 'AllPetRequest'], '方案期间阵容页只读取');
+  assert.deepEqual(fs.readFileSync(lineupFile), lineupBefore, '只读阵容页不能自动恢复或修改待处理记录');
+  const beforeAppointmentRead = calls.length;
+  const appointmentRead = await api('appointments'); assert.equal(appointmentRead.status, 200, JSON.stringify(appointmentRead.body));
+  assert.deepEqual(calls.slice(beforeAppointmentRead), ['AppointInfoRequest'], '普通读取也不得触发阵容恢复');
+  assert.deepEqual(fs.readFileSync(lineupFile), lineupBefore);
+  const beforeDisconnect = calls.length;
+  const disconnected = await api('disconnect', {}); assert.equal(disconnected.status, 200, JSON.stringify(disconnected.body));
+  assert.equal(calls.length, beforeDisconnect, '断开时不得触发阵容恢复请求');
+  assert.deepEqual(fs.readFileSync(lineupFile), lineupBefore, '断开后保留待恢复记录');
+  session.productionSyncRequired = false; // This case isolates lineup recovery from the separately tested production sync.
+  const oldConnect = GameClient.prototype.connect, oldSend = GameClient.prototype.send, oldRequest = GameClient.prototype.request;
+  const loginFrames = [], loginReads = [];
+  try {
+    GameClient.prototype.connect = async function() { this.socket = { readyState: 1, close() { this.readyState = 3; } }; return { result: 0, playerInfo: player }; };
+    GameClient.prototype.send = function(name) { loginFrames.push(name); return 1; };
+    GameClient.prototype.request = async function(name) { loginReads.push(name); throw new Error('隔离连接未提供该读取：' + name); };
+    const reconnected = await api('connect', {}); assert.equal(reconnected.status, 200, JSON.stringify(reconnected.body));
+    assert.deepEqual(loginFrames, ['LoginFinishRequest'], '隔离登录后不得发送阵容恢复写入');
+    assert(!loginReads.includes('GetFormationRequest'), '登录后不得自动核对并恢复阵容');
+    assert.deepEqual(fs.readFileSync(lineupFile), lineupBefore, '重新连接仍保留待恢复记录');
+  } finally { GameClient.prototype.connect = oldConnect; GameClient.prototype.send = oldSend; GameClient.prototype.request = oldRequest; }
+  fs.unlinkSync(lineupFile);
   assert.equal(session.loop.running, false); assert.deepEqual(fs.readFileSync(path.join(directory, 'automation-settings.json')), beforeSettings);
   managed.abort('a', transactionId, { consent: true });
   assert.equal(managed.legacyStatus('a', '1@2').blocked, false, '无写入地取消后恢复旧入口');
