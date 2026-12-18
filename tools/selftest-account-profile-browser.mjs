@@ -30,6 +30,7 @@ const tables = {
   FormationTypePositionCfg: [{ id: 1, position: [1, 1] }, { id: 1, position: [2, 1] }, { id: 1, position: [3, 1] }],
   HeroUpgradeCfg: Array.from({ length: 60 }, (_, index) => ({ level: index + 1, reqPlayerLv: 1, exp: 10 })),
   FormationHeroNumCfg: [{ mainlineStage: 0, heroNum: 3 }],
+  GuildTechCfg: [{ techId: 7, name: '联盟生产科技' }],
   ResourceCfg: [{ id: 'GOLD', show_name: '金币' }],
   ItemCfg: [{ id: 'iron', show_name: '铁矿' }, { id: 'empty', show_name: '已确认空库存' }],
   TrialRaidCfg: [{ raidId: 2, title: '开放试炼' }, { raidId: 3, title: '等级未解锁试炼' }, { raidId: 4, title: '条件未知试炼' }],
@@ -86,7 +87,7 @@ function installClient(app, id) {
   const clientProtocol = { ...protocol };
   if (id === 'b') delete clientProtocol.MyFormationPresetResponse; // Real backend produces unsupported, not a fabricated frontend DTO.
   const player = { playerId: id === 'a' ? { low: 1, high: 2097152, unsigned: false } : '22',
-    worldId: id === 'a' ? 18 : 28, bornWorldId: id === 'a' ? 12 : 22, nickname: '同名船长',
+    worldId: id === 'a' ? 18 : 28, guildId: id === 'a' ? '9007199254741001' : 0, bornWorldId: id === 'a' ? 12 : 22, nickname: '同名船长',
     level: state.heroLevel, mainlineStage: id === 'a' ? 25 : 35, power: exact.power, vip: { vipLevel: 3 }, token: 'profile-secret-player' };
   Object.assign(client, { connected: true, protocol: clientProtocol, pending: [], watchers: [], readGate: null, readTail: null,
     calls: [], unexpected: [], maximumPending: 0, freeRecruitTimes: { hero: 0, antique: 0 },
@@ -118,6 +119,10 @@ function installClient(app, id) {
           MainTaskInfoRequest: { task: { taskId: id === 'a' ? 1001 : 1002, progress: '3' } },
           AllAntiqueRequest: { antiques: [{ id: 'test-antique', star: 2 }], suits: [{ id: 1, level: 3 }], masterLv: 4 },
           MyFleetsRequest: { fleets: [{ buildingId: '1远征船', state: 1, durability: 100, maxDura: 200 }] },
+          GuildInfoRequest: { guild: { guildId: '9007199254741001', name: '甲测试联盟', level: 7, memberCount: 12, gotWelfareTime: 10, welfarePack: [{ createTime: 20 }] }, myTitle: 2 },
+          GuildTechInfoRequest: { tech: [{ techId: 7, level: 3 }] },
+          SeasonTaskStageRequest: { stage: 2 },
+          MyGuildAidRequest: { aids: [{ reqId: '9007199254741011', reqItemId: 'iron', endTime: 1800000000, helper: { playerId: '22' } }] },
           DailyTaskInfoRequest: { dailyTask: [{ id: 1001, progress: 3, targetProgress: 3, rewardClaimed: false }], dailyActivity: 30, weeklyActivity: 50, dailyRewardClaimed: [1], weeklyRewardClaimed: [] },
           WeekInfoRequest: { activityTime: [{ type: 1, period: 2, startTime: 1600000000, endTime: 2000000000 }, { type: 5, period: 2, startTime: 1600000000, endTime: 2000000000 }] },
           WeekOrderInfoRequest: { gotRwdId: [1], order: [{ id: '面包', num: 3 }], isGotFinal: false },
@@ -253,7 +258,7 @@ try {
       const gameCount = () => [...clients.values()].reduce((count, fixture) => count + fixture.client.calls.length, 0);
       async function accountReady(id) {
         await root.locator('[data-profile-account="' + id + '"]').waitFor();
-        await group('identity').waitFor(); assert.equal(await root.locator('[data-profile-group]').count(), 14);
+        await group('identity').waitFor(); assert.equal(await root.locator('[data-profile-group]').count(), PROFILE_GROUPS.length);
       }
       async function cacheByUi(id, action) {
         const start = profileReplies.length, postCount = posts().length, count = gameCount();
@@ -339,7 +344,7 @@ try {
       stage = 'N02 显式全组纯读、精确ID和库存、来源与原始时间';
       const full = await refresh('a'); await expandDetails();
       assert(profileReplies.some(row => row.path === statusPath && row.account === 'a' && row.data.taskId === full.taskId && row.sent), '显式全组更新必须实际产生账号/task绑定的状态GET');
-      assert.deepEqual(a.client.calls.map(call => call.name), ['AllHeroRequest','GetFormationRequest','MyFormationPresetRequest','AllPetRequest','EquipsRequest','BadgesRequest','OnWaterRequest','MyFleetsRequest','AllAntiqueRequest','OnWaterRequest','MuseumInfoRequest','WeekInfoRequest','WeekBattlePassInfoRequest','WeekInfoRequest','WeekOrderInfoRequest','WeekInfoRequest','DailyTaskInfoRequest','AllItemRequest','AllResourceRequest','MainTaskInfoRequest','TrialRaidInfoRequest']);
+      assert.deepEqual(a.client.calls.map(call => call.name), ['AllHeroRequest','GetFormationRequest','MyFormationPresetRequest','AllPetRequest','EquipsRequest','BadgesRequest','OnWaterRequest','MyFleetsRequest','AllAntiqueRequest','OnWaterRequest','MuseumInfoRequest','WeekInfoRequest','WeekBattlePassInfoRequest','WeekInfoRequest','WeekOrderInfoRequest','WeekInfoRequest','GuildInfoRequest','GuildTechInfoRequest','SeasonTaskStageRequest','MyGuildAidRequest','DailyTaskInfoRequest','AllItemRequest','AllResourceRequest','MainTaskInfoRequest','TrialRaidInfoRequest']);
       assert.equal(full.snapshot.groups.identity.readAt, a.observedAt); assert.equal(full.snapshot.groups.progression.readAt, a.observedAt);
       assert.equal(full.snapshot.groups.identity.data.playerId, exact.uid); assert.equal(full.snapshot.groups.inventory.data.items[0].quantity, exact.stock);
       assert.equal(full.snapshot.groups.inventory.data.resources[0].quantity, exact.power);
@@ -418,6 +423,16 @@ try {
         await page.evaluate(y => scrollTo(0, y), position);
       }
       assert.match(await group('heroes').innerText(), /test-gear.*9007199254741001/);
+      assert.equal(full.snapshot.groups.guild.data.guildId, '9007199254741001');
+      assert.match(await group('guild').innerText(), /甲测试联盟/);
+      assert.match(await group('guild').innerText(), /联盟生产科技/);
+      assert.match(await group('guild').innerText(), /已有援助/);
+      assert.equal(full.snapshot.groups.guild.data.welfareCount, 1);
+      if (width === 320 || width === 1440) {
+        const originalScroll = await page.evaluate(() => scrollY);
+        await group('guild').screenshot({ path: path.join(output, 'guild-profile-' + width + '.png'), animations: 'disabled' });
+        await page.evaluate(value => scrollTo(0, value), originalScroll);
+      }
       assert.equal(full.snapshot.groups.activities.data.weekOrder.materials[0].quantity, '3');
       assert.match(await group('activities').innerText(), /面包/);
       assert.equal(full.snapshot.groups.activities.data.battlePass.tasks[0].claimed, false);

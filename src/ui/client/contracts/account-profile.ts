@@ -12,6 +12,7 @@ export const profileGroups = [
   "collections",
   "museum",
   "activities",
+  "guild",
   "rewards",
   "inventory",
   "progression",
@@ -352,6 +353,67 @@ function dataValid(id: ProfileGroupId, data: Record<string, unknown>): boolean {
           nullableInteger(data.lottery.times) &&
           nullableInteger(data.lottery.claimedStage)))
     );
+  if (id === "guild") {
+    const status = (value: unknown) =>
+      ["fresh", "unsupported", "failed", "not_applicable"].includes(
+        String(value),
+      );
+    const member = data.membership === "member";
+    return (
+      (member
+        ? exactId(data.guildId)
+        : data.membership === "not_joined" && data.guildId === "0") &&
+      nullableString(data.name) &&
+      nullableInteger(data.level) &&
+      nullableInteger(data.memberCount) &&
+      nullableInteger(data.title) &&
+      nullableInteger(data.welfareCount) &&
+      (member ||
+        (data.name === null &&
+          data.level === null &&
+          data.memberCount === null &&
+          data.title === null &&
+          data.welfareCount === null)) &&
+      status(data.techStatus) &&
+      status(data.stageStatus) &&
+      status(data.aidStatus) &&
+      (member
+        ? [data.techStatus, data.stageStatus, data.aidStatus].every(
+            (value) => value !== "not_applicable",
+          )
+        : [data.techStatus, data.stageStatus, data.aidStatus].every(
+            (value) => value === "not_applicable",
+          )) &&
+      (data.techStatus === "fresh"
+        ? records(data.technologies) &&
+          new Set(data.technologies.map((item) => item.id)).size ===
+            data.technologies.length &&
+          data.technologies.every(
+            (item) =>
+              integer(item.id) &&
+              item.id > 0 &&
+              typeof item.name === "string" &&
+              nullableInteger(item.level),
+          )
+        : data.technologies === null) &&
+      (data.stageStatus === "fresh"
+        ? integer(data.stage)
+        : data.stage === null) &&
+      (data.aidStatus === "fresh"
+        ? records(data.myAids) &&
+          new Set(data.myAids.map((item) => item.id)).size ===
+            data.myAids.length &&
+          data.myAids.every(
+            (item) =>
+              exactId(item.id) &&
+              identifier(item.itemId) &&
+              typeof item.name === "string" &&
+              nullableQuantity(item.endTime) &&
+              (item.ready === null || typeof item.ready === "boolean"),
+          )
+        : data.myAids === null)
+    );
+  }
   if (id === "rewards")
     return (
       records(data.tasks) &&

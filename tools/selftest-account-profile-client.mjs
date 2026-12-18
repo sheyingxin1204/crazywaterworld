@@ -30,6 +30,7 @@ const account = {
 const player = {
   playerId: uid,
   worldId: "12",
+  guildId: 0,
   bornWorldId: null,
   nickname: "船长",
   level: 20,
@@ -224,14 +225,17 @@ try {
     assert.throws(() => parse(service.get("missing")), /响应无效/);
   });
   let complete;
-  await test("后端实际五组投影可解析、精确UID/数量/0与原采集时间不失真", async () => {
+  await test("后端已接入资料投影可解析、精确UID/数量/0与原采集时间不失真", async () => {
     const accepted = service.refresh(account.id);
     assert.equal(accepted.statusCode, 202);
     assert.equal(profileTaskRunning(parse(accepted.body).task), true);
     await service.drain(account.id);
     complete = parse(service.get(account.id));
     assert.equal(complete.task.status, "completed");
-    assert.equal(complete.task.completed, 14);
+    assert.equal(
+      complete.task.completed,
+      Object.keys(complete.snapshot.groups).length,
+    );
     assert.equal(complete.identity.playerId, uid);
     assert.equal(complete.identity.loginWorldId, "0");
     assert.equal(complete.snapshot.groups.identity.readAt, observedAt);
@@ -314,6 +318,47 @@ try {
     invalid((v) => {
       v.snapshot.groups.heroes.data.count++;
     });
+    invalid((v) => {
+      v.snapshot.groups.guild.data.name = "旧联盟";
+    });
+    invalid((v) => {
+      v.snapshot.groups.guild.data.guildId = "1001";
+    });
+    const member = structuredClone(complete);
+    member.snapshot.groups.guild.data = {
+      membership: "member",
+      guildId: "1001",
+      name: "测试联盟",
+      level: 1,
+      memberCount: 2,
+      title: null,
+      welfareCount: null,
+      techStatus: "fresh",
+      technologies: [{ id: 7, name: "科技", level: 1 }],
+      stageStatus: "fresh",
+      stage: 1,
+      aidStatus: "fresh",
+      myAids: [
+        { id: "1", itemId: "iron", name: "铁矿", endTime: null, ready: null },
+      ],
+    };
+    assert.equal(parse(member).snapshot.groups.guild.data.guildId, "1001");
+    const duplicateTech = structuredClone(member);
+    duplicateTech.snapshot.groups.guild.data.technologies.push({
+      id: 7,
+      name: "科技",
+      level: 2,
+    });
+    assert.throws(() => parse(duplicateTech), /响应无效/);
+    const duplicateAid = structuredClone(member);
+    duplicateAid.snapshot.groups.guild.data.myAids.push({
+      id: "1",
+      itemId: "iron",
+      name: "铁矿",
+      endTime: null,
+      ready: false,
+    });
+    assert.throws(() => parse(duplicateAid), /响应无效/);
     invalid((v) => {
       v.snapshot.atomic = true;
     });

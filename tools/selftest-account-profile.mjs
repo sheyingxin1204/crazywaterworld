@@ -53,7 +53,7 @@ function fixture(options = {}) {
     },
     connect() { assert.fail('读资料不能自动登录'); }, sendWatch() { assert.fail('读资料不能发送无应答写请求'); }, send() { assert.fail('读资料不能绕过 request'); },
   };
-  const player = { playerId: { low: 1, high: 2097152, unsigned: false }, worldId: 18, bornWorldId: 12, nickname: '大整数角色', level: 42, mainlineStage: 25, power: '9007199254740999', vip: { vipLevel: 4 }, secret: 'secret-player' };
+  const player = { playerId: { low: 1, high: 2097152, unsigned: false }, worldId: 18, guildId: 0, bornWorldId: 12, nickname: '大整数角色', level: 42, mainlineStage: 25, power: '9007199254740999', vip: { vipLevel: 4 }, secret: 'secret-player' };
   const session = { generation: 1, player, client, paused: false };
   const service = createAccountProfile({
     getContext: id => ({ account: id === account.id ? account : null, session: id === account.id ? session : null, config: state.config,
@@ -86,7 +86,7 @@ assert.equal(profileInteger(-1, { zero: true }), null); assert.equal(profileInte
   const initial = f.service.get(f.account.id); assert.equal(f.state.requests.length, 0); assert.equal(initial.identity.playerId, originalPlayerId);
   assert(PROFILE_GROUPS.every(key => initial.snapshot.groups[key].status === 'pending'));
   const view = await f.refresh();
-  assert.equal(view.task.status, 'completed'); assert.equal(view.task.completed, 14); assert.deepEqual(view.task.completedGroups, PROFILE_GROUPS);
+  assert.equal(view.task.status, 'completed'); assert.equal(view.task.completed, PROFILE_GROUPS.length); assert.deepEqual(view.task.completedGroups, PROFILE_GROUPS);
   assert.equal(view.snapshot.atomic, false); assert(view.snapshot.finishedAt >= view.snapshot.startedAt);
   for (const key of PROFILE_GROUPS) assert.equal(view.snapshot.groups[key].status, 'fresh', key);
   const groups = view.snapshot.groups;
@@ -103,7 +103,7 @@ assert.equal(profileInteger(-1, { zero: true }), null); assert.equal(profileInte
   assert.equal(groups.progression.data.mainline.stage, 25); assert.equal(groups.progression.data.mainTask.taskId, '1001');
   assert.equal(groups.progression.data.trials[0].passedStage, 3); assert.equal(groups.progression.data.trials[1].status, 'locked'); assert.equal(groups.progression.data.trials[1].passedStage, null);
   assert.deepEqual(f.state.requests.map(item => item.name), ['AllHeroRequest', 'GetFormationRequest', 'MyFormationPresetRequest', 'AllPetRequest', 'EquipsRequest', 'BadgesRequest', 'OnWaterRequest', 'MyFleetsRequest', 'AllAntiqueRequest', 'OnWaterRequest', 'MuseumInfoRequest', 'WeekInfoRequest', 'DailyTaskInfoRequest', 'AllItemRequest', 'AllResourceRequest', 'MainTaskInfoRequest', 'TrialRaidInfoRequest']);
-  assert.equal(f.state.maxPending, 1); assert.equal(f.state.scheduled, 14);
+  assert.equal(f.state.maxPending, 1); assert.equal(f.state.scheduled, PROFILE_GROUPS.length);
   const serialized = JSON.stringify(view); for (const secret of ['secret-token', 'secret-openid', 'secret-frame', 'secret-player', 'secret-equipment', 'secret-item', 'secret-url']) assert(!serialized.includes(secret), secret);
   // Returned envelopes must not give callers mutable access to the cache.
   view.snapshot.groups.heroes.data.heroes.length = 0; assert.equal(f.service.get(f.account.id).snapshot.groups.heroes.data.count, 1); assert.equal(f.service.get(f.account.id).snapshot.groups.heroes.data.heroes.length, 1);
@@ -126,7 +126,7 @@ assert.equal(profileInteger(-1, { zero: true }), null); assert.equal(profileInte
   assert.equal(f.service.get(f.account.id).task.completed, 0); gate.resolve(); await f.service.drain(f.account.id);
   assert.equal(f.service.get(f.account.id).task.completed, 2); assert.equal(f.service.refresh(f.account.id, ['heroes']).statusCode, 429);
   f.state.time += 2_000; await f.refresh(['heroes']); assert.equal(f.state.requests.filter(row => row.name === 'AllHeroRequest').length, 2);
-  for (const invalidGroups of [[], ['all'], ['heroes', 'x'], 'heroes', null, ['heroes', 'heroes', 'heroes', 'heroes', 'heroes', 'heroes', 'heroes', 'heroes', 'heroes', 'heroes', 'heroes', 'heroes', 'heroes', 'heroes', 'heroes']]) assert.equal(f.service.refresh(f.account.id, invalidGroups).statusCode, 400);
+  for (const invalidGroups of [[], ['all'], ['heroes', 'x'], 'heroes', null, Array(PROFILE_GROUPS.length + 1).fill('heroes')]) assert.equal(f.service.refresh(f.account.id, invalidGroups).statusCode, 400);
 }
 
 // Building data requires an explicit list; incomplete refresh preserves the old snapshot.
@@ -582,6 +582,97 @@ for (const [label, mutate] of [
   const unknownWorld = fixture(); delete unknownWorld.player.bornWorldId; assert.equal(unknownWorld.service.refresh(unknownWorld.account.id, ['heroes']).body.reason.code, 'identity_mismatch'); assert.equal(unknownWorld.state.requests.length, 0);
   const badResources = fixture(); badResources.state.hook = async name => name === 'AllResourceRequest' ? { res: [{ res: 1, num: 999 }] } : undefined;
   const failed = await badResources.refresh(['inventory']); assert.equal(failed.snapshot.groups.inventory.status, 'failed'); assert.equal(failed.snapshot.groups.inventory.data, null, 'do not guess a different resource response schema');
+}
+
+// Alliance snapshots use only audited queries and remain tied to the captured guild identity.
+{
+  const f = fixture(), guildId = '9007199254741001'; f.player.guildId = guildId;
+  f.state.config.tables.GuildTechCfg = { data: [{ techId: 7, name: '测试科技' }] };
+  const guildReplies = {
+    GuildInfoRequest: { guild: { guildId, name: '测试联盟', level: 7, memberCount: 12, gotWelfareTime: 10, welfarePack: [{ createTime: 5 }, { createTime: 20 }], privateToken: 'secret-guild' }, myTitle: 2 },
+    GuildTechInfoRequest: { tech: [{ techId: 7, level: 3 }] }, SeasonTaskStageRequest: { stage: 2 },
+    MyGuildAidRequest: { aids: [{ reqId: '9007199254741011', reqItemId: 'iron', endTime: '1800000000', helper: { playerId: 0 } },
+      { reqId: '9007199254741012', reqItemId: 'wood', helper: { playerId: '22', nickname: 'secret-helper' } }, { reqId: '9007199254741013', reqItemId: 'cloth' }] },
+  };
+  f.state.hook = async (name, body) => { if (name === 'MyGuildAidRequest') assert.deepEqual(body, { type: 0 }); return guildReplies[name]; };
+  const view = await f.refresh(['guild']), group = view.snapshot.groups.guild;
+  assert.equal(group.status, 'fresh'); assert.equal(group.data.guildId, guildId); assert.equal(group.data.name, '测试联盟');
+  assert.equal(group.data.welfareCount, 1); assert.equal(group.data.stage, 2);
+  assert(!JSON.stringify(group).includes('secret-guild')); assert(!JSON.stringify(group).includes('secret-helper'));
+  assert(!JSON.stringify(group).includes('playerId'), '不暴露协助者身份');
+  assert.deepEqual(group.data.technologies, [{ id: 7, name: '测试科技', level: 3 }]);
+  assert.deepEqual(group.data.myAids.map(row => [row.id, row.ready]), [['9007199254741011', false], ['9007199254741012', true], ['9007199254741013', null]]);
+  assert.deepEqual(f.state.requests.map(row => row.name), ['GuildInfoRequest', 'GuildTechInfoRequest', 'SeasonTaskStageRequest', 'MyGuildAidRequest']);
+  assert.deepEqual(group.source.requests, ['GuildInfoRequest', 'GuildTechInfoRequest', 'SeasonTaskStageRequest', 'MyGuildAidRequest']);
+  f.state.config.tables.GuildTechCfg.data.push({ techId: 7, name: '其他赛季科技' }); f.state.time += 2001;
+  guildReplies.GuildInfoRequest.guild.gotWelfareTime = '9007199254740993';
+  guildReplies.GuildInfoRequest.guild.welfarePack = [{ createTime: '9007199254740993' }, { createTime: '9007199254740994' }];
+  const ambiguous = await f.refresh(['guild']);
+  assert.equal(ambiguous.snapshot.groups.guild.data.technologies[0].name, '科技 7', '名称冲突时不猜当前赛季');
+  assert.equal(ambiguous.snapshot.groups.guild.data.welfareCount, 1, '大整数福利时间不能先转为浮点');
+  f.state.time += 2001; f.state.hook = async name => { if (name === 'GuildInfoRequest') throw new Error('secret-guild-error'); };
+  const failed = await f.refresh(['guild']);
+  assert.equal(failed.snapshot.groups.guild.status, 'failed');
+  assert.equal(failed.snapshot.groups.guild.data.guildId, guildId);
+  assert.equal(failed.snapshot.groups.guild.readAt, ambiguous.snapshot.groups.guild.readAt, '失败必须保留旧采集时间');
+  assert(!JSON.stringify(failed).includes('secret-guild-error'));
+  f.player.guildId = '9007199254741003';
+  const changed = f.service.get(f.account.id);
+  assert.equal(changed.snapshot.groups.guild.data, null, '联盟变化必须丢弃前一联盟资料');
+  assert.equal(changed.snapshot.groups.guild.status, 'pending');
+  assert(changed.snapshot.revision > view.snapshot.revision);
+}
+{
+  const f = fixture();
+  const notJoined = await f.refresh(['guild']); assert.equal(notJoined.snapshot.groups.guild.data.membership, 'not_joined');
+  assert.equal(f.state.requests.length, 0, '明确未加入联盟无需联盟查询');
+  f.state.time += 2001; delete f.player.guildId;
+  const unknown = await f.refresh(['guild']); assert.equal(unknown.snapshot.groups.guild.status, 'unsupported');
+  assert.equal(unknown.snapshot.groups.guild.data, null); assert.equal(f.state.requests.length, 0);
+  f.state.time += 2001; f.player.guildId = 1000;
+  const sentinel = await f.refresh(['guild']); assert.equal(sentinel.snapshot.groups.guild.status, 'unsupported'); assert.equal(f.state.requests.length, 0);
+  f.state.time += 2001; f.player.guildId = Number('9007199254741001');
+  const unsafe = await f.refresh(['guild']); assert.equal(unsafe.snapshot.groups.guild.status, 'unsupported'); assert.equal(f.state.requests.length, 0);
+}
+{
+  const f = fixture(), guildId = '9007199254741001'; f.player.guildId = guildId;
+  f.client.protocol = { ...protocol }; delete f.client.protocol.GuildTechInfoResponse;
+  f.state.hook = async name => name === 'GuildInfoRequest' ? { guild: { guildId, name: '测试联盟' } }
+    : name === 'SeasonTaskStageRequest' ? { stage: 2 }
+      : name === 'MyGuildAidRequest' ? { aids: [{ reqId: '1', reqItemId: 'iron' }, { reqId: '1', reqItemId: 'iron' }] } : undefined;
+  const group = (await f.refresh(['guild'])).snapshot.groups.guild;
+  assert.equal(group.status, 'fresh'); assert.equal(group.data.techStatus, 'unsupported'); assert.equal(group.data.technologies, null);
+  assert.equal(group.data.stageStatus, 'fresh'); assert.equal(group.data.aidStatus, 'failed'); assert.equal(group.data.myAids, null);
+  assert.equal(group.data.welfareCount, null, '缺失字段不能假定为零');
+  assert.deepEqual(f.state.requests.map(row => row.name), ['GuildInfoRequest', 'SeasonTaskStageRequest', 'MyGuildAidRequest']);
+}
+{
+  const f = fixture(); f.player.guildId = '9007199254741001';
+  f.state.hook = async name => name === 'GuildInfoRequest' ? { guild: { guildId: '9007199254741003' } } : undefined;
+  const result = await f.refresh(['guild']);
+  assert.equal(result.task.status, 'cancelled'); assert.equal(result.snapshot.groups.guild.data, null);
+  assert.deepEqual(f.state.requests.map(row => row.name), ['GuildInfoRequest'], '服务器返回不同联盟时不得继续读取');
+}
+for (const changedAt of ['GuildInfoRequest', 'GuildTechInfoRequest', 'SeasonTaskStageRequest', 'MyGuildAidRequest']) {
+  const f = fixture(), guildId = '9007199254741001'; f.player.guildId = guildId;
+  const replies = { GuildInfoRequest: { guild: { guildId } }, GuildTechInfoRequest: { tech: [] }, SeasonTaskStageRequest: { stage: 1 }, MyGuildAidRequest: { aids: [] } };
+  f.state.hook = async name => { if (name === changedAt) f.player.guildId = '9007199254741003'; return replies[name]; };
+  const result = await f.refresh(['guild']); assert.equal(result.task.status, 'cancelled', changedAt);
+  assert.equal(result.snapshot.groups.guild.data, null); assert.equal(f.state.requests.at(-1).name, changedAt, '身份变化后不能继续请求');
+}
+{
+  const f = fixture(), guildId = '9007199254741001', gate = deferred(), entered = deferred(); f.player.guildId = guildId;
+  f.state.scheduleHook = (_context, work) => { entered.resolve(); return gate.promise.then(work); };
+  const accepted = f.service.refresh(f.account.id, ['guild']); assert.equal(accepted.statusCode, 202); await entered.promise;
+  f.player.guildId = '9007199254741003'; gate.resolve(); await f.service.drain(f.account.id);
+  assert.equal(f.service.get(f.account.id).task.status, 'cancelled'); assert.equal(f.state.requests.length, 0, '排队期间换联盟不能发请求');
+}
+{
+  const f = fixture(), guildId = '9007199254741001'; f.player.guildId = guildId;
+  f.state.hook = async name => ({ GuildInfoRequest: { guild: { guildId } }, GuildTechInfoRequest: { tech: [] }, SeasonTaskStageRequest: { stage: 1 }, MyGuildAidRequest: { aids: [] } })[name];
+  f.state.scheduleHook = (_context, work) => Promise.resolve(work()).then(result => { f.player.guildId = '9007199254741003'; return result; });
+  const result = await f.refresh(['guild']); assert.equal(result.task.status, 'cancelled');
+  assert.equal(result.snapshot.groups.guild.data, null, '读取完成到提交之间换联盟不能提交旧资料');
 }
 
 console.log('account-profile selftest passed: pure reads, exact integers, own-field unknowns/zeros, cache/TTL, partial retry, gates, lifecycle cancellation and account isolation');

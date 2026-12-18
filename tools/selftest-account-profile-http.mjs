@@ -20,7 +20,7 @@ const tables = {
   TrialRaidStageCfg: [{ raidId: 2, stageId: 2001, stageLevel: 1, openLevel: 10 }, { raidId: 3, stageId: 3001, stageLevel: 1, openLevel: 80 }],
 };
 fs.writeFileSync(process.env.CW_CONFIG_PACK, JSON.stringify(Object.entries(tables).map(([name, data], i) => [i, name, { data }])));
-const { PROFILE_READ_REQUESTS } = await import('../src/account-profile.mjs');
+const { PROFILE_GROUPS, PROFILE_READ_REQUESTS } = await import('../src/account-profile.mjs');
 const { GameClient } = await import('../src/client.mjs');
 const originalConnect = GameClient.prototype.connect; let forbiddenConnections = 0;
 GameClient.prototype.connect = async () => { forbiddenConnections++; throw new Error('offline fixture must not log into a game'); };
@@ -94,7 +94,7 @@ function inject(id, playerId) {
     connect() { forbiddenConnections++; throw new Error('fixture login forbidden'); },
     sendWatch(name) { this.unexpected.push(name); throw new Error('profile write forbidden'); },
   });
-  Object.assign(session, { client, paused: false, generation: 7, player: { playerId, worldId: 18, bornWorldId: 12, nickname: '角色' + id, level: 42, mainlineStage: 25, power: largeId, vip: { vipLevel: 3 }, token: 'secret-player' } });
+  Object.assign(session, { client, paused: false, generation: 7, player: { playerId, worldId: 18, guildId: 0, bornWorldId: 12, nickname: '角色' + id, level: 42, mainlineStage: 25, power: largeId, vip: { vipLevel: 3 }, token: 'secret-player' } });
   session.profilePlayerObservation = { player: session.player, at: Date.now() - 120000 };
   return { session, client };
 }
@@ -123,7 +123,7 @@ try {
   const pendingFiles = localFiles(), loginTime = a.session.profilePlayerObservation.at;
   const accepted = await api('account-profile/refresh', {}); assert.equal(accepted.status, 202); assert(accepted.data.taskId);
   const complete = await finished(accepted.data.taskId);
-  assert.equal(complete.task.status, 'completed'); assert.equal(complete.task.completed, 14); assert.equal(complete.snapshot.accountId, aId); assert.equal(complete.identity.playerId, largeId); assert.equal(complete.identity.worldId, '18');
+  assert.equal(complete.task.status, 'completed'); assert.equal(complete.task.completed, PROFILE_GROUPS.length); assert.equal(complete.snapshot.accountId, aId); assert.equal(complete.identity.playerId, largeId); assert.equal(complete.identity.worldId, '18');
   const groups = complete.snapshot.groups; assert.equal(groups.identity.status, 'stale'); assert.equal(groups.identity.readAt, loginTime); assert.equal(groups.progression.status, 'stale'); assert.equal(groups.progression.data.mainline.observedAt, loginTime);
   assert.equal(groups.heroes.status, 'fresh'); assert.equal(groups.inventory.data.items[0].quantity, largeId); assert.equal(groups.inventory.data.resources[0].quantity, '9007199254740995');
   assert.equal(groups.lineup.data.formation.petUid, '0', 'own zero must remain confirmed no pet over HTTP');
@@ -264,6 +264,27 @@ try {
   fallbackGate.resolve(); assert.deepEqual(ok(await fallback), { formation: null }); await until(idle);
   assert.equal(neighborReads, 3); assert.equal(neighborGates, 1);
   a.client.request = profileRequest; a.client.interleaveRead = profileInterleave; assert.deepEqual(localFiles(), pendingFiles);
+
+  // Guild read stays bound to its captured alliance, including a real HTTP/gate race.
+  await ready(); a.session.player.guildId = '1001';
+  const guildReplies = { GuildInfoRequest: { guild: { guildId: '1001', name: '隔离联盟', level: 2, memberCount: 3 } },
+    GuildTechInfoRequest: { tech: [{ techId: 7, level: 2 }] }, SeasonTaskStageRequest: { stage: 1 },
+    MyGuildAidRequest: { aids: [{ reqId: '9007199254741011', reqItemId: 'iron', helper: { playerId: 0 } }] } };
+  a.client.hook = name => guildReplies[name];
+  const guildStart = await api('account-profile/refresh', { groups: ['guild'] }); assert.equal(guildStart.status, 202);
+  const guildView = await finished(guildStart.data.taskId);
+  assert.equal(guildView.snapshot.groups.guild.data.guildId, '1001');
+  assert.equal(guildView.snapshot.groups.guild.data.technologies[0].level, 2);
+  assert.equal(guildView.snapshot.groups.guild.data.myAids[0].id, '9007199254741011');
+  assert.deepEqual(localFiles(), pendingFiles, '联盟资料查询不得修改本地配置、账本或阵容');
+  await ready(); const guildGate = deferred(), guildEntered = deferred();
+  a.client.hook = async name => { if (name === 'GuildTechInfoRequest') { guildEntered.resolve(); await guildGate.promise; } return guildReplies[name]; };
+  const changingGuild = await api('account-profile/refresh', { groups: ['guild'] }); assert.equal(changingGuild.status, 202);
+  await guildEntered.promise; a.session.player.guildId = '1003'; guildGate.resolve();
+  const changedGuild = await finished(changingGuild.data.taskId);
+  assert.equal(changedGuild.task.status, 'cancelled'); assert.equal(changedGuild.snapshot.groups.guild.data, null);
+  assert.equal(a.client.requests.at(-1).name, 'GuildTechInfoRequest', '联盟变化后不能继续查询其他分组');
+  assert.deepEqual(localFiles(), pendingFiles); a.client.hook = null; a.session.player.guildId = 0;
 
   saveStore({ version: 1, activeId: bId, accounts: [accounts[1]] }); assert.equal((await api('account-profile/refresh-status?taskId=' + late.data.taskId)).status, 404); const removed = ok(await api('account-profile')); assert.equal(removed.account, null); assert.equal(removed.snapshot, null);
   const bTask = await api('account-profile/refresh', { groups: ['identity'] }, bId); assert.equal(bTask.status, 202); assert((await finished(bTask.data.taskId, bId)).snapshot.groups.identity.data);

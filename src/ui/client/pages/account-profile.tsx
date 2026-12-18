@@ -47,6 +47,7 @@ const titles: Record<ProfileGroupId, string> = {
   collections: "藏品",
   museum: "博物馆",
   activities: "周期活动",
+  guild: "联盟",
   rewards: "日常奖励",
   inventory: "库存",
   progression: "主线与已知进度",
@@ -351,6 +352,10 @@ function summary(
   if (id === "museum") return `${rows(data.stages).length} 个探险关卡`;
   if (id === "activities")
     return `${rows(data.activities).length} 条周期活动记录`;
+  if (id === "guild")
+    return data.membership === "not_joined"
+      ? "尚未加入联盟"
+      : `${show(data.name)} · ${data.techStatus === "fresh" ? `${rows(data.technologies).length} 项已读取科技` : "科技尚未读取"}`;
   if (id === "rewards") return `${rows(data.tasks).length} 项日常任务`;
   if (id === "inventory")
     return `${rows(data.resources).length} 项资源 · ${rows(data.items).length} 种物品`;
@@ -861,6 +866,71 @@ function GroupDetails({
         />
       </>
     );
+  if (id === "guild") {
+    if (data.membership === "not_joined")
+      return <p>当前会话显示尚未加入联盟；未发出联盟查询。</p>;
+    const stateText = (value: unknown) =>
+      value === "fresh"
+        ? "已读取"
+        : value === "unsupported"
+          ? "当前协议不支持，尚未读取"
+          : value === "failed"
+            ? "读取失败，可稍后重试"
+            : "未知";
+    return (
+      <>
+        <Facts
+          values={[
+            ["联盟名称", show(data.name)],
+            ["联盟 ID", show(data.guildId)],
+            ["联盟等级", show(data.level)],
+            ["成员人数", show(data.memberCount)],
+            ["我的职级编号", show(data.title)],
+            ["服务端福利待核对数", show(data.welfareCount)],
+            ["赛季阶段", show(data.stage)],
+          ]}
+        />
+        <p>
+          联盟科技：{stateText(data.techStatus)} · 赛季阶段：
+          {stateText(data.stageStatus)} · 我的求助：{stateText(data.aidStatus)}
+        </p>
+        <p>
+          只展示已返回的资料；未读取不等于没有。福利数不包含工具内待确认的领取结果，查看不会捐赠、领取或升级。
+        </p>
+        {data.techStatus === "fresh" && (
+          <DataTable
+            title="联盟科技"
+            headings={["科技 / 编号", "等级"]}
+            data={rows(data.technologies).map((item) => ({
+              key: show(item.id),
+              cells: [
+                `${show(item.name)} · ${show(item.id)}`,
+                show(item.level),
+              ],
+            }))}
+          />
+        )}
+        {data.aidStatus === "fresh" && (
+          <DataTable
+            title="我的联盟求助"
+            headings={["物品 / 编号", "结束时间", "援助状态"]}
+            data={rows(data.myAids).map((item) => ({
+              key: show(item.id),
+              cells: [
+                `${show(item.name)} · ${show(item.itemId)}`,
+                gameSeconds(item.endTime),
+                item.ready === true
+                  ? "已有援助"
+                  : item.ready === false
+                    ? "尚无援助"
+                    : "未知",
+              ],
+            }))}
+          />
+        )}
+      </>
+    );
+  }
   if (id === "rewards")
     return (
       <>
@@ -1371,7 +1441,8 @@ function ProfileView({ account, scope }: { account: string; scope: string }) {
             <h2>只读账号资料</h2>
           </CardTitle>
           <CardDescription>
-            {model?.account?.label ?? "当前账号"} · 当前已接入 14
+            {model?.account?.label ?? "当前账号"} · 当前已接入{" "}
+            {profileGroups.length}
             组，其他资料将逐步补充
           </CardDescription>
         </CardHeader>
@@ -1426,7 +1497,7 @@ function ProfileView({ account, scope }: { account: string; scope: string }) {
             {pending && !model && <p>正在查看资料缓存…</p>}
             {model && (
               <p>
-                有资料 {hasData} / 14 组 · 有效期内{" "}
+                有资料 {hasData} / {profileGroups.length} 组 · 有效期内{" "}
                 {statuses.filter((status) => status === "fresh").length} 组 ·
                 失败 {statuses.filter((status) => status === "failed").length}{" "}
                 组

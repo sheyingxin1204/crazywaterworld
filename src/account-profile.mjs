@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { describeDailyTask } from './dailies.mjs';
 
-export const PROFILE_GROUPS = Object.freeze(['identity', 'heroes', 'lineup', 'pets', 'equipment', 'badges', 'base', 'fleets', 'collections', 'museum', 'activities', 'rewards', 'inventory', 'progression']);
+export const PROFILE_GROUPS = Object.freeze(['identity', 'heroes', 'lineup', 'pets', 'equipment', 'badges', 'base', 'fleets', 'collections', 'museum', 'activities', 'guild', 'rewards', 'inventory', 'progression']);
 export const PROFILE_TTL_MS = 60_000;
 export const PROFILE_REFRESH_INTERVAL_MS = 2_000;
 // Explicit pure reads only: game.mjs ENTRY_QUERIES, saved-lineups.mjs
@@ -22,6 +22,10 @@ export const PROFILE_READ_REQUESTS = Object.freeze({
   WeekBattlePassInfoRequest: 'WeekBattlePassInfoResponse',
   WeekOrderInfoRequest: 'WeekOrderInfoResponse',
   DailyTaskInfoRequest: 'DailyTaskInfoResponse',
+  GuildInfoRequest: 'GuildInfoResponse',
+  GuildTechInfoRequest: 'GuildTechInfoResponse',
+  SeasonTaskStageRequest: 'SeasonTaskStageResponse',
+  MyGuildAidRequest: 'MyGuildAidResponse',
   AllItemRequest: 'AllItemResponse',
   AllResourceRequest: 'AllResourceResponse',
   MainTaskInfoRequest: 'MainTaskInfoResponse',
@@ -30,7 +34,7 @@ export const PROFILE_READ_REQUESTS = Object.freeze({
 const GROUP_REQUESTS = Object.freeze({
   identity: [], heroes: ['AllHeroRequest'],
   lineup: ['GetFormationRequest', 'MyFormationPresetRequest'],
-  pets: ['AllPetRequest'], equipment: ['EquipsRequest'], badges: ['BadgesRequest'], base: ['OnWaterRequest'], fleets: ['MyFleetsRequest'], collections: ['AllAntiqueRequest'], museum: ['OnWaterRequest'], activities: ['WeekInfoRequest'], rewards: ['DailyTaskInfoRequest'],
+  pets: ['AllPetRequest'], equipment: ['EquipsRequest'], badges: ['BadgesRequest'], base: ['OnWaterRequest'], fleets: ['MyFleetsRequest'], collections: ['AllAntiqueRequest'], museum: ['OnWaterRequest'], activities: ['WeekInfoRequest'], guild: [], rewards: ['DailyTaskInfoRequest'],
   inventory: ['AllItemRequest', 'AllResourceRequest'],
   progression: ['MainTaskInfoRequest'],
 });
@@ -436,6 +440,17 @@ export function createAccountProfile({ getContext, schedule, now = Date.now, ttl
     if (wrongRole) {
       entry.snapshot = emptySnapshot(entry.snapshot.accountId, entry.snapshot.revision + 1); entry.lineage = null;
     } else if (problem) stale(entry, problem);
+    // Alliance membership may change without a role/session generation change.
+    // Never expose the former alliance as current after the session reports a change.
+    const guild = entry.snapshot.groups.guild;
+    if (guild?.data && context.session?.player) {
+      const liveGuild = profileInteger(ownField(context.session.player, 'guildId'), { zero: true });
+      if (liveGuild === null || liveGuild !== guild.data.guildId) {
+        Object.assign(guild, { status: 'pending', reason: reason('guild_changed', '联盟身份已变化或无法确认，请重新读取'),
+          data: null, readAt: null, expiresAt: null, source: null });
+        entry.snapshot.revision++;
+      }
+    }
     const time = now();
     for (const group of Object.values(entry.snapshot.groups)) {
       if (group.status === 'fresh' && (!group.expiresAt || time >= group.expiresAt)) { group.status = 'stale'; group.reason = reason('expired', '资料已过期，请更新资料'); }
@@ -651,6 +666,65 @@ export function createAccountProfile({ getContext, schedule, now = Date.now, ttl
       const readAt = now();
       return { data, readAt, kind: 'game' };
     }
+    if (key === 'guild') {
+      const guildId = profileInteger(ownField(player, 'guildId'), { zero: true });
+      if (guildId !== active.guildId) throw new ProfileError('guild_changed', '联盟身份已变化，已取消读取', { cancel: true });
+      if (guildId === null) throw new ProfileError('guild_identity_unknown', '无法确认当前联盟身份', { status: 'unsupported' });
+      const checkGuild = () => {
+        const latest = current(accountId, active).session?.player;
+        if (profileInteger(ownField(latest, 'guildId'), { zero: true }) !== guildId)
+          throw new ProfileError('guild_changed', '联盟身份已变化，已取消读取', { cancel: true });
+      };
+      if (guildId === '0') {
+        checkGuild();
+        return { data: { membership: 'not_joined', guildId, name: null, level: null, memberCount: null, title: null,
+          welfareCount: null, techStatus: 'not_applicable', technologies: null, stageStatus: 'not_applicable', stage: null,
+          aidStatus: 'not_applicable', myAids: null }, readAt: observedAt, kind: 'session' };
+      }
+      // Some existing adapters use multiples of 1000 as a non-member sentinel;
+      // do not guess whether this value is a real alliance or query it automatically.
+      if (BigInt(guildId) % 1000n === 0n) throw new ProfileError('guild_identity_unknown', '联盟标识可能为占位值，暂不读取', { status: 'unsupported' });
+      const guildRequest = async (name, body = {}) => { checkGuild(); const reply = await request(name, body); checkGuild(); return reply; };
+      requireReads(['GuildInfoRequest']);
+      const reply = await guildRequest('GuildInfoRequest'), info = ownField(reply, 'guild');
+      if (!info || profileInteger(ownField(info, 'guildId')) !== guildId) throw new ProfileError('guild_changed', '返回的联盟身份不匹配，已取消读取', { cancel: true });
+      const got = profileInteger(ownField(info, 'gotWelfareTime'), { zero: true }), welfare = ownField(info, 'welfarePack');
+      const times = Array.isArray(welfare) && welfare.length <= MAX_ROWS ? welfare.map(row => profileInteger(ownField(row, 'createTime'), { zero: true })) : null;
+      const data = { membership: 'member', guildId, name: text(ownField(info, 'name')), level: number(ownField(info, 'level')),
+        memberCount: number(ownField(info, 'memberCount')), title: number(ownField(reply, 'myTitle')),
+        welfareCount: got !== null && times && times.every(value => value !== null && value !== '0') ? times.filter(value => BigInt(value) > BigInt(got)).length : null,
+        techStatus: 'unsupported', technologies: null, stageStatus: 'unsupported', stage: null, aidStatus: 'unsupported', myAids: null };
+      const optional = async (name, body, assign) => {
+        if (!supports(context, name)) return 'unsupported';
+        try { const value = await guildRequest(name, body); assign(value); return 'fresh'; }
+        catch (error) { if (error instanceof ProfileError && error.cancel) throw error; checkGuild(); return 'failed'; }
+      };
+      data.techStatus = await optional('GuildTechInfoRequest', {}, value => {
+        const definitions = rows(context.config, 'GuildTechCfg');
+        data.technologies = unique(list(ownField(value, 'tech')).map(row => {
+          const id = number(ownField(row, 'techId'));
+          if (id === null || id === 0) throw invalid();
+          const names = [...new Set(definitions.filter(item => item.techId === id).map(item => text(item.name)).filter(Boolean))];
+          return { id, name: names.length === 1 ? names[0] : '科技 ' + id, level: number(ownField(row, 'level')) };
+        }), row => row.id);
+      });
+      data.stageStatus = await optional('SeasonTaskStageRequest', {}, value => {
+        const stage = number(ownField(value, 'stage')); if (stage === null) throw invalid(); data.stage = stage;
+      });
+      data.aidStatus = await optional('MyGuildAidRequest', { type: 0 }, value => {
+        data.myAids = unique(list(ownField(value, 'aids')).map(row => {
+          const id = profileInteger(ownField(row, 'reqId')), itemId = identifier(ownField(row, 'reqItemId'));
+          if (!id || !itemId) throw invalid();
+          const helper = ownField(row, 'helper'), helperId = profileInteger(ownField(helper, 'playerId'), { zero: true });
+          const name = context.config?.materialName?.(itemId);
+          return { id, itemId, name: text(name) || itemId, endTime: profileInteger(ownField(row, 'endTime'), { zero: true }),
+            ready: helperId === null ? null : helperId !== '0' };
+        }), row => row.id);
+      });
+      checkGuild();
+      const readAt = now();
+      return { data, readAt, kind: 'game' };
+    }
     if (key === 'rewards') {
       const reply = await request('DailyTaskInfoRequest'), readAt = now();
       return { data: projectRewards(reply, context.config, readAt), readAt, kind: 'game' };
@@ -708,7 +782,9 @@ export function createAccountProfile({ getContext, schedule, now = Date.now, ttl
             entry.snapshot.groups[key].attemptedAt = now();
             return readGroup(accountId, active, key, latest, requests, observation);
           }, () => { try { current(accountId, active); return true; } catch { return false; } });
-          current(accountId, active);
+          const latest = current(accountId, active);
+          if (key === 'guild' && result?.data && profileInteger(ownField(latest.session?.player, 'guildId'), { zero: true }) !== result.data.guildId)
+            throw new ProfileError('guild_changed', '联盟身份已变化，已取消读取', { cancel: true });
           if (!ran) throw new ProfileError('read_queue_busy', '读取队列未能安全空闲，请稍后重试');
           const group = entry.snapshot.groups[key], expiresAt = result.readAt === null ? null : result.readAt + ttlMs;
           Object.assign(group, { status: expiresAt !== null && now() < expiresAt ? 'fresh' : 'stale',
@@ -752,7 +828,8 @@ export function createAccountProfile({ getContext, schedule, now = Date.now, ttl
     }
     if (entry.nextRefreshAt > now()) return failure(accountId, 429, reason('rate_limited', '更新过于频繁，请稍后重试'));
     const task = { id: randomUUID(), status: 'pending', groups: selected, completedGroups: [], completed: 0, total: selected.length, startedAt: null, finishedAt: null, reason: null };
-    const active = { task, lineage: context.lineage, cancelled: false };
+    const active = { task, lineage: context.lineage, cancelled: false,
+      guildId: selected.includes('guild') ? profileInteger(ownField(context.session?.player, 'guildId'), { zero: true }) : null };
     entry.active = active; entry.tasks.set(task.id, task); entry.lastTaskId = task.id; entry.nextRefreshAt = now() + minRefreshMs;
     while (entry.tasks.size > maxTasks) entry.tasks.delete(entry.tasks.keys().next().value);
     entry.lineage = context.lineage;
