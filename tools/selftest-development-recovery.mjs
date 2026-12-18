@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { spawn } from 'node:child_process';
 
 const root = fs.realpathSync(os.tmpdir()), dir = fs.mkdtempSync(path.join(root, 'cw-plan-recovery-'));
 process.env.CW_DATA_DIR = dir;
@@ -14,7 +15,7 @@ const { buildDevelopmentPlanPreview } = await import('../src/development-plan-pr
 const { createDevelopmentApplication } = await import('../src/development-application.mjs');
 const { createDevelopmentBudget } = await import('../src/development-budget.mjs');
 const { createBudgetForAppliedDevelopment } = await import('../src/development-budget-link.mjs');
-const { readDevelopmentRecovery } = await import('../src/development-recovery.mjs');
+const { readDevelopmentRecovery, cancelUnappliedDevelopment } = await import('../src/development-recovery.mjs');
 const { createConsole } = await import('../src/server.mjs');
 const { GameClient } = await import('../src/client.mjs');
 const { createDeclaredProtocol } = await import('./fixtures/declared-protocol.mjs');
@@ -75,6 +76,7 @@ try {
   assert.equal(mismatch.state, 'unavailable'); assert.equal(mismatch.pending, null, '不同事务不能拼接成已知操作');
   const pending = readDevelopmentRecovery({ accountId: 'a', roleKey: '1@2', application });
   assert.equal(pending.state, 'pending'); assert.equal(pending.role, 'current');
+  assert.equal(pending.cancel, null, '存在待确认结果时不能提供丢弃入口');
   assert.deepEqual(pending.pending, { hero: '测试英雄', from: 1, to: 2, experience: 2 });
   const { build } = await import('esbuild'), contractFile = path.join(dir, 'recovery-contract.mjs');
   await build({ entryPoints: ['src/ui/client/contracts/development-recovery.ts'], bundle: true, platform: 'node', format: 'esm', outfile: contractFile, logLevel: 'silent' });
@@ -220,6 +222,165 @@ try {
           assert(writes.every(item => item === '/api/accounts/active'), '页面查看不能修改配置或游戏');
           assert.deepEqual(errors, []); assert.deepEqual(wire, []);
           console.log('恢复状态浏览器 ' + width + 'px：异常提示、账号切换与迟到响应隔离通过');
+        } finally { await browserContext.close(); }
+      }
+    } finally { await browser.close(); }
+  }
+  // Prepare a second account's transaction; no game connection or configuration application.
+  const bProfile = structuredClone(profile); bProfile.account.id = 'b'; bProfile.identity.roleKey = '9@2'; bProfile.snapshot.identity.roleKey = '9@2';
+  const bSettings = loadAutomationSettings('b'), bGrowth = { reserve: bSettings.settings.heroes.keepExp, revision: bSettings.revision, pending: false };
+  const bAdvice = recommendAccountLineups(bProfile, config, bGrowth, 3, bSettings);
+  const bExpected = { snapshotId: bProfile.snapshot.id, snapshotRevision: bProfile.snapshot.revision, settingsRevision: bSettings.revision,
+    settingsToken: bAdvice.candidates[0].development.settingsToken, candidateId: bAdvice.candidates[0].candidateId };
+  const bContext = { profile: bProfile, config, settingsEntry: bSettings, growthBasis: bGrowth, advice: bAdvice };
+  const bPreview = buildDevelopmentPlanPreview({ ...bContext, expected: bExpected, maxExp: 3 });
+  const bTransaction = '22222222-2222-4222-8222-222222222222';
+  application.prepare({ accountId: 'b', transactionId: bTransaction, context: bContext, expected: bExpected, fingerprint: bPreview.fingerprint, maxExp: 3, consent: true });
+  const postDiscard = async (body, account = 'b', headers = {}) => {
+    const response = await fetch(base + '/api/development-plans/discard-unapplied?account=' + account, { method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-cw-console-version': version, ...headers }, body: JSON.stringify(body) });
+    return { status: response.status, body: await response.json() };
+  };
+  let bView = await read('?account=b'); assert.equal(bView.body.state, 'review'); assert(bView.body.cancel, '未应用且无预算时可确认丢弃');
+  assert.equal(parseDevelopmentRecovery(bView.body, 'b').cancel.transactionId, bTransaction);
+  assert.throws(() => parseDevelopmentRecovery({ ...bView.body, cancel: { ...bView.body.cancel, token: 'bad' } }, 'b'), /无效/);
+  assert.throws(() => parseDevelopmentRecovery({ ...bView.body, state: 'pending', pending: { hero: 'h', from: 1, to: 2, experience: 2 } }, 'b'), /无效/, '待确认结果不能携带丢弃操作');
+  const choice = { ...bView.body.cancel, confirm: true }, bBeforeSettings = fs.readFileSync(settingsFile());
+  assert.equal((await postDiscard({ ...choice, confirm: false })).status, 400);
+  assert.equal((await postDiscard({ ...choice, extra: true })).status, 400);
+  assert.equal((await postDiscard({ ...choice, token: '0'.repeat(64) })).status, 409);
+  assert.equal((await postDiscard(choice, 'a')).status, 409, '不能跨账号丢弃');
+  assert.equal((await postDiscard(choice, 'b', { 'x-cw-console-version': 'old-version', origin: base })).status, 409);
+  const bSession = consoleApp.sessions.get('b'), previousB = { client: bSession.client, player: bSession.player };
+  bSession.client = { connected: true, stop() { this.connected = false; } }; bSession.player = { playerId: 1, worldId: 2 };
+  assert.equal((await postDiscard(choice)).status, 409, '当前角色不一致不能丢弃');
+  bSession.client = previousB.client; bSession.player = previousB.player;
+  const { createDevelopmentExecutionLeases } = await import('../src/development-execution-lease.mjs');
+  const legacy = createDevelopmentExecutionLeases().acquire({ accountId: 'b', roleKey: '9@2', mode: 'legacy' });
+  assert.equal((await postDiscard(choice)).status, 409, '其他操作在途时不能丢弃'); legacy.release();
+  const beforeAbort = application.inspect('b', bTransaction).record;
+  assert.throws(() => application.abort('b', bTransaction, { consent: true, expectedRevision: beforeAbort.revision + 1, expectedDigest: beforeAbort.digest }), /变化/);
+  assert.throws(() => application.abort('b', bTransaction, { consent: true, expectedRevision: beforeAbort.revision, expectedDigest: '0'.repeat(64) }), /变化/);
+  assert.throws(() => application.abort('b', bTransaction, { consent: true, expectedRevision: beforeAbort.revision, expectedDigest: beforeAbort.digest, assertCurrent: async () => { throw Error('异步校验不能放行'); } }), /保护/);
+  let checks = 0;
+  assert.throws(() => application.abort('b', bTransaction, { consent: true, expectedRevision: beforeAbort.revision, expectedDigest: beforeAbort.digest, assertCurrent: () => ++checks === 1 }), /保护/);
+  assert.equal(application.inspect('b', bTransaction).record.state, 'prepared', '保护失效不能更改事务');
+  // A separate process activates a same-role budget while holding its lock.
+  // Discard must wait for that commit and then refuse instead of racing it.
+  const workerFile = path.join(dir, 'budget-race-worker.mjs'), marker = path.join(dir, 'budget-race-ready');
+  const storeModule = pathToFileURL(path.resolve('src/json-store.mjs')).href;
+  const budgetModule = pathToFileURL(path.resolve('src/development-budget.mjs')).href;
+  fs.writeFileSync(workerFile, [
+    'import fs from "node:fs";',
+    'import { withFileLock } from ' + JSON.stringify(storeModule) + ';',
+    'import { createDevelopmentBudget, developmentBudgetFile } from ' + JSON.stringify(budgetModule) + ';',
+    'const budget = createDevelopmentBudget("race-alias", "race");',
+    'const basis = { roleKey:"9@2", snapshotId:"fixture", snapshotRevision:1, settingsRevision:1, configVersion:"cfg", ruleVersion:"rule", expiresAt:Date.now()+60000, minReserve:0, maxExp:2, steps:[{heroId:"h",from:1,to:2,exp:2}] };',
+    'withFileLock(developmentBudgetFile("race-alias", "race"), () => {',
+    'fs.writeFileSync(process.argv[2], "ready"); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 800);',
+    'const draft = budget.create(basis); budget.authorize({ digest:draft.digest, roleKey:basis.roleKey, snapshotId:basis.snapshotId, snapshotRevision:basis.snapshotRevision, settingsRevision:basis.settingsRevision, configVersion:basis.configVersion, ruleVersion:basis.ruleVersion, consent:true });',
+    '});',
+  ].join('\n'));
+  const worker = spawn(process.execPath, [workerFile, marker], { cwd: process.cwd(), env: { ...process.env }, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+  let workerError = ''; worker.stderr.on('data', chunk => { workerError += chunk; });
+  const workerExit = new Promise((resolve, reject) => { worker.once('error', reject); worker.once('exit', resolve); });
+  try {
+    const deadline = Date.now() + 5000;
+    while (!fs.existsSync(marker)) { assert(Date.now() < deadline, '预算竞争进程未启动'); await new Promise(resolve => setTimeout(resolve, 10)); }
+    assert.equal((await postDiscard(choice)).status, 409, '并发出现的同角色预算不能被绕过');
+    assert.equal(await workerExit, 0, workerError);
+    assert.equal(application.inspect('b', bTransaction).record.state, 'prepared');
+    createDevelopmentBudget('race-alias', 'race').stop({ consent: true });
+  } finally { if (worker.exitCode === null) worker.kill(); }
+  const aliasBudget = createDevelopmentBudget('alias', 'conflict');
+  const aliasBasis = { roleKey: '9@2', snapshotId: 'fixture', snapshotRevision: 1, settingsRevision: 1, configVersion: 'cfg', ruleVersion: 'rule',
+    expiresAt: Date.now() + 60000, minReserve: 0, maxExp: 2, steps: [{ heroId: 'h', from: 1, to: 2, exp: 2 }] };
+  const aliasDraft = aliasBudget.create(aliasBasis);
+  aliasBudget.authorize({ digest: aliasDraft.digest, roleKey: aliasBasis.roleKey, snapshotId: aliasBasis.snapshotId,
+    snapshotRevision: aliasBasis.snapshotRevision, settingsRevision: aliasBasis.settingsRevision, configVersion: aliasBasis.configVersion, ruleVersion: aliasBasis.ruleVersion, consent: true });
+  bView = await read('?account=b'); assert.equal(bView.body.cancel, null, '同角色关联预算存在时不提供丢弃');
+  assert.equal((await postDiscard(choice)).status, 409, '同角色关联预算存在时不能丢弃');
+  aliasBudget.stop({ consent: true });
+  const budgetFile = path.join(dir, 'development-plans', 'ledger-v3.json'), bBeforeBudget = fs.readFileSync(budgetFile);
+  const cancelled = await postDiscard(choice); assert.equal(cancelled.status, 200); assert.equal(cancelled.body.alreadyCancelled, false);
+  const retried = await postDiscard(choice); assert.equal(retried.status, 200); assert.equal(retried.body.alreadyCancelled, true, '响应丢失后重复请求应幂等');
+  const reopened = createDevelopmentApplication({ journalFile, settingsFile: settingsFile() });
+  assert.equal(cancelUnappliedDevelopment({ accountId: 'b', transactionId: choice.transactionId, token: choice.token, application: reopened }).alreadyCancelled, true, '重启后相同确认仍可识别');
+  assert.equal(application.inspect('b', bTransaction).record.state, 'aborted');
+  assert(bBeforeSettings.equals(fs.readFileSync(settingsFile())), '丢弃不能修改配置');
+  assert(bBeforeBudget.equals(fs.readFileSync(budgetFile)), '丢弃不能修改预算'); assert.deepEqual(wire, []);
+  const interruptedId = '33333333-3333-4333-8333-333333333333';
+  application.prepare({ accountId: 'b', transactionId: interruptedId, context: bContext, expected: bExpected, fingerprint: bPreview.fingerprint, maxExp: 3, consent: true });
+  const oldChoice = { ...(await read('?account=b')).body.cancel, confirm: true };
+  let applyChecks = 0;
+  assert.throws(() => application.apply('b', interruptedId, { assertCurrent: () => ++applyChecks === 1 }), /保护/);
+  assert.equal(application.inspect('b', interruptedId).status, 'not_written');
+  assert.equal((await postDiscard(oldChoice)).status, 409, '状态变化后的旧确认不能继续使用');
+  const interruptedChoice = { ...(await read('?account=b')).body.cancel, confirm: true };
+  assert.equal((await postDiscard(interruptedChoice)).status, 200, '确认尚未写入时可丢弃中断事务');
+  assert(bBeforeSettings.equals(fs.readFileSync(settingsFile())));
+  const appliedId = '66666666-6666-4666-8666-666666666666';
+  application.prepare({ accountId: 'b', transactionId: appliedId, context: bContext, expected: bExpected, fingerprint: bPreview.fingerprint, maxExp: 3, consent: true });
+  const staleChoice = { ...(await read('?account=b')).body.cancel, confirm: true };
+  application.apply('b', appliedId, { assertCurrent: () => true });
+  assert.equal((await postDiscard(staleChoice)).status, 409, '配置已写入后旧确认不能丢弃');
+  assert.equal(application.inspect('b', appliedId).record.state, 'applied');
+  assert.equal((await read('?account=b')).body.cancel, null);
+  if (process.argv.includes('--browser')) {
+    const store = loadStore(); store.accounts.push({ id: 'd', label: '丢弃测试账号', url: 'wss://fixture.invalid', login: {}, automation: { enabled: false, autoStart: false } });
+    setActive(store, 'd'); saveStore(store); saveAutomationSettings('d', initial, { revision: 0 });
+    const { chromium } = await import('playwright-core');
+    const executablePath = [process.env.CW_BROWSER_TEST_EXECUTABLE, chromium.executablePath(), 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(file => file && fs.existsSync(file));
+    const browser = await chromium.launch({ executablePath, headless: true });
+    try {
+      for (const width of [320, 1440]) {
+        const dProfile = structuredClone(profile); dProfile.account.id = 'd'; dProfile.identity.roleKey = '8@2'; dProfile.snapshot.identity.roleKey = '8@2';
+        const dSettings = loadAutomationSettings('d'), dGrowth = { reserve: dSettings.settings.heroes.keepExp, revision: dSettings.revision, pending: false };
+        const dAdvice = recommendAccountLineups(dProfile, config, dGrowth, 3, dSettings);
+        const dExpected = { snapshotId: dProfile.snapshot.id, snapshotRevision: dProfile.snapshot.revision, settingsRevision: dSettings.revision,
+          settingsToken: dAdvice.candidates[0].development.settingsToken, candidateId: dAdvice.candidates[0].candidateId };
+        const dContext = { profile: dProfile, config, settingsEntry: dSettings, growthBasis: dGrowth, advice: dAdvice };
+        const dPreview = buildDevelopmentPlanPreview({ ...dContext, expected: dExpected, maxExp: 3 });
+        const dId = width === 320 ? '44444444-4444-4444-8444-444444444444' : '55555555-5555-4555-8555-555555555555';
+        application.prepare({ accountId: 'd', transactionId: dId, context: dContext, expected: dExpected, fingerprint: dPreview.fingerprint, maxExp: 3, consent: true });
+        const beforeSettings = fs.readFileSync(settingsFile()), beforeBudget = fs.readFileSync(budgetFile);
+        const browserContext = await browser.newContext({ viewport: { width, height: 900 } });
+        try {
+          const tab = await browserContext.newPage(), posts = [], errors = []; tab.setDefaultTimeout(12000);
+          tab.on('pageerror', error => errors.push(error.message));
+          tab.on('request', request => { if (request.method() === 'POST') posts.push(new URL(request.url()).pathname); });
+          let drop = true;
+          await tab.route('**/*', async route => {
+            const request = route.request(), url = new URL(request.url());
+            if (url.origin !== new URL(base).origin) return route.abort();
+            if (url.pathname === '/api/overview') return route.fulfill({ json: { base: { ok: true, connected: false, player: null, resources: [], world: [] }, quests: { ok: true, list: [] } } });
+            if (url.pathname === '/api/dailies') return route.fulfill({ json: { tasks: [] } });
+            if (url.pathname === '/api/development-plans/discard-unapplied' && drop) {
+              drop = false; await route.fetch(); return route.abort(); // The server committed, but the browser lost the response.
+            }
+            return route.continue();
+          });
+          await tab.goto(base);
+          if (width === 1440) { await tab.locator('.harbor-more').click(); await tab.locator('#home-menu .menu-account-profile').click(); }
+          const card = tab.getByRole('heading', { name: '发展方案状态需核对' }).locator('xpath=ancestor::div[@data-slot="card"][1]');
+          await card.getByText(/方案尚未应用/).waitFor();
+          await card.getByRole('button', { name: '丢弃未应用方案' }).click();
+          await card.getByText('确认丢弃这份尚未应用的方案？不会修改设置或游戏。').waitFor(); assert.equal(posts.length, 0, '首次点击只展开确认');
+          assert.equal(await card.getByRole('button', { name: '确认丢弃' }).evaluate(node => getComputedStyle(node).color), 'rgb(255, 255, 255)', '确认按钮文字需要清晰可见');
+          const output = path.resolve('output/development-recovery'); fs.mkdirSync(output, { recursive: true });
+          await card.screenshot({ path: path.join(output, 'discard-confirm-' + width + '.png'), animations: 'disabled' });
+          await card.getByRole('button', { name: '返回' }).click(); assert.equal(posts.length, 0, '返回不能提交');
+          await card.getByRole('button', { name: '丢弃未应用方案' }).click();
+          await card.getByRole('button', { name: '确认丢弃' }).click();
+          await card.getByText('未能确认丢弃结果，请重新查看状态或重试。').waitFor();
+          assert.equal(application.inspect('d', dId).record.state, 'aborted');
+          await card.getByRole('button', { name: '确认丢弃' }).click();
+          await card.getByText(/当前账号或角色可能有关联的未结束方案/).waitFor();
+          assert.equal(await card.getByRole('button', { name: '丢弃未应用方案' }).count(), 0);
+          assert.deepEqual(posts, ['/api/development-plans/discard-unapplied', '/api/development-plans/discard-unapplied']);
+          assert(beforeSettings.equals(fs.readFileSync(settingsFile())), '丢弃不能更改设置');
+          assert(beforeBudget.equals(fs.readFileSync(budgetFile)), '丢弃不能更改预算'); assert.deepEqual(wire, []); assert.deepEqual(errors, []);
+          console.log('丢弃未应用方案浏览器 ' + width + 'px：双重确认与丢失响应后幂等重试通过');
         } finally { await browserContext.close(); }
       }
     } finally { await browser.close(); }

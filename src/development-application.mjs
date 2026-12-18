@@ -316,16 +316,33 @@ export function createDevelopmentApplication({ journalFile, settingsFile, budget
         });
       });
     },
-    abort(accountId, transactionId, { consent } = {}) {
+    abort(accountId, transactionId, { consent, expectedRevision, expectedDigest, assertCurrent } = {}) {
       if (consent !== true) throw new Error('取消方案需要明确确认');
+      if ((expectedRevision !== undefined && !natural(expectedRevision)) ||
+          (expectedDigest !== undefined && (typeof expectedDigest !== 'string' || !/^[a-f0-9]{64}$/.test(expectedDigest))) ||
+          (assertCurrent !== undefined && typeof assertCurrent !== 'function')) throw new Error('取消方案的状态校验无效');
       return withFileLock(journalFile, () => {
         const store = load(), record = find(store, accountId, transactionId);
-        if (record.state === 'aborted') return clone(record);
+        if (record.state === 'aborted') {
+          if (expectedRevision !== undefined && record.revision !== expectedRevision + 1 || expectedDigest !== undefined && record.digest !== expectedDigest)
+            throw new Error('方案状态已变化，请重新查看');
+          return clone(record);
+        }
+        if (expectedRevision !== undefined && record.revision !== expectedRevision || expectedDigest !== undefined && record.digest !== expectedDigest)
+          throw new Error('方案状态已变化，请重新查看');
+        const checkCurrent = () => {
+          if (assertCurrent === undefined) return;
+          const allowed = assertCurrent();
+          if (allowed && typeof allowed.then === 'function') Promise.resolve(allowed).catch(() => {});
+          if (allowed !== true) throw new Error('账号执行保护已变化，未取消方案');
+        };
+        checkCurrent();
         if (!['prepared', 'applying'].includes(record.state)) throw new Error('已应用的方案不能直接取消');
         const current = readDevelopmentSettingsReceipt(accountId, { file: settingsFile });
         if (receiptMatches(current.developmentReceipt, record)) throw new Error('配置可能已应用，请先恢复事务状态');
         if (record.state === 'applying' && (current.revision !== record.basis.preview.settingsRevision || !isDeepStrictEqual(current.settings, record.basis.before)))
           throw new Error('配置已变化，无法确认方案是否应用，请先核对');
+        checkCurrent();
         record.state = 'aborted'; record.revision++; store.accounts[accountId].activeId = null;
         validRecord(record, accountId, transactionId); persist(store); return clone(record);
       });

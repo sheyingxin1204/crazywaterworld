@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "../../button";
 import { Card, CardContent, CardHeader, CardTitle } from "../../card";
 import {
   type DevelopmentRecovery,
   parseDevelopmentRecovery,
 } from "../contracts/development-recovery";
+import { isRecord } from "../contracts/login-settings";
 import { createAccountRequest } from "../lib/api";
 
 export function RecoveryStatus({ account }: { account: string }) {
@@ -12,6 +13,12 @@ export function RecoveryStatus({ account }: { account: string }) {
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [revision, setRevision] = useState(0);
+  const [confirmation, setConfirmation] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState("");
+  const actionController = useRef<AbortController | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: abort the previous account's request on account change.
+  useEffect(() => () => actionController.current?.abort(), [account]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: revision triggers an explicit status refresh.
   useEffect(() => {
     const controller = new AbortController();
@@ -32,6 +39,49 @@ export function RecoveryStatus({ account }: { account: string }) {
       });
     return () => controller.abort();
   }, [account, revision]);
+  async function discard() {
+    const choice = value?.cancel;
+    if (!choice || confirmation !== choice.token || busy || loading || failed)
+      return;
+    const controller = new AbortController();
+    actionController.current = controller;
+    setBusy(true);
+    setActionError("");
+    try {
+      const response = await createAccountRequest(account)(
+        "/api/development-plans/discard-unapplied",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            transactionId: choice.transactionId,
+            token: choice.token,
+            confirm: true,
+          }),
+        },
+      );
+      if (
+        !isRecord(response) ||
+        response.schemaVersion !== 1 ||
+        response.accountId !== account ||
+        response.cancelled !== true ||
+        typeof response.alreadyCancelled !== "boolean"
+      )
+        throw new Error("invalid response");
+      if (!controller.signal.aborted) {
+        setConfirmation(null);
+        setRevision((current) => current + 1);
+      }
+    } catch {
+      if (!controller.signal.aborted)
+        setActionError("未能确认丢弃结果，请重新查看状态或重试。");
+    } finally {
+      if (actionController.current === controller)
+        actionController.current = null;
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }
   if (!failed && (!value || value.state === "none")) return null;
   return (
     <Card>
@@ -47,7 +97,7 @@ export function RecoveryStatus({ account }: { account: string }) {
         {failed && value?.pending && (
           <p>以下为上次读取的记录，当前状态可能已变化。</p>
         )}
-        {value?.state === "review" && (
+        {value?.state === "review" && !value.cancel && (
           <p>请在相关账号的高级配置和游戏内核对；本页不会修改配置。</p>
         )}
         {value?.role === "unknown" && value.state === "pending" && (
@@ -62,10 +112,43 @@ export function RecoveryStatus({ account }: { account: string }) {
             <p>请在游戏的英雄页面核对当前等级；本页不会自动判定或恢复方案。</p>
           </>
         )}
+        {value?.cancel &&
+          !failed &&
+          (confirmation === value.cancel.token ? (
+            <div>
+              <p>确认丢弃这份尚未应用的方案？不会修改设置或游戏。</p>
+              <Button
+                type="button"
+                disabled={busy || loading}
+                style={{ color: "var(--primary-foreground)" }}
+                onClick={() => void discard()}
+              >
+                {busy ? "正在丢弃…" : "确认丢弃"}
+              </Button>{" "}
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => setConfirmation(null)}
+              >
+                返回
+              </Button>
+            </div>
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy || loading}
+              onClick={() => setConfirmation(value.cancel?.token ?? null)}
+            >
+              丢弃未应用方案
+            </Button>
+          ))}
+        {actionError && <p role="alert">{actionError}</p>}
         <Button
           type="button"
           variant="outline"
-          disabled={loading}
+          disabled={loading || busy}
           onClick={() => setRevision((current) => current + 1)}
         >
           {loading ? "正在查看…" : "重新查看状态"}

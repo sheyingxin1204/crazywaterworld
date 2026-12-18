@@ -5,6 +5,7 @@ export interface DevelopmentRecovery {
   state: "none" | "pending" | "review" | "other_role" | "unavailable";
   role: "unknown" | "current" | "other";
   message: string;
+  cancel?: { transactionId: string; token: string } | null;
   pending: {
     hero: string;
     from: number;
@@ -49,6 +50,20 @@ export function parseDevelopmentRecovery(
     )
       return fail();
   } else if (value.pending !== null) return fail();
+  if (
+    value.cancel !== undefined &&
+    value.cancel !== null &&
+    (!isRecord(value.cancel) ||
+      value.state !== "review" ||
+      value.role === "other" ||
+      typeof value.cancel.transactionId !== "string" ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+        value.cancel.transactionId,
+      ) ||
+      typeof value.cancel.token !== "string" ||
+      !/^[a-f0-9]{64}$/.test(value.cancel.token))
+  )
+    return fail();
   if ((value.state === "other_role") !== (value.role === "other"))
     return fail();
   return value as unknown as DevelopmentRecovery;
