@@ -534,6 +534,104 @@ try {
       }
     } finally { await browser.close(); }
   }
+  // Exercise explicit stop with isolated roles and no game transport.
+  async function setupStop(id, playerId, tx, pendingStep = false) {
+    const store = loadStore(); store.accounts.push({ id, label: '停止测试账号', url: 'wss://fixture.invalid', login: {}, automation: { enabled: false, autoStart: false } });
+    setActive(store, id); saveStore(store); saveAutomationSettings(id, initial, { revision: 0 });
+    const p = structuredClone(profile); p.account.id = id; p.identity.roleKey = playerId + '@2'; p.snapshot.identity.roleKey = playerId + '@2';
+    const settings = loadAutomationSettings(id), growth = { reserve: settings.settings.heroes.keepExp, revision: settings.revision, pending: false };
+    const advice = recommendAccountLineups(p, config, growth, 3, settings);
+    const expected = { snapshotId: p.snapshot.id, snapshotRevision: p.snapshot.revision, settingsRevision: settings.revision,
+      settingsToken: advice.candidates[0].development.settingsToken, candidateId: advice.candidates[0].candidateId };
+    const context = { profile: p, config, settingsEntry: settings, growthBasis: growth, advice };
+    const preview = buildDevelopmentPlanPreview({ ...context, expected, maxExp: 3 });
+    application.prepare({ accountId: id, transactionId: tx, context, expected, fingerprint: preview.fingerprint, maxExp: 3, consent: true });
+    application.apply(id, tx, { assertCurrent: () => true });
+    const linked = createBudgetForAppliedDevelopment({ application, accountId: id, transactionId: tx, assertCurrent: () => true });
+    const b = createDevelopmentBudget(id, tx), basis = linked.draft.basis;
+    b.authorize({ digest: linked.draft.digest, roleKey: basis.roleKey, snapshotId: basis.snapshotId, snapshotRevision: basis.snapshotRevision,
+      settingsRevision: basis.settingsRevision, configVersion: basis.configVersion, ruleVersion: basis.ruleVersion, consent: true });
+    if (pendingStep) b.reserve({ id: 'pending-' + id, roleKey: basis.roleKey, settingsRevision: basis.settingsRevision,
+      configVersion: basis.configVersion, ruleVersion: basis.ruleVersion, heroId: basis.steps[0].heroId, level: basis.steps[0].from, exp: basis.steps[0].exp });
+    return { budget: b, role: basis.roleKey, settings };
+  }
+  const postStop = async (body, account = 'f') => {
+    const response = await fetch(base + '/api/development-plans/stop?account=' + account, { method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-cw-console-version': version }, body: JSON.stringify(body) });
+    return { status: response.status, body: await response.json() };
+  };
+  const f = await setupStop('f', 22, '19191919-1919-4919-8919-191919191919');
+  const fView = (await read('?account=f')).body; assert.equal(fView.state, 'review'); assert(fView.stop);
+  assert.equal(parseDevelopmentRecovery(fView, 'f').stop.transactionId, fView.stop.transactionId);
+  assert.throws(() => parseDevelopmentRecovery({ ...fView, stop: { ...fView.stop, token: 'bad' } }, 'f'), /无效/);
+  const fOld = { ...fView.stop, confirm: true }, fBytes = fs.readFileSync(settingsFile());
+  assert.equal((await postStop({ ...fOld, confirm: false })).status, 400);
+  assert.equal((await postStop({ ...fOld, extra: true })).status, 400);
+  assert.equal((await postStop({ ...fOld, token: '0'.repeat(64) })).status, 409);
+  assert.equal((await postStop(fOld, 'a')).status, 409, '不能跨账号停止');
+  await fetch(base + '/api/settings?account=f', { headers: { 'x-cw-console-version': version } });
+  const fSession = consoleApp.sessions.get('f'), priorF = { client: fSession.client, player: fSession.player };
+  fSession.client = { connected: true, stop() { this.connected = false; } }; fSession.player = { playerId: 99, worldId: 2 };
+  assert.equal((await postStop(fOld)).status, 409, '当前角色不一致时不能停止');
+  fSession.client = priorF.client; fSession.player = priorF.player;
+  f.budget.pause(); assert.equal((await postStop(fOld)).status, 409, '状态变化后旧确认不能停止');
+  const fChoice = { ...(await read('?account=f')).body.stop, confirm: true };
+  const stopLease = createDevelopmentExecutionLeases().acquire({ accountId: 'f', roleKey: f.role, mode: 'managed' });
+  try { assert.equal((await postStop(fChoice)).status, 200, '停止必须能中断进行中的受管理租约'); } finally { stopLease.release(); }
+  const fRetry = await postStop(fChoice); assert.equal(fRetry.status, 200); assert.equal(fRetry.body.alreadyStopped, true);
+  assert.equal(fRetry.body.awaitingConfirmation, false); assert.equal(f.budget.read().state, 'stopped');
+  assert(fBytes.equals(fs.readFileSync(settingsFile())), '停止不能修改配置');
+  assert((await read('?account=f')).body.restore, '停止后可明确恢复原配置');
+  const g = await setupStop('g', 23, '20202020-2020-4020-8020-202020202020', true);
+  const gView = (await read('?account=g')).body; assert.equal(gView.state, 'pending'); assert(gView.stop);
+  const gChoice = { ...gView.stop, confirm: true }, gResult = await postStop(gChoice, 'g');
+  assert.equal(gResult.status, 200); assert.equal(gResult.body.awaitingConfirmation, true);
+  assert.equal(g.budget.read().state, 'stopping'); assert.equal(g.budget.summary().awaitingConfirmation, true);
+  assert.equal((await postStop(gChoice, 'g')).body.alreadyStopped, true);
+  const gAfter = (await read('?account=g')).body; assert.equal(gAfter.state, 'pending'); assert.equal(gAfter.stop, null);
+  assert.equal(gAfter.restore, null, '停止不能消除待确认并开放恢复'); assert.deepEqual(wire, []);
+  if (process.argv.includes('--browser')) {
+    const { chromium } = await import('playwright-core');
+    const executablePath = [process.env.CW_BROWSER_TEST_EXECUTABLE, chromium.executablePath(), 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(file => file && fs.existsSync(file));
+    const browser = await chromium.launch({ executablePath, headless: true });
+    try {
+      for (const [width, id, playerId, tx, pendingStep] of [[320, 'h', 24, '21212121-2121-4121-8121-212121212121', true], [1440, 'i', 25, '22222222-2222-4222-8222-222222222223', false]]) {
+        const fixture = await setupStop(id, playerId, tx, pendingStep), beforeSettings = fs.readFileSync(settingsFile());
+        const browserContext = await browser.newContext({ viewport: { width, height: 900 } });
+        try {
+          const tab = await browserContext.newPage(), posts = [], errors = []; tab.setDefaultTimeout(12000);
+          tab.on('pageerror', error => errors.push(error.message));
+          tab.on('request', request => { if (request.method() === 'POST') posts.push(new URL(request.url()).pathname); });
+          let drop = true;
+          await tab.route('**/*', async route => {
+            const request = route.request(), url = new URL(request.url());
+            if (url.origin !== new URL(base).origin) return route.abort();
+            if (url.pathname === '/api/overview') return route.fulfill({ json: { base: { ok: true, connected: false, player: null, resources: [], world: [] }, quests: { ok: true, list: [] } } });
+            if (url.pathname === '/api/dailies') return route.fulfill({ json: { tasks: [] } });
+            if (url.pathname === '/api/development-plans/stop' && drop) { drop = false; await route.fetch(); return route.abort(); }
+            return route.continue();
+          });
+          await tab.goto(base);
+          if (width === 1440) { await tab.locator('.harbor-more').click(); await tab.locator('#home-menu .menu-account-profile').click(); }
+          const card = tab.getByRole('heading', { name: '发展方案状态需核对' }).locator('xpath=ancestor::div[@data-slot="card"][1]');
+          await card.getByRole('button', { name: '停止后续步骤' }).click();
+          await card.getByText('确认停止后续培养步骤？已发送的操作仍需核对，原配置不会自动恢复。').waitFor();
+          assert.equal(posts.length, 0, '展开确认不能停止');
+          const output = path.resolve('output/development-recovery'); fs.mkdirSync(output, { recursive: true });
+          await card.screenshot({ path: path.join(output, 'stop-confirm-' + width + '.png'), animations: 'disabled' });
+          await card.getByRole('button', { name: '返回' }).click(); assert.equal(posts.length, 0);
+          await card.getByRole('button', { name: '停止后续步骤' }).click(); await card.getByRole('button', { name: '确认停止' }).click();
+          await card.getByText('未能确认停止结果，请重新查看状态或重试。').waitFor();
+          await card.getByRole('button', { name: '确认停止' }).click();
+          await card.getByText(pendingStep ? '已停止后续步骤；已发送的结果仍需核对。' : '已停止后续步骤，可按提示恢复原配置。').waitFor();
+          assert.deepEqual(posts, ['/api/development-plans/stop', '/api/development-plans/stop']);
+          assert.equal(fixture.budget.read().state, pendingStep ? 'stopping' : 'stopped');
+          assert(beforeSettings.equals(fs.readFileSync(settingsFile()))); assert.deepEqual(errors, []); assert.deepEqual(wire, []);
+          console.log('停止方案浏览器 ' + width + 'px：明确确认和丢失响应重试通过');
+        } finally { await browserContext.close(); }
+      }
+    } finally { await browser.close(); }
+  }
   const backup = fs.readFileSync(journalFile); fs.writeFileSync(journalFile, '{broken');
   const corrupt = await read('?account=a'); assert.equal(corrupt.body.state, 'unavailable'); assert.equal(corrupt.body.pending, null);
   assert(!JSON.stringify(corrupt.body).includes('broken')); fs.writeFileSync(journalFile, backup);

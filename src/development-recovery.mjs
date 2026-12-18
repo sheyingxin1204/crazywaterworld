@@ -5,6 +5,9 @@ import { createDevelopmentBudget, developmentBudgetFile } from './development-bu
 import { createDevelopmentExecutionLeases, isManagedExecutionLease } from './development-execution-lease.mjs';
 import { withFileLock } from './json-store.mjs';
 
+const stopToken = (record, budget, revision = budget.revision) => createHash('sha256').update(JSON.stringify([
+  'stop-development-v1', record.basis.accountId, record.basis.transactionId, record.digest, budget.digest, revision,
+])).digest('hex');
 const cancellationToken = (record, revision = record.revision) => createHash('sha256').update(JSON.stringify([
   'cancel-unapplied-v1', record.basis.accountId, record.basis.transactionId, record.digest, revision,
 ])).digest('hex');
@@ -22,7 +25,7 @@ const restorationToken = (record, restoreId, budget) => createHash('sha256').upd
 ])).digest('hex');
 
 export function readDevelopmentRecovery({ accountId, roleKey = null, application, budgetFactory = (id, plan) => createDevelopmentBudget(id, plan) }) {
-  const result = (state, message, role = 'unknown', pending = null, cancel = null, restore = null) => ({ schemaVersion: 1, accountId, state, role, message, pending, cancel, restore });
+  const result = (state, message, role = 'unknown', pending = null, cancel = null, restore = null, stop = null) => ({ schemaVersion: 1, accountId, state, role, message, pending, cancel, restore, stop });
   try {
     if (!application || typeof application.activeId !== 'function' || typeof application.inspect !== 'function' ||
         typeof application.legacyStatus !== 'function' || typeof budgetFactory !== 'function') throw new Error('invalid recovery context');
@@ -37,6 +40,8 @@ export function readDevelopmentRecovery({ accountId, roleKey = null, application
     const recordedRole = inspected?.record?.basis?.preview?.roleKey ?? budget?.basis?.roleKey ?? null;
     const role = !roleKey || !recordedRole ? 'unknown' : roleKey === recordedRole ? 'current' : 'other';
     if (role === 'other') return result('other_role', '此账号有其他角色的未结束方案，请切回对应角色后核对。', role);
+    const stop = inspected && linked && active?.basis.planId === appId && ['authorized', 'paused'].includes(linked.state)
+      ? { transactionId: appId, token: stopToken(inspected.record, linked) } : null;
     if (budget?.pending) {
       const step = budget.basis.steps[budget.pending.index];
       const team = inspected?.record?.basis?.preview?.team?.heroes;
@@ -49,7 +54,7 @@ export function readDevelopmentRecovery({ accountId, roleKey = null, application
         : configurationUncertain
           ? '上次培养结果尚未确认，且配置状态需要核对；本方案不会自动重复发送。'
           : '上次培养结果尚未确认，请先核对游戏状态；本方案不会自动重复发送。', role,
-        { hero: name, from: step.from, to: step.to, experience: step.exp });
+        { hero: name, from: step.from, to: step.to, experience: step.exp }, null, null, stop);
     }
     if (inspected && canRestore(inspected.status)) {
       const blocked = budgetFactory(accountId, 'recovery-view').legacyStatus(recordedRole).blocked;
@@ -60,7 +65,7 @@ export function readDevelopmentRecovery({ accountId, roleKey = null, application
       }
     }
     if (inspected && ['configuration_changed', 'needs_recovery', 'restore_needs_recovery', 'restore_not_written'].includes(inspected.status))
-      return result('review', '方案应用或恢复尚需核对，当前不会自动继续。', role);
+      return result('review', '方案应用或恢复尚需核对，当前不会自动继续。', role, null, null, null, stop);
     if (inspected && canDiscard(inspected.status)) {
       const blocked = budgetFactory(accountId, 'recovery-view').legacyStatus(recordedRole).blocked;
       if (!active && !linked && !blocked) return result('review', '方案尚未应用；你可以确认后丢弃，不会修改设置或游戏。', role, null,
@@ -68,7 +73,7 @@ export function readDevelopmentRecovery({ accountId, roleKey = null, application
       return result('review', '方案准备或应用尚未完成，请先核对配置状态。', role);
     }
     if (inspected || budget)
-      return result('review', '存在未结束的方案或预算记录，请先核对状态，不能据此认定托管正在运行。', role);
+      return result('review', '存在未结束的方案或预算记录，请先核对状态，不能据此认定托管正在运行。', role, null, null, null, stop);
     if (application.legacyStatus(accountId, roleKey).blocked)
       return result('review', '当前账号或角色可能有关联的未结束方案，请检查对应账号。', role);
     return result('none', '当前没有发现未结束的发展方案。');
@@ -76,6 +81,27 @@ export function readDevelopmentRecovery({ accountId, roleKey = null, application
     // Corrupt, missing or changing records are never treated as a clean state.
     return result('unavailable', '方案状态暂时无法核对，请稍后重试。');
   }
+}
+
+// Stop must be able to interrupt an active managed lease. The budget's own
+// lock serializes this transition with reservation and confirmation. Pending
+// results remain reserved and are never inferred from a stop request.
+export function stopDevelopmentPlan({ accountId, roleKey = null, transactionId, token, application,
+  budgetFactory = (id, plan) => createDevelopmentBudget(id, plan) }) {
+  const uuid = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
+  if (!uuid(transactionId) || typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) throw new Error('方案状态无效，请重新查看');
+  const inspected = application.inspect(accountId, transactionId), record = inspected.record;
+  const budget = budgetFactory(accountId, transactionId), current = budget.read();
+  if (record.basis.accountId !== accountId || record.basis.transactionId !== transactionId ||
+      current.basis.accountId !== accountId || current.basis.planId !== transactionId ||
+      current.basis.roleKey !== record.basis.preview.roleKey || roleKey !== null && roleKey !== current.basis.roleKey)
+    throw new Error('账号或角色已变化，请重新查看');
+  if (['stopping', 'stopped'].includes(current.state) && current.revision > 0 && stopToken(record, current, current.revision - 1) === token)
+    return { stopped: true, alreadyStopped: true, awaitingConfirmation: current.pending !== null };
+  if (application.activeId(accountId) !== transactionId || !['authorized', 'paused'].includes(current.state) || stopToken(record, current) !== token)
+    throw new Error('方案状态已变化，请重新查看');
+  const stopped = budget.stop({ consent: true, expectedRevision: current.revision, expectedDigest: current.digest });
+  return { stopped: true, alreadyStopped: false, awaitingConfirmation: stopped.pending !== null };
 }
 
 // Only discard a provably unwritten transaction. No settings or game writes.

@@ -10,7 +10,7 @@ const { createDevelopmentBudget } = await import('../src/development-budget.mjs'
 const { createBudgetForAppliedDevelopment } = await import('../src/development-budget-link.mjs');
 const { createDevelopmentExecutionLeases } = await import('../src/development-execution-lease.mjs');
 const { startConfirmedDevelopment } = await import('../src/development-coordinator.mjs');
-const { readDevelopmentRecovery, restoreDevelopmentConfiguration } = await import('../src/development-recovery.mjs');
+const { readDevelopmentRecovery, restoreDevelopmentConfiguration, stopDevelopmentPlan } = await import('../src/development-recovery.mjs');
 const { recommendAccountLineups } = await import('../src/lineup-advice.mjs');
 const { buildDevelopmentPlanPreview } = await import('../src/development-plan-preview.mjs');
 const { pendingOrderMaterialSpends, refreshOrderMaterialSpends } = await import('../src/order-reservations.mjs');
@@ -315,5 +315,20 @@ try {
   const restoredSettings = loadAutomationSettings('fresh-restore');
   assert.equal(restoredSettings.revision, 2); assert.deepEqual(restoredSettings.settings, restoredFresh.initial, '恢复实际原生配置');
   assert.equal(restoredFresh.state.wire.length, 0);
+  const stoppingLive = fixture('stopping-live', 124, '18181818-1818-4818-8818-181818181818');
+  let stoppedInFlight = false;
+  stoppingLive.state.onSend = name => {
+    if (name !== 'HeroLevelUpRequest') return;
+    const view = readDevelopmentRecovery({ accountId: 'stopping-live', roleKey: stoppingLive.roleKey, application: stoppingLive.application });
+    assert.ok(view.stop); const result = stopDevelopmentPlan({ accountId: 'stopping-live', roleKey: stoppingLive.roleKey,
+      application: stoppingLive.application, ...view.stop });
+    assert.equal(result.awaitingConfirmation, true); stoppedInFlight = true;
+  };
+  await assert.rejects(startConfirmedDevelopment(stoppingLive.args), /变化|核对|连接/);
+  const stoppedLiveBudget = createDevelopmentBudget('stopping-live', stoppingLive.args.transactionId);
+  assert.equal(stoppedInFlight, true); assert.equal(stoppingLive.state.writes, 1);
+  assert.equal(stoppedLiveBudget.read().state, 'stopping'); assert.equal(stoppedLiveBudget.summary().awaitingConfirmation, true);
+  assert.equal((await startConfirmedDevelopment({ ...stoppingLive.args, client: null, context: null })).status, 'pending');
+  assert.equal(stoppingLive.state.writes, 1, '在途停止后不得重复发送');
   console.log('方案协调隔离测试通过：确认、配置、预算、连续执行、中断恢复、未知回执和新账号');
 } finally { assert.equal(path.dirname(directory), root); fs.rmSync(directory, { recursive: true, force: true }); }

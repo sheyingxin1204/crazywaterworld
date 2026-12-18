@@ -300,9 +300,11 @@ export function createDevelopmentBudget(accountId, planId, { file = developmentB
         record.state = 'authorized'; return { changed: true };
       });
     },
-    stop({ consent }) {
+    stop({ consent, expectedRevision, expectedDigest } = {}) {
       return update((record, account) => {
         if (consent !== true) throw new Error('停止方案需要明确确认');
+        if (expectedRevision !== undefined && record.revision !== expectedRevision || expectedDigest !== undefined && record.digest !== expectedDigest)
+          throw new Error('方案状态已变化，请重新查看');
         if (['stopping', 'stopped', 'completed'].includes(record.state)) return { changed: false };
         if (!['authorized', 'paused'].includes(record.state)) throw new Error('当前方案不能停止');
         if (record.pending) record.state = 'stopping';

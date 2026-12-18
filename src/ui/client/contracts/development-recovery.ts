@@ -6,6 +6,7 @@ export interface DevelopmentRecovery {
   role: "unknown" | "current" | "other";
   message: string;
   cancel?: { transactionId: string; token: string } | null;
+  stop?: { transactionId: string; token: string } | null;
   restore?: {
     transactionId: string;
     restoreId: string;
@@ -89,6 +90,22 @@ export function parseDevelopmentRecovery(
       typeof value.restore.token !== "string" ||
       !/^[a-f0-9]{64}$/.test(value.restore.token) ||
       typeof value.restore.voidDraft !== "boolean")
+  )
+    return fail();
+  if (
+    value.stop !== undefined &&
+    value.stop !== null &&
+    (!isRecord(value.stop) ||
+      !["review", "pending"].includes(String(value.state)) ||
+      value.role === "other" ||
+      value.cancel != null ||
+      value.restore != null ||
+      typeof value.stop.transactionId !== "string" ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+        value.stop.transactionId,
+      ) ||
+      typeof value.stop.token !== "string" ||
+      !/^[a-f0-9]{64}$/.test(value.stop.token))
   )
     return fail();
   if ((value.state === "other_role") !== (value.role === "other"))
