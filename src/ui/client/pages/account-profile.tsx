@@ -1129,6 +1129,18 @@ function LineupAdvice({
       (candidate) => JSON.stringify(candidate.formation) === selectedFormation,
     ) ?? candidates[0];
   const growth = record(selected?.growth ?? advice?.growth);
+  const development = record(selected?.development);
+  const names = new Map(
+    rows(selected?.heroes).map((hero) => [hero.heroId, show(hero.name)]),
+  );
+  const explainValue = (value: unknown): string =>
+    typeof value === "boolean"
+      ? value
+        ? "开启"
+        : "关闭"
+      : Array.isArray(value)
+        ? value.map((id) => names.get(id) ?? show(id)).join("、") || "无"
+        : show(value);
   return (
     <Card>
       <CardHeader>
@@ -1262,6 +1274,46 @@ function LineupAdvice({
               </details>
             )}
           </section>
+        )}
+        {selected && (
+          <details className={styles.adviceNotes}>
+            <summary>查看托管前需要调整什么</summary>
+            <p>{show(development.message)}</p>
+            {development.state === "review_only" && (
+              <>
+                <p>{show(record(development.lineup).message)}</p>
+                <p>
+                  原经验保留量：{show(development.unchangedReserve)}
+                  ；本次预览可用：{show(development.budget)}，预计消耗：
+                  {show(development.estimatedCost)} 英雄经验。
+                </p>
+                {rows(development.changes).length ? (
+                  <ul>
+                    {rows(development.changes).map((change) => (
+                      <li key={show(change.path)}>
+                        {show(change.label)}：{explainValue(change.before)} →{" "}
+                        {explainValue(change.after)}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p>英雄养成配置没有需要改变的项目。</p>
+                )}
+                <p>其他配置保持原样；预览不会更改设置、阵容或启动托管。</p>
+                {Array.isArray(development.warnings) &&
+                  development.warnings.map((item) => (
+                    <p key={show(item)}>{show(item)}</p>
+                  ))}
+                <p>暂不能应用：</p>
+                <ul>
+                  {Array.isArray(development.blockers) &&
+                    development.blockers.map((item) => (
+                      <li key={show(item)}>{show(item)}</li>
+                    ))}
+                </ul>
+              </>
+            )}
+          </details>
         )}
         <p>仅供参考；占用与消耗需在使用前核对。</p>
         <details className={styles.adviceNotes}>

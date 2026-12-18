@@ -2137,12 +2137,13 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
         const profile = accountProfiles.get(account?.id ?? selector);
         let config = null;
         try { config = getConfig({ allowStale: true }); } catch { /* Missing configuration yields no candidates. */ }
-        let growthBasis = null;
+        let growthBasis = null, previewSettings = null;
         try {
           const session = account && sessions.get(account.id), player = session?.player;
           const role = player && exactAutomationId(player.playerId ?? player.id), world = player && exactAutomationId(player.worldId);
           if (role && world && profile.identity?.roleKey === role + '@' + world) {
             const saved = loadAutomationSettings(account.id);
+            if (!saved.recovery?.required) previewSettings = saved;
             const reserve = saved.settings.heroes.keepExp;
             if (!saved.recovery?.required && Number.isSafeInteger(reserve) && reserve >= 0) {
               const pending = [...pendingOrderMaterialSpends(player), ...pendingFarmMaterialSpends(player), ...pendingMuseumMaterialSpends(player)];
@@ -2151,7 +2152,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
             }
           }
         } catch { /* Missing or damaged settings and pending records remain unknown. */ }
-        json(recommendAccountLineups(profile, config, growthBasis, maxExp)); return;
+        json(recommendAccountLineups(profile, config, growthBasis, maxExp, previewSettings)); return;
       }
       if (['GET /api/account-profile', 'POST /api/account-profile/refresh', 'GET /api/account-profile/refresh-status'].includes(route)) {
         const store = loadStore(), selector = parsed.searchParams.get('account');

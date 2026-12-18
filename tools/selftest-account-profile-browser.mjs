@@ -152,6 +152,7 @@ try {
     saveStore({ version: 1, activeId: 'a', accounts: structuredClone(accounts) });
     const existingSettings = loadAutomationSettings('a');
     existingSettings.settings.heroes.keepExp = 20;
+    existingSettings.settings.resources.allowDiamonds = true;
     saveAutomationSettings('a', existingSettings.settings, { revision: existingSettings.revision });
     const app = createConsole({ port: 0, protocol, resourceUpdates: false });
     const gates = new Set(), routeJobs = new Set(), clients = new Map();
@@ -383,6 +384,16 @@ try {
       await root.getByText(/甲专属船长：42 级 → 50 级/).waitFor();
       assert.equal(posts().length, beforeChoicePosts, '经验上限预览不保存设置');
       assert.equal(gameCount(), beforeChoiceGame, '经验上限预览不读取或操作游戏');
+      const development = root.locator('details').filter({ has: page.locator('summary', { hasText: '查看托管前需要调整什么' }) });
+      if (!(await development.evaluate(node => node.open))) await development.locator('summary').click();
+      await development.getByText(/以下是按当前建议推算的配置变化/).waitFor();
+      assert.match(await development.innerText(), /培养英雄名单：无 → 甲专属船长/);
+      assert.match(await development.innerText(), /累计经验额度的执行保护尚未接入/);
+      assert.match(await development.innerText(), /当前配置允许使用钻石/);
+      assert.match(await development.innerText(), /需先接入逐步执行控制/);
+      assert.match(await development.innerText(), /不会更改设置、阵容或启动托管/);
+      if (width === 320 || width === 1440) await development.screenshot({ path: path.join(output, 'development-preview-' + width + '.png') });
+      assert.equal(posts().length, beforeChoicePosts); assert.equal(gameCount(), beforeChoiceGame);
       const pendingExp = beginOrderMaterialSpend(a.session.player, [{ id: '英雄经验', have: 100, need: 10 }], '测试待确认', { operation: { request: 'HeroLevelUpRequest' } });
       try {
         const pendingAdvice = await page.evaluate(async () => (await fetch('/api/lineup-advice?account=a')).json());

@@ -1,8 +1,9 @@
 import { editorLineupRecommendations } from './lineups.mjs';
 import { recommendHeroLevels } from './hero-growth-advice.mjs';
+import { developmentPreview } from './development-preview.mjs';
 
 // Preview only. Profiles are separately timed observations, not an atomic game snapshot.
-export function recommendAccountLineups(profile, config, growthBasis = null, maxExp = null) {
+export function recommendAccountLineups(profile, config, growthBasis = null, maxExp = null, settingsEntry = null) {
   const snapshot = profile?.snapshot, groups = snapshot?.groups;
   const result = { accountId: profile?.account?.id ?? null, snapshotId: snapshot?.id ?? null,
     revision: snapshot?.revision ?? null, state: 'waiting', message: '', warnings: [], candidates: [] };
@@ -82,7 +83,11 @@ export function recommendAccountLineups(profile, config, growthBasis = null, max
         note: '尚未验证敌方克制和实际战斗表现' });
     }
   }
-  result.candidates = result.candidates.map(candidate => ({ ...candidate, growth: recommendHeroLevels(profile, config, candidate, growthBasis, maxExp) }));
+  result.candidates = result.candidates.map(candidate => {
+    const growth = recommendHeroLevels(profile, config, candidate, growthBasis, maxExp);
+    const proposed = { ...candidate, growth };
+    return { ...proposed, development: developmentPreview(profile, proposed, settingsEntry) };
+  });
   result.growth = result.candidates[0]?.growth ?? recommendHeroLevels(profile, config, null, growthBasis, maxExp);
   result.growthExpiresAt = Number.isFinite(groups.inventory?.expiresAt) ? Math.min(result.expiresAt, groups.inventory.expiresAt) : null;
   result.state = result.candidates.length ? 'ready' : 'no_candidate';
