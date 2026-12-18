@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createDevelopmentBudget } from '../src/development-budget.mjs';
 import { recommendAccountLineups } from '../src/lineup-advice.mjs';
+import { compileDevelopmentSteps } from '../src/development-plan-steps.mjs';
 
 const slots = [[1, 1], [4, 4], [2, 2]];
 const config = { tables: {
@@ -49,4 +54,44 @@ assert.equal(multi.growth.steps[0].heroId, 'a', '首页仍使用首选阵容估�
 const cappedMulti = recommendAccountLineups(multiProfile, multiConfig, { reserve: 0, pending: false, revision: 1 }, 1);
 assert.deepEqual(cappedMulti.candidates.map(candidate => candidate.growth.total), [1, 1], '各候选分别估算，不合并或重复共享预算');
 assert.deepEqual(cappedMulti.candidates.map(candidate => candidate.growth.steps[0].heroId), ['a', 'b']);
+const compileArgs = { profile: multiProfile, candidate: multi.candidates[0], config: multiConfig, settingsRevision: 1 };
+const compiled = compileDevelopmentSteps(compileArgs);
+assert.deepEqual(compiled, [{ heroId: 'a', from: 10, to: 11, exp: 1 }, { heroId: 'a', from: 11, to: 12, exp: 1 }, { heroId: 'b', from: 9, to: 10, exp: 1 }]);
+const staleCompile = structuredClone(multiProfile); staleCompile.snapshot.groups.inventory.expiresAt = Date.now() - 1;
+assert.throws(() => compileDevelopmentSteps({ ...compileArgs, profile: staleCompile }), /过期/);
+assert.throws(() => compileDevelopmentSteps({ ...compileArgs, settingsRevision: 2 }), /版本/);
+const alteredLevel = structuredClone(multiProfile); alteredLevel.snapshot.groups.heroes.data.heroes[0].level++;
+assert.throws(() => compileDevelopmentSteps({ ...compileArgs, profile: alteredLevel }), /等级/);
+const alteredCost = structuredClone(multiConfig); alteredCost.tables.HeroUpgradeCfg.data[10].exp = 2;
+assert.throws(() => compileDevelopmentSteps({ ...compileArgs, config: alteredCost }), /费用|预算/);
+const unsafeBudget = structuredClone(multi.candidates[0]); unsafeBudget.growth.budget = 4;
+assert.throws(() => compileDevelopmentSteps({ ...compileArgs, candidate: unsafeBudget }), /库存|预算/);
+const hugeStock = structuredClone(multiProfile); hugeStock.snapshot.groups.inventory.data.items[0].quantity = '9'.repeat(30);
+assert.throws(() => compileDevelopmentSteps({ ...compileArgs, profile: hugeStock }), /库存/);
+const duplicates = structuredClone(multi.candidates[0]); duplicates.heroes.push(duplicates.heroes[0]);
+assert.throws(() => compileDevelopmentSteps({ ...compileArgs, candidate: duplicates }), /重复/);
+const root = fs.realpathSync(os.tmpdir());
+const temporary = fs.mkdtempSync(path.join(root, 'cw-plan-pipeline-'));
+try {
+  const plan = createDevelopmentBudget('a', 'pipeline', { file: path.join(temporary, 'plan.json') });
+  const proposal = plan.create({ roleKey: '1@2', snapshotId: multiProfile.snapshot.id, snapshotRevision: multiProfile.snapshot.revision,
+    settingsRevision: 1, configVersion: 'cfg-1', ruleVersion: 'rules-1', expiresAt: Math.min(...['heroes', 'lineup', 'inventory'].map(key => multiProfile.snapshot.groups[key].expiresAt)),
+    maxExp: multi.growth.budget, steps: compiled });
+  plan.authorize({ digest: proposal.digest, roleKey: '1@2', snapshotId: multiProfile.snapshot.id, snapshotRevision: multiProfile.snapshot.revision,
+    settingsRevision: 1, configVersion: 'cfg-1', ruleVersion: 'rules-1', consent: true });
+  const scope = { roleKey: '1@2', settingsRevision: 1, configVersion: 'cfg-1', ruleVersion: 'rules-1' };
+  const outOfOrder = compiled.at(-1);
+  assert.throws(() => plan.reserve({ ...scope, id: 'early', heroId: outOfOrder.heroId, level: outOfOrder.from, exp: outOfOrder.exp }), /变化/);
+  for (const [index, step] of compiled.entries()) {
+    const id = 'step-' + index;
+    assert.equal(plan.reserve({ ...scope, id, heroId: step.heroId, level: step.from, exp: step.exp }).sendAllowed, true);
+    plan.confirm({ id, roleKey: '1@2', heroId: step.heroId, from: step.from, to: step.to });
+  }
+  assert.equal(plan.read().basis.maxExp, multi.growth.budget);
+  assert.equal(plan.read().spent, multi.growth.total);
+  assert.equal(plan.read().state, 'completed');
+} finally {
+  assert.equal(path.dirname(temporary), root);
+  fs.rmSync(temporary, { recursive: true, force: true });
+}
 console.log('阵容建议通过：已拥有/解锁/容量、占用排除、稀疏候选、大整数和过期资料');
