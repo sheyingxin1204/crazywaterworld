@@ -32,7 +32,7 @@ function compareLineup(current, proposed, roster) {
 }
 
 // Preview only. Profiles are separately timed observations, not an atomic game snapshot.
-export function recommendAccountLineups(profile, config, growthBasis = null, maxExp = null, settingsEntry = null) {
+export function recommendAccountLineups(profile, config, growthBasis = null, maxExp = null, settingsEntry = null, materialBasis = null) {
   const snapshot = profile?.snapshot, groups = snapshot?.groups;
   const result = { accountId: profile?.account?.id ?? null, snapshotId: snapshot?.id ?? null,
     revision: snapshot?.revision ?? null, ruleVersion: MAINLINE_RANKING_VERSION, state: 'waiting', message: '', warnings: [], candidates: [] };
@@ -199,7 +199,7 @@ export function recommendAccountLineups(profile, config, growthBasis = null, max
     const growth = recommendHeroLevels(profile, config, candidate, growthBasis, maxExp);
     const proposed = { ...candidate, growth };
     const candidateId = lineupCandidateId(proposed);
-    return { ...proposed, skills: recommendHeroSkills(profile, config, candidate), candidateId, comparison: candidateId ? compareLineup(lineup.formation, candidate.formation, roster) : { state: 'unknown' },
+    return { ...proposed, skills: recommendHeroSkills(profile, config, candidate, Date.now(), materialBasis), candidateId, comparison: candidateId ? compareLineup(lineup.formation, candidate.formation, roster) : { state: 'unknown' },
       development: developmentPreview(profile, proposed, settingsEntry) };
   }).filter(candidate => candidate.candidateId !== null);
   result.growth = result.candidates[0]?.growth ?? recommendHeroLevels(profile, config, null, growthBasis, maxExp);

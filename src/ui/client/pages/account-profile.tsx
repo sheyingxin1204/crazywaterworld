@@ -1442,6 +1442,13 @@ function LineupAdvice({
   const skillSteps = rows(skillAdvice.suggestions);
   const skillShortages = rows(skillAdvice.shortages);
   const skillLocks = rows(skillAdvice.locked);
+  const skillPendingWarning = Array.isArray(skillAdvice.warnings)
+    ? skillAdvice.warnings.find(
+        (warning) =>
+          typeof warning === "string" &&
+          (warning.includes("待确认消费") || warning.includes("状态未知")),
+      )
+    : null;
   const development = record(selected?.development);
   const candidateId =
     typeof selected?.candidateId === "string" ? selected.candidateId : "";
@@ -1915,6 +1922,9 @@ function LineupAdvice({
             skillLocks.length > 0) && (
             <section className={styles.adviceGrowth} aria-label="技能材料参考">
               <h3>技能材料参考</h3>
+              {typeof skillPendingWarning === "string" && (
+                <p>{skillPendingWarning}</p>
+              )}
               {skillSteps.length > 0 ? (
                 <p>
                   可核对：{show(skillSteps[0].name)}「
@@ -1961,9 +1971,11 @@ function LineupAdvice({
                 ))}
                 <p>{show(skillAdvice.limitation)}</p>
                 {Array.isArray(skillAdvice.warnings) &&
-                  skillAdvice.warnings.map((warning) => (
-                    <p key={show(warning)}>{show(warning)}</p>
-                  ))}
+                  skillAdvice.warnings
+                    .filter((warning) => warning !== skillPendingWarning)
+                    .map((warning) => (
+                      <p key={show(warning)}>{show(warning)}</p>
+                    ))}
               </details>
             </section>
           )}

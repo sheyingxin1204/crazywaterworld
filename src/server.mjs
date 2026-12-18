@@ -122,7 +122,7 @@ import { reconcileManualProduction } from './manual-production-sync.mjs';
 import { configuredMaterialRecipes, readProductionSnapshot } from './production-snapshot.mjs';
 import { materialTreeRecipes, planProduction } from './production-planning.mjs';
 import { createProductionTiming, watchProductionTimings } from './production-timing.mjs';
-import { captureManualProductionMaterialState, refreshOrderMaterialSpends, pendingOrderMaterialSpends, pendingFarmMaterialSpends, pendingMuseumMaterialSpends } from './order-reservations.mjs';
+import { captureManualProductionMaterialState, refreshOrderMaterialSpends } from './order-reservations.mjs';
 import { createStageTask } from './stages.mjs';
 import { createChallengeRun } from './challenge-automation.mjs';
 import { runAction } from './actions.mjs';
@@ -227,7 +227,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     const profile = accountProfiles.get(account?.id ?? selector);
     let config = null;
     try { config = getConfig({ allowStale: true }); } catch { /* Missing configuration yields no candidates. */ }
-    let growthBasis = null, settingsEntry = null;
+    let growthBasis = null, materialBasis = null, settingsEntry = null;
     try {
       const session = account && sessions.get(account.id), player = session?.player;
       const role = player && exactAutomationId(player.playerId ?? player.id), world = player && exactAutomationId(player.worldId);
@@ -242,14 +242,20 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
           baseRevision: createHash('sha256').update(JSON.stringify([session.loop.tasks, session.loop.rounds, session.loop.everyMs])).digest('hex') };
         settingsEntry = effective;
         const reserve = effective.settings.heroes.keepExp;
-        if (Number.isSafeInteger(reserve) && reserve >= 0) {
-          const pending = [...pendingOrderMaterialSpends(player), ...pendingFarmMaterialSpends(player), ...pendingMuseumMaterialSpends(player)];
-          if (pending.every(item => Array.isArray(item.costs))) growthBasis = { reserve, revision: effective.revision,
-            pending: pending.some(item => item.costs.some(cost => cost.id === '英雄经验')) };
-        }
+        // The legacy unscoped barrier covers all materials, even when its cost
+        // list names a different item. A snapshot may already include a debit,
+        // so do not subtract uncertain amounts or infer available balance.
+        const pending = captureManualProductionMaterialState(player).all;
+        const valid = pending.every(handle => Array.isArray(handle?.costs) && handle.costs.length > 0 &&
+          handle.costs.every(cost => typeof cost?.id === 'string' && cost.id && Number.isSafeInteger(cost.need) && cost.need > 0));
+        const allBlocked = !valid || pending.some(handle => !handle.operation && !handle.farm && !handle.museum);
+        const blockedIds = valid ? [...new Set(pending.flatMap(handle => handle.costs.map(cost => cost.id)))].sort() : [];
+        materialBasis = { allBlocked, blockedIds };
+        if (Number.isSafeInteger(reserve) && reserve >= 0) growthBasis = { reserve, revision: effective.revision,
+          pending: allBlocked || blockedIds.includes('英雄经验'), pendingReason: allBlocked ? 'unknown_scope' : null };
       }
     } catch { /* Missing or damaged settings and pending records remain unknown. */ }
-    const advice = recommendAccountLineups(profile, config, growthBasis, maxExp, settingsEntry);
+    const advice = recommendAccountLineups(profile, config, growthBasis, maxExp, settingsEntry, materialBasis);
     advice.trials = recommendTrialLineups(profile, config, advice, settingsEntry);
     return { profile, config, settingsEntry, growthBasis, advice };
   }

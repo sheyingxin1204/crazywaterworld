@@ -19,7 +19,9 @@ export function recommendHeroLevels(profile, config, candidate, basis = null, ma
   if (!basis || !Number.isSafeInteger(basis.reserve) || basis.reserve < 0 || typeof basis.pending !== 'boolean') {
     result.message = '经验保留量或待确认记录暂不可核对，请检查当前账号设置。'; return result;
   }
-  if (basis.pending) { result.message = '有英雄经验消费尚待确认，请先核对后再估算。'; return result; }
+  if (basis.pending) { result.message = basis.pendingReason === 'unknown_scope'
+    ? '有材料消费尚待确认，影响范围未完全核实，请先核对后再估算。'
+    : '有英雄经验消费尚待确认，请先核对后再估算。'; return result; }
   if (maxExp !== null && (!Number.isSafeInteger(maxExp) || maxExp < 0)) {
     result.message = '经验使用上限无效，请输入非负整数。'; return result;
   }

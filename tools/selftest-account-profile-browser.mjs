@@ -425,10 +425,23 @@ try {
       const skills = root.getByRole('region', { name: '技能材料参考' });
       await skills.getByText(/可核对：甲专属船长「海浪」2 级 → 3 级/).waitFor();
       await skills.locator('summary').click();
-      await skills.getByText(/与等级培养分别估算，材料保留量及其他待确认消耗未计入/).waitFor();
+      await skills.getByText(/与等级培养分别估算。生成建议时已排除本次会话已知待确认材料/).waitFor();
       await skills.getByText(/甲专属船长「航行」：需要 4 星，当前 3 星/).waitFor();
       if (width === 320 || width === 1440) await skills.screenshot({ path: path.join(output, 'skill-advice-' + width + '.png'), animations: 'disabled' });
       await skills.locator('summary').click();
+      const pendingSkillBook = beginOrderMaterialSpend(a.session.player, [{ id: 'iron', have: 5, need: 1 }], '隔离技能材料', { operation: { request: 'HeroSkillLevelUpRequest' } });
+      try {
+        const skillBudget = root.locator('details').filter({ has: page.locator('summary', { hasText: '调整这次预览的经验上限' }) });
+        if (!(await skillBudget.evaluate(node => node.open))) await skillBudget.locator('summary').click();
+        await skillBudget.getByLabel('英雄经验使用上限').fill('1');
+        await skillBudget.getByRole('button', { name: '重新估算' }).click();
+        await root.getByText('相关材料存在待确认消费，核对后再估算。').waitFor();
+      } finally { cancelOrderMaterialSpend(pendingSkillBook); }
+      const skillBudget = root.locator('details').filter({ has: page.locator('summary', { hasText: '调整这次预览的经验上限' }) });
+      if (!(await skillBudget.evaluate(node => node.open))) await skillBudget.locator('summary').click();
+      await skillBudget.getByLabel('英雄经验使用上限').fill('');
+      await skillBudget.getByRole('button', { name: '重新估算' }).click();
+      await root.getByRole('region', { name: '技能材料参考' }).getByText(/可核对：甲专属船长「海浪」/).waitFor();
       assert.match(await root.innerText(), /读取时的经验保留量：20/);
       const beforeChoicePosts = posts().length, beforeChoiceGame = gameCount();
       const alternate = root.locator('details').filter({ has: page.locator('summary', { hasText: '备用搭配' }) });

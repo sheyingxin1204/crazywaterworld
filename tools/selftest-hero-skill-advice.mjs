@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { recommendHeroSkills } from '../src/hero-skill-advice.mjs';
+import { recommendHeroSkills as recommendWithBasis } from '../src/hero-skill-advice.mjs';
+const recommendHeroSkills = (profile, config, candidate, now) => recommendWithBasis(profile, config, candidate, now, { allBlocked: false, blockedIds: [] });
 const now = Date.now(), group = data => ({ status: 'fresh', expiresAt: now + 60000, data });
 const profile = { snapshot: { groups: {
   heroes: group({ heroes: [{ heroId: 'a', name: '甲', star: 1, skillLevels: [1, 1] }, { heroId: 'b', name: '乙', star: 2, skillLevels: [1, 1] }] }),
@@ -19,7 +20,7 @@ assert.deepEqual(view.suggestions.map(step => [step.heroId, step.slot, step.skil
 assert.deepEqual(view.shortages.map(step => [step.heroId, step.slot, step.missing]), [['b', 1, '1']]);
 assert.deepEqual(view.locked.map(step => [step.heroId, step.skillName, step.currentStar, step.neededStar]), [['a', '守护', 1, 2]]);
 assert.equal(view.suggestions[1].available, '2', '技能共享库存，不能重复使用同一批材料');
-assert.match(view.limitation, /分别估算/); assert.match(view.limitation, /待确认消耗/);
+assert.match(view.limitation, /分别估算/); assert.match(view.limitation, /待确认材料/);
 assert.equal(JSON.stringify({ profile, config, candidate }), before, '估算不得修改资料或配置');
 const stale = structuredClone(profile); stale.snapshot.groups.inventory.expiresAt = now;
 assert.equal(recommendHeroSkills(stale, config, candidate, now).state, 'waiting');
@@ -45,4 +46,15 @@ assert.match(recommendHeroSkills(profile, nullHero, candidate, now).message, /�
 const noCost = structuredClone(config); noCost.tables.HeroSkillUpCfg.data[0].costArr[0] = ['book', -1];
 assert(!recommendHeroSkills(profile, noCost, candidate, now).suggestions.some(step => step.slot === 1));
 assert.equal(recommendHeroSkills(profile, config, { heroes: [{ heroId: 'a' }, { heroId: 'a' }] }, now).state, 'waiting');
+const noBasis = recommendWithBasis(profile, config, candidate, now);
+assert.equal(noBasis.suggestions.length, 0); assert(noBasis.warnings.some(text => text.includes('状态未知')));
+assert.match(noBasis.limitation, /待确认材料状态未知/); assert.doesNotMatch(noBasis.limitation, /已排除/);
+const allBlocked = recommendWithBasis(profile, config, candidate, now, { allBlocked: true, blockedIds: [] });
+assert.equal(allBlocked.suggestions.length, 0); assert.equal(allBlocked.shortages.length, 0);
+const mixedConfig = structuredClone(config); mixedConfig.tables.HeroCfg.data[1].quality = 'RED';
+mixedConfig.tables.HeroSkillUpCfg.data.push({ quality: 'RED', level: 2, costArr: [['scroll', 1], ['scroll', 1]] });
+const mixedProfile = structuredClone(profile); mixedProfile.snapshot.groups.inventory.data.items.push({ itemId: 'scroll', quantity: '2' });
+const partial = recommendWithBasis(mixedProfile, mixedConfig, candidate, now, { allBlocked: false, blockedIds: ['book'] });
+assert(partial.suggestions.every(step => step.heroId === 'b' && step.itemId === 'scroll'));
+assert(partial.warnings.some(text => text.includes('待确认消费')));
 console.log('技能材料建议通过：星级、逐项成本、共享库存、大整数、未知和过期');

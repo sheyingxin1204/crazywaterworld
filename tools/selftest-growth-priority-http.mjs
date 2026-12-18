@@ -32,6 +32,7 @@ const { saveStore } = await import('../src/accounts.mjs');
 const { defaultSettings, saveAutomationSettings, loadAutomationSettings } = await import('../src/automation-settings.mjs');
 const { createDevelopmentApplication } = await import('../src/development-application.mjs');
 const { giftCodeStatus } = await import('../src/gift-codes.mjs');
+const { beginOrderMaterialSpend, cancelOrderMaterialSpend } = await import('../src/order-reservations.mjs');
 const { getConfig } = await import('../src/config.mjs');
 getConfig({ allowStale: true }).version = 'fixture-config-v1';
 const { createConsole } = await import('../src/server.mjs');
@@ -88,6 +89,25 @@ try {
   assert.deepEqual(candidate.skills.shortages.map(step => [step.heroId, step.missing]), [['low', '1']]);
   assert.deepEqual(candidate.growth.priority.heroIds, ['low', 'high']); assert.match(candidate.growth.priority.reason, /低等级队员.*等级最低/);
   assert.deepEqual(candidate.growth.steps.map(step => [step.heroId, step.from, step.to, step.exp]), [['low', 1, 3, 20]]);
+  const scopedPending = beginOrderMaterialSpend(player, [{ id: 'book', have: 3, need: 1 }], '隔离技能书', { operation: { request: 'HeroSkillLevelUpRequest' } });
+  try {
+    const blocked = await api('lineup-advice');
+    assert.equal(blocked.body.candidates[0].skills.suggestions.length, 0);
+    assert(blocked.body.candidates[0].skills.warnings.some(message => message.includes('待确认消费')));
+    assert.equal(blocked.body.candidates[0].growth.state, 'ready', '已知技能书占用不应阻止无关经验估算');
+  } finally { cancelOrderMaterialSpend(scopedPending); }
+  const unscopedPending = beginOrderMaterialSpend(player, [{ id: 'book', have: 3, need: 1 }], '隔离旧记录');
+  try {
+    const blocked = await api('lineup-advice');
+    assert.equal(blocked.body.candidates[0].skills.suggestions.length, 0);
+    assert.equal(blocked.body.candidates[0].growth.state, 'waiting');
+    assert.match(blocked.body.candidates[0].growth.message, /影响范围未完全核实/);
+    const blockedPlan = await api('development-plans/preview', { candidateId: candidate.candidateId, snapshotId: advice.body.snapshotId,
+      snapshotRevision: advice.body.revision, settingsRevision: candidate.development.settingsRevision, settingsToken: candidate.development.settingsToken, maxExp: null });
+    assert.equal(blockedPlan.status, 409); assert.equal(blockedPlan.body.code, 'budget_unavailable', '未知范围扣款不得生成可确认的预算预览');
+  } finally { cancelOrderMaterialSpend(unscopedPending); }
+  const releasedAdvice = await api('lineup-advice');
+  assert.equal(releasedAdvice.body.candidates[0].skills.suggestions.length, 1);
   const request = { candidateId: candidate.candidateId, snapshotId: advice.body.snapshotId, snapshotRevision: advice.body.revision,
     settingsRevision: candidate.development.settingsRevision, settingsToken: candidate.development.settingsToken, maxExp: null };
   const preview = await api('development-plans/preview', request); assert.equal(preview.status, 200, JSON.stringify(preview.body));
