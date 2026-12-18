@@ -1,4 +1,4 @@
-// Durable plan-local experience budget. This module does not connect to the game,
+// Durable account-scoped experience budgets. This module does not connect to the game,
 // save automation settings, or start execution. Callers must verify live evidence.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,7 +18,7 @@ const digest = basis => createHash('sha256').update(JSON.stringify(basis)).diges
 export function developmentBudgetFile(accountId, planId) {
   accountKey(accountId);
   if (!operationId(planId)) throw new Error('方案标识不合法');
-  const name = createHash('sha256').update(accountId).update('\0').update(planId).digest('hex');
+  const name = createHash('sha256').update(accountId).digest('hex');
   return path.join(dataDirectory(), 'development-plans', name + '.json');
 }
 
@@ -44,7 +44,7 @@ function checkBasis(basis) {
 function checkRecord(record, accountId, planId) {
   if (!plain(record) || record.version !== 1 || !plain(record.basis) || record.basis.accountId !== accountId || record.basis.planId !== planId) throw new Error('方案记录损坏或不属于当前账号');
   checkBasis(record.basis);
-  if (record.digest !== digest(record.basis) || !['draft', 'authorized', 'completed'].includes(record.state) ||
+  if (record.digest !== digest(record.basis) || !['draft', 'authorized', 'paused', 'stopping', 'stopped', 'completed'].includes(record.state) ||
       !natural(record.revision) || !natural(record.cursor) || record.cursor > record.basis.steps.length || !natural(record.spent) ||
       !Array.isArray(record.history) || record.history.length > 10000 ||
       (record.state === 'draft' ? record.authorizedAt !== null : !natural(record.authorizedAt) || record.authorizedAt >= record.basis.expiresAt)) throw new Error('方案记录损坏，已停止执行');
@@ -57,32 +57,66 @@ function checkRecord(record, accountId, planId) {
   const ids = new Set();
   for (const item of record.history) {
     if (!plain(item) || !operationId(item.id) || ids.has(item.id) || !natural(item.index) || item.index >= record.basis.steps.length ||
-        !['confirmed', 'not_sent'].includes(item.result) || !natural(item.at)) throw new Error('方案操作记录损坏');
+        !['confirmed', 'not_sent', 'rejected'].includes(item.result) || !natural(item.at)) throw new Error('方案操作记录损坏');
     ids.add(item.id);
     if (item.index !== confirmed) throw new Error('方案执行顺序不一致');
     if (item.result === 'confirmed') confirmed++;
   }
   if (confirmed !== record.cursor) throw new Error('方案确认记录与进度不一致');
   if (record.pending !== null && (!plain(record.pending) || !operationId(record.pending.id) || ids.has(record.pending.id) ||
-      record.state !== 'authorized' || record.pending.index !== record.cursor || !natural(record.pending.at))) throw new Error('方案待确认记录损坏');
+      !['authorized', 'paused', 'stopping'].includes(record.state) || record.pending.index !== record.cursor || !natural(record.pending.at))) throw new Error('方案待确认记录损坏');
+  if (record.state === 'stopping' && record.pending === null) throw new Error('停止中的方案缺少待确认操作');
   return record;
 }
 
-// The caller chooses a fresh plan id. Missing or corrupted existing files are
-// never reconstructed by reads or execution; only explicit creation makes one.
+// An account's plans and active-plan gate share one atomic file. The separate
+// initialization anchor makes a missing account file fail closed after creation.
 export function createDevelopmentBudget(accountId, planId, { file = developmentBudgetFile(accountId, planId), now = Date.now } = {}) {
   accountKey(accountId);
-  if (!operationId(planId)) throw new Error('方案标识不合法');
+  if (!operationId(planId) || ['__proto__', 'prototype', 'constructor'].includes(planId)) throw new Error('方案标识不合法');
   const time = () => { const value = now(); if (!natural(value)) throw new Error('系统时间不可用，已停止操作'); return value; };
+  const anchorFile = file + '.initialized';
+  const owner = createHash('sha256').update(accountId).digest('hex');
+  const load = (initialize = false) => {
+    const marker = readJson(anchorFile, null);
+    const exists = fs.existsSync(file);
+    if (!exists) {
+      if (marker !== null || fs.existsSync(anchorFile)) throw new Error('方案账本缺失，已停止执行');
+      if (!initialize) throw new Error('方案记录不存在，已停止执行');
+      // Write the anchor first. A crash before the account file is saved blocks
+      // future creation rather than forgetting a potentially authorized plan.
+      atomicJson(anchorFile, { version: 1, owner });
+      return { version: 2, accountId, activePlanId: null, plans: {} };
+    }
+    if (!plain(marker) || marker.version !== 1 || marker.owner !== owner) throw new Error('方案账本初始化记录缺失或损坏');
+    return validateStore(readJson(file, null));
+  };
+  const validateStore = store => {
+    if (!plain(store) || store.version !== 2 || store.accountId !== accountId || !plain(store.plans) ||
+        !(store.activePlanId === null || operationId(store.activePlanId))) throw new Error('方案账本损坏或不属于当前账号');
+    let active = null;
+    for (const [id, value] of Object.entries(store.plans)) {
+      if (!operationId(id) || ['__proto__', 'prototype', 'constructor'].includes(id)) throw new Error('方案标识不合法');
+      const record = checkRecord(value, accountId, id);
+      if (['authorized', 'paused', 'stopping'].includes(record.state)) {
+        if (active !== null) throw new Error('多个方案同时运行，已停止执行');
+        active = id;
+      }
+    }
+    if (store.activePlanId !== active) throw new Error('方案运行状态不一致，已停止执行');
+    return store;
+  };
   const read = () => {
-    const record = readJson(file, null);
-    if (record === null) throw new Error('方案记录不存在，已停止执行');
-    return checkRecord(record, accountId, planId);
+    const store = load();
+    if (!Object.hasOwn(store.plans, planId)) throw new Error('方案记录不存在，已停止执行');
+    return store.plans[planId];
   };
   const update = action => withFileLock(file, () => {
-    const record = read();
-    const result = action(record);
-    if (result.changed) { record.revision++; checkRecord(record, accountId, planId); atomicJson(file, record); }
+    const store = load();
+    if (!Object.hasOwn(store.plans, planId)) throw new Error('方案记录不存在，已停止执行');
+    const record = store.plans[planId];
+    const result = action(record, store);
+    if (result.changed) { record.revision++; validateStore(store); atomicJson(file, store); }
     return clone(result.value ?? record);
   });
   return {
@@ -91,9 +125,12 @@ export function createDevelopmentBudget(accountId, planId, { file = developmentB
       checkBasis(basis);
       if (expiresAt <= time()) throw new Error('资料已过期，请重新生成方案');
       return withFileLock(file, () => {
-        if (fs.existsSync(file)) throw new Error('方案记录已存在，不能覆盖');
+        const store = load(true);
+        if (Object.hasOwn(store.plans, planId)) throw new Error('方案记录已存在，不能覆盖');
+        if (Object.keys(store.plans).length >= 1000) throw new Error('方案记录数量已达上限');
         const record = { version: 1, basis, digest: digest(basis), state: 'draft', revision: 0, authorizedAt: null, cursor: 0, spent: 0, pending: null, history: [] };
-        checkRecord(record, accountId, planId); atomicJson(file, record); return clone(record);
+        checkRecord(record, accountId, planId);
+        store.plans[planId] = record; validateStore(store); atomicJson(file, store); return clone(record);
       });
     },
     read() { return clone(read()); },
@@ -105,14 +142,15 @@ export function createDevelopmentBudget(accountId, planId, { file = developmentB
         steps: record.basis.steps.length, awaitingConfirmation: record.pending !== null };
     },
     authorize({ digest: expectedDigest, roleKey, snapshotId, snapshotRevision, settingsRevision, configVersion, ruleVersion, consent }) {
-      return update(record => {
+      return update((record, store) => {
         const basis = record.basis, approvedAt = time();
         if (consent !== true || expectedDigest !== record.digest || roleKey !== basis.roleKey || snapshotId !== basis.snapshotId ||
             snapshotRevision !== basis.snapshotRevision || settingsRevision !== basis.settingsRevision || configVersion !== basis.configVersion ||
             ruleVersion !== basis.ruleVersion || approvedAt >= basis.expiresAt) throw new Error('方案身份、版本或有效期已变化，请重新预览');
         if (record.state === 'authorized') return { changed: false };
-        if (record.state !== 'draft') throw new Error('方案已完成，不能重复确认');
-        record.state = 'authorized'; record.authorizedAt = approvedAt; return { changed: true };
+        if (record.state !== 'draft') throw new Error('方案已结束或暂停，不能重复确认');
+        if (store.activePlanId !== null) throw new Error('已有方案运行或等待确认，请先处理原方案');
+        record.state = 'authorized'; record.authorizedAt = approvedAt; store.activePlanId = planId; return { changed: true };
       });
     },
     reserve({ id, roleKey, settingsRevision, configVersion, ruleVersion, heroId, level, exp }) {
@@ -131,7 +169,7 @@ export function createDevelopmentBudget(accountId, planId, { file = developmentB
       });
     },
     confirm({ id, roleKey, heroId, from, to }) {
-      return update(record => {
+      return update((record, store) => {
         if (roleKey !== record.basis.roleKey) throw new Error('角色已变化，保留待确认记录');
         const previous = record.history.find(item => item.id === id && item.result === 'confirmed');
         if (previous) {
@@ -143,18 +181,68 @@ export function createDevelopmentBudget(accountId, planId, { file = developmentB
         if (!pending || pending.id !== id || !step || heroId !== step.heroId || from !== step.from || to !== step.to) throw new Error('回读结果不足以确认，保留待确认记录');
         record.history.push({ id, index: pending.index, result: 'confirmed', at: time() });
         record.pending = null; record.cursor++; record.spent += step.exp;
-        if (record.cursor === record.basis.steps.length) record.state = 'completed';
+        if (record.cursor === record.basis.steps.length) { record.state = 'completed'; store.activePlanId = null; }
+        else if (record.state === 'stopping') { record.state = 'stopped'; store.activePlanId = null; }
+        return { changed: true };
+      });
+    },
+    // Rejection must be verified against this request by the execution layer.
+    reject({ id, roleKey, heroId, from, to, rejected }) {
+      return update((record, store) => {
+        if (rejected !== true || roleKey !== record.basis.roleKey) throw new Error('拒绝结果未确认，保留待确认记录');
+        const previous = record.history.find(item => item.id === id && item.result === 'rejected');
+        if (previous) {
+          const step = record.basis.steps[previous.index];
+          if (heroId !== step.heroId || from !== step.from || to !== step.to) throw new Error('拒绝结果与已记录操作不一致');
+          return { changed: false };
+        }
+        const pending = record.pending, step = record.basis.steps[record.cursor];
+        if (!pending || pending.id !== id || !step || heroId !== step.heroId || from !== step.from || to !== step.to) throw new Error('拒绝结果不足以确认，保留待确认记录');
+        record.history.push({ id, index: pending.index, result: 'rejected', at: time() });
+        record.pending = null;
+        if (record.state === 'stopping') { record.state = 'stopped'; store.activePlanId = null; }
         return { changed: true };
       });
     },
     cancelUnsent({ id, notSent }) {
-      return update(record => {
+      return update((record, store) => {
         if (notSent !== true) throw new Error('无法证明未发送，保留待确认记录');
         if (record.history.some(item => item.id === id && item.result === 'not_sent')) return { changed: false };
         const pending = record.pending;
         if (!pending || pending.id !== id) throw new Error('待确认操作已变化');
         record.history.push({ id, index: pending.index, result: 'not_sent', at: time() });
-        record.pending = null; return { changed: true };
+        record.pending = null;
+        if (record.state === 'stopping') { record.state = 'stopped'; store.activePlanId = null; }
+        return { changed: true };
+      });
+    },
+    pause() {
+      return update(record => {
+        if (record.state === 'paused') return { changed: false };
+        if (record.state !== 'authorized') throw new Error('当前方案不能暂停');
+        record.state = 'paused'; return { changed: true };
+      });
+    },
+    // Callers must first recheck the live session, inventory and any external
+    // pending operations. This internal method is not a user-facing endpoint.
+    resume({ consent, roleKey, settingsRevision, configVersion, ruleVersion }) {
+      return update(record => {
+        if (consent !== true || roleKey !== record.basis.roleKey || settingsRevision !== record.basis.settingsRevision ||
+            configVersion !== record.basis.configVersion || ruleVersion !== record.basis.ruleVersion) throw new Error('角色、设置或规则已变化，请重新核对');
+        if (record.pending) throw new Error('操作结果待确认，不能恢复');
+        if (record.state === 'authorized') return { changed: false };
+        if (record.state !== 'paused') throw new Error('当前方案不能恢复');
+        record.state = 'authorized'; return { changed: true };
+      });
+    },
+    stop({ consent }) {
+      return update((record, store) => {
+        if (consent !== true) throw new Error('停止方案需要明确确认');
+        if (['stopping', 'stopped', 'completed'].includes(record.state)) return { changed: false };
+        if (!['authorized', 'paused'].includes(record.state)) throw new Error('当前方案不能停止');
+        if (record.pending) record.state = 'stopping';
+        else { record.state = 'stopped'; store.activePlanId = null; }
+        return { changed: true };
       });
     },
   };
