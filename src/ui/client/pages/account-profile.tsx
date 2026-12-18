@@ -44,6 +44,7 @@ const titles: Record<ProfileGroupId, string> = {
   base: "基地",
   fleets: "舰队",
   collections: "藏品",
+  museum: "博物馆",
   inventory: "库存",
   progression: "主线与已知进度",
 };
@@ -615,6 +616,27 @@ function GroupDetails({
         />
       </>
     );
+  if (id === "museum")
+    return (
+      <>
+        <p>探险结束时间来自游戏记录，到时仍需核对结算结果。</p>
+        <DataTable
+          title="博物馆探险"
+          headings={["关卡", "进度", "探险英雄", "结束时间"]}
+          data={rows(data.stages).map((stage) => ({
+            key: show(stage.stageId),
+            cells: [
+              show(stage.stageId),
+              show(stage.progress),
+              stage.expedition === null
+                ? "未返回探险"
+                : scalars(record(stage.expedition).heroIds),
+              gameSeconds(record(stage.expedition).endTime),
+            ],
+          }))}
+        />
+      </>
+    );
   if (id === "inventory")
     return (
       <>
@@ -822,7 +844,7 @@ function ProfileView({ account, scope }: { account: string; scope: string }) {
             <h2>只读账号资料</h2>
           </CardTitle>
           <CardDescription>
-            {model?.account?.label ?? "当前账号"} · 本批接入 10 组，能力目录其余
+            {model?.account?.label ?? "当前账号"} · 本批接入 11 组，能力目录其余
             11 组尚未接入
           </CardDescription>
         </CardHeader>
@@ -877,7 +899,7 @@ function ProfileView({ account, scope }: { account: string; scope: string }) {
             {pending && !model && <p>正在查看资料缓存…</p>}
             {model && (
               <p>
-                有资料 {hasData} / 10 组 · 有效期内{" "}
+                有资料 {hasData} / 11 组 · 有效期内{" "}
                 {statuses.filter((status) => status === "fresh").length} 组 ·
                 失败 {statuses.filter((status) => status === "failed").length}{" "}
                 组

@@ -71,7 +71,17 @@ const replies = {
       { buildingId: "1远征船", state: 1, durability: 100, maxDura: 200 },
     ],
   },
-  OnWaterRequest: { building: [{ buildingId: "1农田", level: 3 }] },
+  MuseumInfoRequest: { exploreStages: [{ stageId: 1, progress: 2 }] },
+  OnWaterRequest: {
+    building: [
+      {
+        buildingId: "1博物馆",
+        level: 3,
+        buildStartTime: 0,
+        buildFinishTime: 0,
+      },
+    ],
+  },
   EquipsRequest: {
     equip: [
       { uid: "9007199254741001", equipId: "test-gear", level: 3, star: 1 },
@@ -108,6 +118,9 @@ const config = {
         { moduleId: "世界", playerLevel: 20 },
         { moduleId: "藏品", playerLevel: 20 },
       ],
+    },
+    BuildingUnlockCfg: {
+      data: [{ buildingType: "博物馆", buildingId: "1博物馆" }],
     },
     HeroCfg: {
       data: [
@@ -192,7 +205,7 @@ try {
     await service.drain(account.id);
     complete = parse(service.get(account.id));
     assert.equal(complete.task.status, "completed");
-    assert.equal(complete.task.completed, 10);
+    assert.equal(complete.task.completed, 11);
     assert.equal(complete.identity.playerId, uid);
     assert.equal(complete.identity.loginWorldId, "0");
     assert.equal(complete.snapshot.groups.identity.readAt, observedAt);
@@ -217,7 +230,7 @@ try {
       2001,
     );
     assert.equal(complete.snapshot.groups.identity.data.vipLevel, 0);
-    assert.equal(requests.length, 12);
+    assert.equal(requests.length, 14);
   });
   await test("拒绝跨账号、角色、代次、损坏任务和伪fresh，而不是默认为0", () => {
     const invalid = (mutate) => {

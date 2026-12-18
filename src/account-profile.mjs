@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 
-export const PROFILE_GROUPS = Object.freeze(['identity', 'heroes', 'lineup', 'pets', 'equipment', 'base', 'fleets', 'collections', 'inventory', 'progression']);
+export const PROFILE_GROUPS = Object.freeze(['identity', 'heroes', 'lineup', 'pets', 'equipment', 'base', 'fleets', 'collections', 'museum', 'inventory', 'progression']);
 export const PROFILE_TTL_MS = 60_000;
 export const PROFILE_REFRESH_INTERVAL_MS = 2_000;
 // Explicit pure reads only: game.mjs ENTRY_QUERIES, saved-lineups.mjs
@@ -14,6 +14,7 @@ export const PROFILE_READ_REQUESTS = Object.freeze({
   OnWaterRequest: 'OnWaterResponse',
   MyFleetsRequest: 'MyFleetsResponse',
   AllAntiqueRequest: 'AllAntiqueResponse',
+  MuseumInfoRequest: 'MuseumInfoResponse',
   AllItemRequest: 'AllItemResponse',
   AllResourceRequest: 'AllResourceResponse',
   MainTaskInfoRequest: 'MainTaskInfoResponse',
@@ -22,7 +23,7 @@ export const PROFILE_READ_REQUESTS = Object.freeze({
 const GROUP_REQUESTS = Object.freeze({
   identity: [], heroes: ['AllHeroRequest'],
   lineup: ['GetFormationRequest', 'MyFormationPresetRequest'],
-  pets: ['AllPetRequest'], equipment: ['EquipsRequest'], base: ['OnWaterRequest'], fleets: ['MyFleetsRequest'], collections: ['AllAntiqueRequest'],
+  pets: ['AllPetRequest'], equipment: ['EquipsRequest'], base: ['OnWaterRequest'], fleets: ['MyFleetsRequest'], collections: ['AllAntiqueRequest'], museum: ['OnWaterRequest'],
   inventory: ['AllItemRequest', 'AllResourceRequest'],
   progression: ['MainTaskInfoRequest'],
 });
@@ -244,6 +245,21 @@ function projectCollections(reply, config, observedAt) {
   }), item => item.id);
   return { count: antiques.length, antiques, suits, masterLevel: number(ownField(reply, 'masterLv')), source: 'game', observedAt };
 }
+function projectMuseum(reply, observedAt) {
+  const stages = unique(list(ownField(reply, 'exploreStages')).map(stage => {
+    const stageId = number(ownField(stage, 'stageId'));
+    if (stageId === null || stageId === 0) throw invalid();
+    const expedition = ownField(stage, 'expedition');
+    const heroes = ownField(expedition, 'heroIds');
+    return { stageId, progress: number(ownField(stage, 'progress')),
+      expedition: expedition == null ? null : {
+        heroIds: heroes == null ? null : unique(list(heroes, 100).map(identifier), id => id),
+        startTime: profileInteger(ownField(expedition, 'startTime'), { zero: true }),
+        endTime: profileInteger(ownField(expedition, 'endTime'), { zero: true }),
+      } };
+  }), stage => stage.stageId);
+  return { stages, source: 'game', observedAt };
+}
 function projectInventory(itemsReply, resourcesReply, config, observedAt) {
   // Existing game.mjs reads AllItemResponse.items[].num and AllResourceResponse.list[].amount.
   const items = unique(list(ownField(itemsReply, 'items')).map(item => {
@@ -452,6 +468,20 @@ export function createAccountProfile({ getContext, schedule, now = Date.now, ttl
         throw new ProfileError('collections_locked', '藏品在 ' + requiredLevel + ' 级开放', { status: 'locked' });
       const reply = await request('AllAntiqueRequest'), readAt = now();
       return { data: projectCollections(reply, context.config, readAt), readAt, kind: 'game' };
+    }
+    if (key === 'museum') {
+      const buildings = rows(context.config, 'BuildingUnlockCfg').filter(row => row.buildingType === '博物馆');
+      if (!buildings.length || buildings.some(row => typeof row.buildingId !== 'string' || !row.buildingId))
+        throw new ProfileError('museum_unlock_unknown', '无法确认博物馆建筑配置', { status: 'unsupported' });
+      const water = await request('OnWaterRequest');
+      const owned = list(ownField(water, 'building')).filter(row => buildings.some(item => item.buildingId === ownField(row, 'buildingId')));
+      if (new Set(owned.map(row => ownField(row, 'buildingId'))).size !== owned.length) throw invalid();
+      if (owned.some(row => number(ownField(row, 'level')) === null || ownField(row, 'buildStartTime') == null || ownField(row, 'buildFinishTime') == null))
+        throw new ProfileError('museum_building_unknown', '博物馆建筑状态未完整返回', { status: 'unsupported' });
+      if (!owned.some(row => number(ownField(row, 'level')) > 0 && number(ownField(row, 'buildStartTime')) === 0 && number(ownField(row, 'buildFinishTime')) === 0))
+        throw new ProfileError('museum_locked', '博物馆尚未建成或仍在施工', { status: 'locked' });
+      const reply = await request('MuseumInfoRequest'), readAt = now();
+      return { data: projectMuseum(reply, readAt), readAt, kind: 'game' };
     }
     if (key === 'inventory') {
       const items = await request('AllItemRequest'), resources = await request('AllResourceRequest'), readAt = now();
