@@ -2127,6 +2127,11 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
         return;
       }
       if (route === 'GET /api/lineup-advice') {
+        const limits = parsed.searchParams.getAll('maxExp');
+        if (limits.length > 1 || (limits.length && (!/^(0|[1-9]\d*)$/.test(limits[0]) || !Number.isSafeInteger(Number(limits[0]))))) {
+          json({ error: '经验使用上限必须是安全范围内的非负整数' }, 400); return;
+        }
+        const maxExp = limits.length ? Number(limits[0]) : null;
         const store = loadStore(), selector = parsed.searchParams.get('account');
         const account = parsed.searchParams.has('account') ? store.accounts.find(row => row.id === selector) : pickAccount(store);
         const profile = accountProfiles.get(account?.id ?? selector);
@@ -2146,7 +2151,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
             }
           }
         } catch { /* Missing or damaged settings and pending records remain unknown. */ }
-        json(recommendAccountLineups(profile, config, growthBasis)); return;
+        json(recommendAccountLineups(profile, config, growthBasis, maxExp)); return;
       }
       if (['GET /api/account-profile', 'POST /api/account-profile/refresh', 'GET /api/account-profile/refresh-status'].includes(route)) {
         const store = loadStore(), selector = parsed.searchParams.get('account');

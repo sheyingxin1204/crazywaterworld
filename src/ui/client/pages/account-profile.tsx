@@ -1087,12 +1087,18 @@ function LineupAdvice({
     null,
   );
   const [error, setError] = useState("");
+  const [maxExp, setMaxExp] = useState<number | null>(null);
+  const [draftExp, setDraftExp] = useState("");
+  const [limitError, setLimitError] = useState("");
   useEffect(() => {
     const controller = new AbortController();
     setAdvice(null);
-    setSelectedFormation(null);
     setError("");
-    createAccountRequest(account)("/api/lineup-advice", {
+    const route =
+      maxExp === null
+        ? "/api/lineup-advice"
+        : `/api/lineup-advice?maxExp=${maxExp}`;
+    createAccountRequest(account)(route, {
       signal: controller.signal,
     })
       .then((value) => {
@@ -1116,7 +1122,7 @@ function LineupAdvice({
           setError("阵容建议暂时无法读取，请稍后重试。");
       });
     return () => controller.abort();
-  }, [account, snapshotId, revision]);
+  }, [account, snapshotId, revision, maxExp]);
   const candidates = rows(advice?.candidates);
   const selected =
     candidates.find(
@@ -1199,19 +1205,61 @@ function LineupAdvice({
                 {isRecord(growth.shortage) && (
                   <p>
                     下一步：{show(record(growth.shortage).name)} 升至{" "}
-                    {show(record(growth.shortage).nextLevel)}{" "}
-                    级，在当前保留量下还需{" "}
-                    {show(record(growth.shortage).needed)} 英雄经验。
+                    {show(record(growth.shortage).nextLevel)} 级，
+                    {growth.budgetLimited
+                      ? "在本次预览上限内"
+                      : "在当前保留量下"}
+                    还需 {show(record(growth.shortage).needed)} 英雄经验。
                   </p>
                 )}
                 {(growth.state === "ready" ||
                   growth.state === "waiting_materials") && (
                   <p>
-                    读取时的经验保留量：{show(growth.reserve)}
+                    可用于本次预览：{show(growth.budget)} 英雄经验，预计消耗{" "}
+                    {show(growth.total)}。 读取时的经验保留量：
+                    {show(growth.reserve)}
                     。库存和消费可能变化，执行前需重新核对。
                   </p>
                 )}
               </>
+            )}
+            {inventoryFresh && (
+              <details className={styles.adviceNotes}>
+                <summary>调整这次预览的经验上限</summary>
+                <p>
+                  只影响本次预估，不修改已有保留量或自动化设置。留空按当前可用经验估算。
+                </p>
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const value = draftExp.trim();
+                    if (
+                      value &&
+                      (!/^(0|[1-9]\d*)$/.test(value) ||
+                        !Number.isSafeInteger(Number(value)))
+                    ) {
+                      setLimitError("请输入安全范围内的非负整数，或留空。");
+                      return;
+                    }
+                    setLimitError("");
+                    setMaxExp(value ? Number(value) : null);
+                  }}
+                >
+                  <label>
+                    英雄经验使用上限{" "}
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={draftExp}
+                      onChange={(event) => setDraftExp(event.target.value)}
+                    />
+                  </label>{" "}
+                  <Button type="submit" variant="outline">
+                    重新估算
+                  </Button>
+                  {limitError && <p role="alert">{limitError}</p>}
+                </form>
+              </details>
             )}
           </section>
         )}
@@ -1375,6 +1423,7 @@ function ProfileView({ account, scope }: { account: string; scope: string }) {
         (profileStatus(groups?.heroes, clock) === "fresh" &&
         profileStatus(groups?.lineup, clock) === "fresh" ? (
           <LineupAdvice
+            key={`${account}:${model.snapshot.id}:${model.snapshot.revision}`}
             account={account}
             snapshotId={model.snapshot.id}
             revision={model.snapshot.revision}

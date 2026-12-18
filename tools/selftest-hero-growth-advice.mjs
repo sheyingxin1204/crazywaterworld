@@ -20,6 +20,18 @@ assert(view.warnings.some(warning => warning.includes('读取时的配置保留�
 const reserved = recommendHeroLevels(profile, config, candidate, { reserve: 2, revision: 6, pending: false });
 assert.equal(reserved.total, 0); assert.equal(reserved.reserve, 2);
 assert.deepEqual(reserved.shortage, { heroId: 'a', name: '甲', nextLevel: 2, needed: 1 });
+const capped = recommendHeroLevels(profile, config, candidate, basis, 2);
+assert.equal(capped.budget, 2); assert.equal(capped.total, 2); assert.equal(capped.budgetLimited, true);
+assert.deepEqual(capped.steps.map(step => [step.heroId, step.to]), [['a', 2]]);
+assert.deepEqual(capped.shortage, { heroId: 'a', name: '甲', nextLevel: 3, needed: 2 });
+const zero = recommendHeroLevels(profile, config, candidate, basis, 0);
+assert.equal(zero.total, 0); assert.equal(zero.budget, 0); assert.match(zero.message, /上限不足/);
+const largeCap = recommendHeroLevels(profile, config, candidate, { ...basis, reserve: 2 }, 99);
+assert.equal(largeCap.budget, 1); assert.equal(largeCap.budgetLimited, false); assert.equal(largeCap.total, 0);
+for (const invalid of [-1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1, '1']) {
+  assert.match(recommendHeroLevels(profile, config, candidate, basis, invalid).message, /上限无效/);
+}
+assert.match(recommendHeroLevels(profile, config, candidate, { ...basis, pending: true }, 0).message, /尚待确认/);
 const maxed = structuredClone(profile); maxed.snapshot.groups.heroes.data.heroes.forEach(hero => { hero.level = 3; });
 assert.match(recommendHeroLevels(maxed, config, candidate, basis).message, /达到.*上限/);
 const missingHero = structuredClone(config); missingHero.tables.HeroCfg.data = [];

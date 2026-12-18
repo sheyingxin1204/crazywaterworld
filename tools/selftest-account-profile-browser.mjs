@@ -360,6 +360,29 @@ try {
       assert.equal(posts().length, beforeChoicePosts, '切换查看的候选不保存设置');
       assert.equal(gameCount(), beforeChoiceGame, '切换候选不读取或操作游戏');
       assert.match(await root.innerText(), /下一步：甲专属船长 升至 51 级，在当前保留量下还需 10 英雄经验/);
+      const budget = root.locator('details').filter({ has: page.locator('summary', { hasText: '调整这次预览的经验上限' }) });
+      if (!(await budget.evaluate(node => node.open))) await budget.locator('summary').click();
+      const budgetInput = budget.getByLabel('英雄经验使用上限');
+      await budgetInput.fill('-1'); await budget.getByRole('button', { name: '重新估算' }).click();
+      await budget.getByRole('alert').getByText(/非负整数/).waitFor();
+      await budgetInput.fill('40'); await budget.getByRole('button', { name: '重新估算' }).click();
+      await root.getByText(/甲专属船长：42 级 → 46 级，预计需要 40 英雄经验/).waitFor();
+      assert.match(await root.innerText(), /可用于本次预览：40 英雄经验，预计消耗 40/);
+      assert.match(await root.innerText(), /在本次预览上限内还需 10 英雄经验/);
+      const cappedResponse = await page.evaluate(async () => {
+        const valid = await (await fetch('/api/lineup-advice?account=a&maxExp=0')).json();
+        const invalid = await Promise.all(['-1', '1.5', '9007199254740992', '1&maxExp=2'].map(value => fetch('/api/lineup-advice?account=a&maxExp=' + value).then(response => response.status)));
+        return { valid, invalid };
+      });
+      assert.equal(cappedResponse.valid.growth.budget, 0); assert.equal(cappedResponse.valid.growth.total, 0);
+      assert.deepEqual(cappedResponse.invalid, [400, 400, 400, 400]);
+      const resetBudget = root.locator('details').filter({ has: page.locator('summary', { hasText: '调整这次预览的经验上限' }) });
+      if (!(await resetBudget.evaluate(node => node.open))) await resetBudget.locator('summary').click();
+      await resetBudget.getByLabel('英雄经验使用上限').fill('');
+      await resetBudget.getByRole('button', { name: '重新估算' }).click();
+      await root.getByText(/甲专属船长：42 级 → 50 级/).waitFor();
+      assert.equal(posts().length, beforeChoicePosts, '经验上限预览不保存设置');
+      assert.equal(gameCount(), beforeChoiceGame, '经验上限预览不读取或操作游戏');
       const pendingExp = beginOrderMaterialSpend(a.session.player, [{ id: '英雄经验', have: 100, need: 10 }], '测试待确认', { operation: { request: 'HeroLevelUpRequest' } });
       try {
         const pendingAdvice = await page.evaluate(async () => (await fetch('/api/lineup-advice?account=a')).json());

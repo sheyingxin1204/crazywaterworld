@@ -46,4 +46,7 @@ assert.equal(multi.candidates.length, 2);
 assert.equal(multi.candidates[0].growth.steps[0].heroId, 'a');
 assert.equal(multi.candidates[1].growth.steps[0].heroId, 'b');
 assert.equal(multi.growth.steps[0].heroId, 'a', '首页仍使用首选阵容估算');
+const cappedMulti = recommendAccountLineups(multiProfile, multiConfig, { reserve: 0, pending: false, revision: 1 }, 1);
+assert.deepEqual(cappedMulti.candidates.map(candidate => candidate.growth.total), [1, 1], '各候选分别估算，不合并或重复共享预算');
+assert.deepEqual(cappedMulti.candidates.map(candidate => candidate.growth.steps[0].heroId), ['a', 'b']);
 console.log('阵容建议通过：已拥有/解锁/容量、占用排除、稀疏候选、大整数和过期资料');
