@@ -253,12 +253,21 @@ try {
           if (url.pathname === '/api/lineup-advice' && request.method() === 'GET') {
             if (equipmentAdviceFixture) {
               const response = await route.fetch(), data = await response.json(), observedAt = Date.now();
-              for (const candidate of data.candidates ?? []) candidate.equipmentAdvice = {
-                state: 'ready', message: '发现 1 个空位，其中 1 项有可核对候选。',
-                heroReadAt: observedAt, equipmentReadAt: observedAt, expiresAt: observedAt + 60000,
-                note: '英雄和装备分开读取；请先核对归属、锁定和职业适配。不会自动穿戴。',
-                suggestions: [{ heroId: 'a-captain', heroName: '甲专属船长', slot: '防具', name: '测试防具', uid: '9007199254741002', star: 1, level: 3 }], gaps: [],
-              };
+              for (const candidate of data.candidates ?? []) {
+                candidate.equipmentAdvice = {
+                  state: 'ready', message: '发现 1 个空位，其中 1 项有可核对候选。',
+                  heroReadAt: observedAt, equipmentReadAt: observedAt, expiresAt: observedAt + 60000,
+                  note: '英雄和装备分开读取；请先核对归属、锁定和职业适配。不会自动穿戴。',
+                  suggestions: [{ heroId: 'a-captain', heroName: '甲专属船长', slot: '防具', name: '测试防具', uid: '9007199254741002', star: 1, level: 3 }], gaps: [],
+                };
+                candidate.equipmentEnhancement = {
+                  state: 'ready', message: '按队伍和装备位置顺序估算，每件先提升一级，共用精铁库存。',
+                  inventory: '7', inventoryReadAt: observedAt, expiresAt: observedAt + 60000, warnings: [],
+                  note: '其他用途的保留量和占用未计入。实际费用、归属和效果需核对，不会自动强化。',
+                  suggestions: [{ heroName: '甲专属船长', name: '测试武器', uid: '9007199254741001', from: 2, to: 3, cost: 5 }],
+                  shortages: [{ heroName: '甲专属船长', name: '备用装备', uid: '9007199254741003', from: 1, to: 2, missing: '3' }],
+                };
+              }
               await route.fulfill({ response, json: data }); return;
             }
             if (unknownAdviceOnce) {
@@ -444,6 +453,13 @@ try {
         await gear.getByText(/甲专属船长 · 防具空位：测试防具.*9007199254741002/).waitFor();
         await gear.getByText(/不会自动穿戴/).waitFor();
         await gear.screenshot({ path: path.join(output, 'team-equipment-' + width + '.png'), animations: 'disabled' });
+        const enhancement = root.getByRole('region', { name: '装备强化参考' });
+        await enhancement.getByText('可核对：甲专属船长的测试武器提升一级，需要 5 精铁。').waitFor();
+        await enhancement.locator('summary').click();
+        await enhancement.getByText(/甲专属船长 · 测试武器：2 → 3 级，需要 5 精铁/).waitFor();
+        await enhancement.getByText(/备用装备：1 → 2 级，还差 3 精铁/).waitFor();
+        await enhancement.getByText(/不会自动强化/).waitFor();
+        await enhancement.screenshot({ path: path.join(output, 'team-enhancement-' + width + '.png'), animations: 'disabled' });
         await root.getByRole('button', { name: '查看培养方案' }).click();
         await root.getByRole('region', { name: '培养方案预览' }).getByText(/预计使用 80 英雄经验/).waitFor();
         assert.deepEqual(planReplies.at(-1).data.lockedHeroIds, ['a-captain']);

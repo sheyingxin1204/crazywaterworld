@@ -1503,6 +1503,7 @@ function LineupAdvice({
     ) ?? candidates[0];
   const growth = record(selected?.growth ?? advice?.growth);
   const equipmentAdvice = record(selected?.equipmentAdvice);
+  const equipmentEnhancement = record(selected?.equipmentEnhancement);
   const starAdvice = record(selected?.stars);
   const starOptions = rows(starAdvice.options);
   const eventDeadlines = starOptions
@@ -2024,6 +2025,62 @@ function LineupAdvice({
                   ))}
                   {typeof equipmentAdvice.note === "string" && (
                     <p>{equipmentAdvice.note}</p>
+                  )}
+                </details>
+              )}
+          </section>
+        )}
+        {candidates.length > 0 && equipmentAdvice.state === "ready" && (
+          <section className={styles.adviceGrowth} aria-label="装备强化参考">
+            <h3>装备强化参考</h3>
+            {typeof equipmentEnhancement.expiresAt === "number" &&
+            equipmentEnhancement.expiresAt <= clock ? (
+              <p>装备或材料资料已过期，请更新后重新查看。</p>
+            ) : typeof equipmentEnhancement.expiresAt === "number" &&
+              equipmentEnhancement.expiresAt > clock &&
+              rows(equipmentEnhancement.suggestions).length > 0 ? (
+              <p>
+                可核对：
+                {show(rows(equipmentEnhancement.suggestions)[0].heroName)}的
+                {show(rows(equipmentEnhancement.suggestions)[0].name)}
+                提升一级，需要{" "}
+                {show(rows(equipmentEnhancement.suggestions)[0].cost)} 精铁。
+              </p>
+            ) : (
+              <p>{show(equipmentEnhancement.message)}</p>
+            )}
+            {typeof equipmentEnhancement.expiresAt === "number" &&
+              equipmentEnhancement.expiresAt > clock && (
+                <details className={styles.adviceNotes}>
+                  <summary>查看强化费用与依据</summary>
+                  <p>
+                    {show(equipmentEnhancement.message)} 读取时精铁库存{" "}
+                    {show(equipmentEnhancement.inventory)}
+                    ，不等于可用余额。库存读取于{" "}
+                    {time(equipmentEnhancement.inventoryReadAt)}。
+                  </p>
+                  {rows(equipmentEnhancement.suggestions).map((item) => (
+                    <p key={show(item.uid)}>
+                      {show(item.heroName)} · {show(item.name)}：
+                      {show(item.from)} → {show(item.to)} 级，需要{" "}
+                      {show(item.cost)} 精铁。
+                    </p>
+                  ))}
+                  {rows(equipmentEnhancement.shortages).map((item) => (
+                    <p key={show(item.uid)}>
+                      {show(item.heroName)} · {show(item.name)}：
+                      {show(item.from)} → {show(item.to)} 级，还差{" "}
+                      {show(item.missing)} 精铁。
+                    </p>
+                  ))}
+                  {Array.isArray(equipmentEnhancement.warnings) &&
+                    equipmentEnhancement.warnings.map((warning) =>
+                      typeof warning === "string" ? (
+                        <p key={warning}>{warning}</p>
+                      ) : null,
+                    )}
+                  {typeof equipmentEnhancement.note === "string" && (
+                    <p>{equipmentEnhancement.note}</p>
                   )}
                 </details>
               )}

@@ -4,6 +4,7 @@ import { recommendHeroLevels } from './hero-growth-advice.mjs';
 import { recommendHeroSkills } from './hero-skill-advice.mjs';
 import { recommendHeroStars } from './hero-star-advice.mjs';
 import { recommendTeamEquipment } from './team-equipment-advice.mjs';
+import { recommendEquipmentEnhancements } from './team-equipment-enhancement-advice.mjs';
 import { nextDevelopmentStep } from './development-next-step.mjs';
 import { developmentPreview } from './development-preview.mjs';
 import { MAINLINE_RANKING_VERSION, rankMainlineCandidates } from './lineup-ranking.mjs';
@@ -227,7 +228,8 @@ export function recommendAccountLineups(profile, config, growthBasis = null, max
     const stars = recommendHeroStars(profile, config, candidate, skills, materialBasis);
     const nextStep = nextDevelopmentStep({ ...proposed, skills, stars });
     const equipmentAdvice = recommendTeamEquipment(profile, candidate);
-    return { ...proposed, skills, stars, equipmentAdvice, nextStep, candidateId, comparison: candidateId ? compareLineup(lineup.formation, candidate.formation, roster) : { state: 'unknown' },
+    const equipmentEnhancement = recommendEquipmentEnhancements(profile, config, candidate, materialBasis);
+    return { ...proposed, skills, stars, equipmentAdvice, equipmentEnhancement, nextStep, candidateId, comparison: candidateId ? compareLineup(lineup.formation, candidate.formation, roster) : { state: 'unknown' },
       development: developmentPreview(profile, proposed, settingsEntry) };
   }).filter(candidate => candidate.candidateId !== null);
   result.growth = result.candidates[0]?.growth ?? recommendHeroLevels(profile, config, null, growthBasis, maxExp);

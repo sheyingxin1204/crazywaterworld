@@ -14,6 +14,9 @@ process.env.CW_CONFIG_PACK = path.join(directory, 'config.json');
 process.env.CW_RESOURCE_AUTO_UPDATE = '0';
 const tables = {
   HeroCfg: [{ id: 'captain', name: '测试船长', career: '坦克', quality: 'BLUE', skillNames: ['海浪'] }, { id: 'other', name: '另一位船长', career: '战士' }],
+  ModuleOpenCfg: [{ moduleId: '英雄装备', playerLevel: 1 }],
+  EquipCfg: [{ id: 'fixture-weapon', name: '测试武器', type: '武器', qualityIndex: 2 }],
+  EquipAttrCfg: [{ id: 'fixture-weapon', star: '1', maxLv: 3 }], EquipUpDecomposeCfg: [{ level: 3, upgradeCost: 5 }],
   HeroStarCfg: [{ star: 1, maxSkillLevel: [2] }, { star: 2, consumeBlue: 2, maxSkillLevel: [3] }],
   WeekHeroStarPeriodCfg: [{ periodId: 2, showHero1: 'captain', showHero2: 'other' }],
   WeekHeroStarRwdCfg: [{ periodId: 2, rwdId: 1, hero1Star: 2, hero2Star: 2 }],
@@ -51,10 +54,11 @@ try {
       let activityEntered; const activityStarted = new Promise(resolve => { activityEntered = resolve; });
       const eventEndTime = Math.floor(Date.now() / 1000) + 45;
       const replies = {
-        AllHeroRequest: { heroes: [{ heroId: 'captain', level: 1, star: 1, power: 100, skillLevels: [1] }, { heroId: 'other', level: 1, star: 2, power: 90 }] },
+        AllHeroRequest: { heroes: [{ heroId: 'captain', level: 1, star: 1, power: 100, skillLevels: [1], equips: [] }, { heroId: 'other', level: 1, star: 2, power: 90, equips: [{ uid: '9007199254741002' }] }] },
         GetFormationRequest: { formation: { presetId: 1, heroPositions: [{ heroId: 'captain', pos: { x: 1, y: 1 } }], petUid: 0 } },
         MyFormationPresetRequest: { ids: [1] },
-        AllItemRequest: { items: [{ itemId: '英雄经验', num: 20 }, { itemId: 'book', num: 5 }, { itemId: 'captain碎片', num: 3 }] },
+        AllItemRequest: { items: [{ itemId: '英雄经验', num: 20 }, { itemId: 'book', num: 5 }, { itemId: 'captain碎片', num: 3 }, { itemId: '精铁', num: 7 }] },
+        EquipsRequest: { equip: [{ uid: '9007199254741002', equipId: 'fixture-weapon', level: 2, star: 1 }] },
         AllResourceRequest: { list: [] },
         OnWaterRequest: { building: [] },
         WeekInfoRequest: { activityTime: [{ type: 3, period: 2, startTime: 1600000000, endTime: eventEndTime }] },
@@ -66,7 +70,7 @@ try {
         async request(name) {
           requests.push(name); assert(Object.hasOwn(replies, name), '非预期游戏读取：' + name);
           if (name === 'WeekInfoRequest') { activityEntered(); await activityGate; if (failActivity) throw Error('模拟活动读取失败'); }
-          if (session.player?.playerId === 124 && name === 'AllHeroRequest') return { heroes: [{ heroId: 'other', level: 1, star: 1, power: 90 }] };
+          if (session.player?.playerId === 124 && name === 'AllHeroRequest') return { heroes: [{ heroId: 'other', level: 1, star: 1, power: 90, equips: [{ uid: '9007199254741002' }] }] };
           if (session.player?.playerId === 124 && name === 'GetFormationRequest') return { formation: { presetId: 1, heroPositions: [{ heroId: 'other', pos: { x: 1, y: 1 } }], petUid: 0 } };
           return structuredClone(replies[name]);
         },
@@ -217,6 +221,22 @@ try {
       await advice.getByText(/主线阵容参考：另一位船长/).waitFor();
       await page.waitForTimeout(1200);
       assert.equal(writes.length, afterFailureWrites, '失败后返回首页不能反复请求活动');
+      // Real isolated profile + advice endpoints, not a mocked recommendation.
+      const beforeGearReads = requests.length, beforeGearWrites = writes.length;
+      await advice.getByRole('button', { name: '查看完整建议' }).click();
+      const profileRoot = page.locator('#account-profile-root');
+      const refreshGear = profileRoot.locator('[data-profile-refresh="equipment"]');
+      await page.waitForFunction(() => { const button = document.querySelector('[data-profile-refresh="equipment"]'); return button && !button.disabled; });
+      await refreshGear.click();
+      const enhancement = profileRoot.getByRole('region', { name: '装备强化参考' });
+      await enhancement.getByText('可核对：另一位船长的测试武器提升一级，需要 5 精铁。').waitFor();
+      await enhancement.locator('summary').click();
+      await enhancement.getByText(/读取时精铁库存 7，不等于可用余额/).waitFor();
+      await enhancement.getByText(/不会自动强化，也不纳入等级培养方案/).waitFor();
+      await enhancement.screenshot({ path: path.join(output, 'real-enhancement-' + width + '.png'), animations: 'disabled' });
+      assert.deepEqual(requests.slice(beforeGearReads), ['EquipsRequest'], '装备建议只读取明确请求的装备资料');
+      assert.equal(writes.length, beforeGearWrites + 1);
+      assert.deepEqual(writes.at(-1), { path: '/api/account-profile/refresh', body: { groups: ['equipment'] } });
       assert.deepEqual(errors, []); assert.deepEqual(external, []);
       console.log('通过：' + width + 'px 已连接自动读取核心资料、生成建议、往返复用且无游戏写入');
     } finally { await context?.close(); app.server.closeAllConnections(); await app.close(); }
