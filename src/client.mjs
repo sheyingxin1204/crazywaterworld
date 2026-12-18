@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { EventEmitter } from 'node:events';
 import { createCodec } from './codec.mjs';
@@ -26,6 +27,69 @@ export const HEARTBEAT_DEADLINE_MS = PING_TIMEOUT_MS * MAX_MISSED_PINGS;
 // 一次页面读取最多拦住普通请求这么久；各请求自身也有超时，这里只防读取卡死拖住挂机。
 const READ_GATE_LIMIT_MS = 20000;
 const readScope = new AsyncLocalStorage();
+const exclusiveScope = new AsyncLocalStorage();
+const verificationScope = new AsyncLocalStorage();
+const trackedBusinessSend = Symbol('trackedBusinessSend');
+
+function assertExclusiveSend(client, name, noSeq = false) {
+  if (verificationScope.getStore())
+    throw Object.assign(new Error('状态核对回调不能发送业务请求'), { notSent: true });
+  const lease = client.exclusiveLease, origin = exclusiveScope.getStore();
+  // Detached work must not keep a lease after it ends or cross into another client.
+  if (origin && (!lease || origin !== lease || origin.client !== client))
+    throw Object.assign(new Error('账号独占操作已结束或连接不匹配'), { notSent: true });
+  if (!lease || (noSeq && !origin && ['PingRequest', 'Ack', 'Nack'].includes(name))) return;
+  if (origin !== lease || !lease.current())
+    throw Object.assign(new Error('账号独占操作进行中或执行保护已变化'), { notSent: true });
+}
+function runVerification(check) {
+  return verificationScope.run(true, () => exclusiveScope.exit(() => readScope.exit(check)));
+}
+function synchronousTrue(check) {
+  try {
+    const result = check();
+    if (result && typeof result.then === 'function') {
+      Promise.resolve(result).catch(() => {});
+      return false;
+    }
+    return result === true;
+  } catch { return false; }
+}
+function trafficEvidenceMatches(evidence, client, epoch, instanceId) {
+  try {
+    if (evidence && typeof evidence.then === 'function') {
+      // Predicates must be synchronous; consume a rejected async result so it
+      // cannot become an unhandled rejection after we have failed closed.
+      Promise.resolve(evidence).catch(() => {});
+      return false;
+    }
+    return Boolean(evidence && evidence.verified === true && client.clientInstanceId === instanceId && client.connectionEpoch === epoch &&
+      evidence.clientInstanceId === instanceId && evidence.connectionEpoch === epoch &&
+      Number.isSafeInteger(client.sendOrder) && client.sendOrder >= 0 && evidence.sendOrder === client.sendOrder &&
+      Number.isSafeInteger(client.businessSendSerial) && client.businessSendSerial >= 0 && evidence.businessSendSerial === client.businessSendSerial);
+  } catch { return false; }
+}
+function closeExclusiveUncertain(client, reason) {
+  const socket = client.socket;
+  try { client.failConnection(reason, 'protocol'); } catch { /* finish closing below */ }
+  finally {
+    // An observer or an already-stopping flag must not leave a live socket.
+    if (client.socket === socket && client.connected) {
+      client.closeReason = 'protocol';
+      try { client.releaseRequests(reason); } catch { /* best effort */ }
+      try { client.discardSocket('exclusiveUncertain'); } catch { /* best effort */ }
+      try { client.emit('close', { reason, cause: 'protocol' }); } catch { /* best effort */ }
+      try { client.setState('CLOSED', reason); } catch { /* best effort */ }
+    }
+  }
+}
+function waitForReadGate(client, work) {
+  const gate = client.readGate, lease = client.exclusiveLease;
+  return gate.then(() => {
+    if (lease && !lease.mayResumeQueued()) throw Object.assign(new Error('账号连接或状态已变化，等待中的请求未发送'), { notSent: true });
+    return work();
+  });
+}
 
 export const DEFAULT_GATEWAY = 'wss://dhyaoj-gate.khlgamen.com/ws';
 
@@ -76,19 +140,32 @@ export class GameClient extends EventEmitter {
     this.lastPingTimestamp = 0;
     this.pingAttempts = new Map();
     this.heartbeatNow = () => performance.now();
+    this.exclusiveNow = () => performance.now();
     this.lastResponseAt = 0;
     this.latencyMs = 0;
     this.serverClockOffsetMs = 0;
     this.pending = [];
     this.watchers = [];
     this.sendOrder = 0;
+    this.businessSendSerial = 0;
     this.stopping = false;
     this.closeReason = null;
     this.loginAbort = null;
     this.connectionEpoch = 0;
+    Object.defineProperty(this, 'clientInstanceId', { value: randomUUID(), enumerable: false });
     this.readGate = null;
     this.readTail = null;
+    this.exclusiveLease = null;
+    this.queuedExclusive = null;
     this.recentFrames = [];
+  }
+
+  // Observers are not part of an exclusive operation, even when an event was
+  // emitted synchronously from its send path.
+  emit(name, ...args) {
+    if (this.exclusiveLease && exclusiveScope.getStore() === this.exclusiveLease)
+      return exclusiveScope.exit(() => readScope.exit(() => super.emit(name, ...args)));
+    return super.emit(name, ...args);
   }
 
   get connected() {
@@ -101,6 +178,7 @@ export class GameClient extends EventEmitter {
   }
 
   async connect(loginBody = this.login, { timeout = LOGIN_TIMEOUT_MS } = {}) {
+    if (this.exclusiveLease) throw new Error('账号操作尚未结束，不能替换连接');
     if (this.connected || this.loginAbort) throw new Error('already connected or connecting');
     this.releaseRequests('旧连接已替换');
     this.discardSocket('replaced');
@@ -212,11 +290,16 @@ export class GameClient extends EventEmitter {
     return this.sendSeqNo;
   }
 
-  send(name, body) {
+  send(name, body, tracking) {
+    assertExclusiveSend(this, name);
+    if (this.exclusiveLease && exclusiveScope.getStore() === this.exclusiveLease && tracking !== trackedBusinessSend)
+      throw Object.assign(new Error('独占操作必须使用受跟踪的业务请求'), { notSent: true });
     if (!this.connected) throw new Error('not connected');
     const seq = this.bumpSeqNo();
     const frame = this.codec.encode(name, seq, body || {});
     this.emit('frame', { dir: 'out', name, seq, bytes: frame, body });
+    if (this.exclusiveLease && exclusiveScope.getStore() === this.exclusiveLease) this.exclusiveLease.businessAttempts++;
+    if (Number.isSafeInteger(this.businessSendSerial)) this.businessSendSerial = this.businessSendSerial < Number.MAX_SAFE_INTEGER ? this.businessSendSerial + 1 : null;
     this.socket.send(frame);
     this.rememberFrame('out', frame);
     try { this.emit('sent', { dir: 'out', name, seq }); } catch { /* 诊断观察者不能改变已发送请求的结果。 */ }
@@ -224,9 +307,14 @@ export class GameClient extends EventEmitter {
   }
 
   sendNoSeq(name, body) {
+    assertExclusiveSend(this, name, true);
+    if (this.exclusiveLease && exclusiveScope.getStore() === this.exclusiveLease && !['PingRequest', 'Ack', 'Nack'].includes(name))
+      throw Object.assign(new Error('独占操作不能发送无跟踪的业务请求'), { notSent: true });
     if (!this.connected) return false;
     const frame = this.codec.encode(name, 0, body || {});
     this.emit('frame', { dir: 'out', name, seq: 0, bytes: frame, body });
+    if (!['PingRequest', 'Ack', 'Nack'].includes(name) && Number.isSafeInteger(this.businessSendSerial))
+      this.businessSendSerial = this.businessSendSerial < Number.MAX_SAFE_INTEGER ? this.businessSendSerial + 1 : null;
     this.socket.send(frame);
     this.rememberFrame('out', frame);
     try { this.emit('sent', { dir: 'out', name, seq: 0 }); } catch { /* 诊断观察者不能中断连接。 */ }
@@ -237,7 +325,12 @@ export class GameClient extends EventEmitter {
   // PromptResponse 没有请求编号，必须保持同一时刻只有一方在途，拒绝才不会记到别的请求头上。
   // 只能用于不改变游戏状态的读取。
   interleaveRead(work, { whileCurrent } = {}) {
+    if (this.exclusiveLease && exclusiveScope.getStore() === this.exclusiveLease)
+      throw new Error('独占操作内不能嵌套插队读取');
+    const priorExclusive = this.queuedExclusive ?? this.exclusiveLease;
     const run = async () => {
+      if (priorExclusive && !priorExclusive.mayResumeQueued())
+        throw Object.assign(new Error('账号连接或状态已变化，等待中的读取未执行'), { notSent: true });
       if (whileCurrent && !whileCurrent()) return;
       let open;
       this.readGate = new Promise((resolve) => { open = resolve; });
@@ -264,12 +357,113 @@ export class GameClient extends EventEmitter {
     return job;
   }
 
+  // An exclusive step shares the existing read queue but also blocks direct
+  // business sends. Heartbeat and protocol ACK/NACK remain available. All four
+  // checks are trusted and synchronous: whileCurrent protects the plan,
+  // mayResumeQueued protects the account/session after release, and
+  // priorTrafficVerified must return evidence bound to this client instance,
+  // connection, send order and all business-send attempts. The evidence must
+  // independently establish that earlier unnumbered replies cannot be
+  // misattributed. postTrafficVerified must also verify this step before the
+  // connection is released; no production caller supplies that evidence yet.
+  async withExclusiveOperation(work, { whileCurrent, priorTrafficVerified, postTrafficVerified, mayResumeQueued } = {}) {
+    if (typeof work !== 'function' || typeof whileCurrent !== 'function' || typeof priorTrafficVerified !== 'function' || typeof postTrafficVerified !== 'function' || typeof mayResumeQueued !== 'function' ||
+        readScope.getStore() === this || exclusiveScope.getStore() || verificationScope.getStore())
+      throw new Error('独占操作需要有效的账号保护，且不能嵌套');
+    const socket = this.socket, epoch = this.connectionEpoch, instanceId = this.clientInstanceId;
+    const monotonicNow = () => {
+      try { const value = this.exclusiveNow(); return Number.isFinite(value) && value >= 0 ? value : Infinity; }
+      catch { return Infinity; }
+    };
+    const current = () => {
+      try { return this.connected && this.socket === socket && this.connectionEpoch === epoch && this.clientInstanceId === instanceId && !this.stopping &&
+        runVerification(() => synchronousTrue(whileCurrent)); }
+      catch { return false; }
+    };
+    if (!current()) throw new Error('账号连接或执行保护已变化');
+    const resume = () => {
+      try { return this.connected && this.socket === socket && this.connectionEpoch === epoch && this.clientInstanceId === instanceId && !this.stopping &&
+        runVerification(() => synchronousTrue(mayResumeQueued)); }
+      catch { return false; }
+    };
+    const lease = { id: randomUUID(), client: this, current, mayResumeQueued: resume, businessAttempts: 0 };
+    const run = async () => {
+      if (!current()) throw new Error('账号连接或执行保护已变化');
+      if (this.exclusiveLease || this.readGate) throw new Error('连接保护状态异常');
+      this.exclusiveLease = lease;
+      let open;
+      const gate = new Promise(resolve => { open = resolve; });
+      this.readGate = gate;
+      let started = false;
+      try {
+        const startedAt = monotonicNow(), deadline = Number.isFinite(startedAt) ? startedAt + READ_GATE_LIMIT_MS : -Infinity;
+        while (current() && monotonicNow() < deadline && (this.pending.length || this.watchers.length)) await sleep(5);
+        if (!current() || this.pending.length || this.watchers.length) throw new Error('账号连接或在途请求尚未安全结束');
+        let evidence = null;
+        try { evidence = runVerification(() => priorTrafficVerified({ clientInstanceId: instanceId, connectionEpoch: epoch, sendOrder: this.sendOrder, businessSendSerial: this.businessSendSerial })); }
+        catch { /* Unknown earlier traffic is not safe evidence. */ }
+        if (!runVerification(() => trafficEvidenceMatches(evidence, this, epoch, instanceId)) || !current()) throw new Error('此前请求或无编号提示尚未核对，不能进入独占操作');
+        started = true;
+        const result = await exclusiveScope.run(lease, () => readScope.run(this, () => work({
+          id: lease.id, isCurrent: () => this.exclusiveLease === lease && current(),
+        })));
+        if (!current()) throw new Error('账号连接或执行保护已变化，操作结果需要核对');
+        return result;
+      } catch (error) {
+        if (started && lease.businessAttempts > 0 && error?.notSent === true)
+          throw new Error('独占操作已尝试发送请求，结果需要核对', { cause: error });
+        throw error;
+      } finally {
+        // Never release while an unawaited operation or an unverified result
+        // can still be confused with a later request on this connection.
+        let uncertain = '', mustClose = false;
+        try {
+          if (started) {
+            const startedAt = monotonicNow(), deadline = Number.isFinite(startedAt) ? startedAt + READ_GATE_LIMIT_MS : -Infinity;
+            while (this.connected && this.socket === socket && monotonicNow() < deadline && (this.pending.length || this.watchers.length)) await sleep(5);
+            if (lease.businessAttempts > 0 && (!this.connected || this.socket !== socket || this.connectionEpoch !== epoch || this.clientInstanceId !== instanceId)) {
+              uncertain = '独占操作期间连接已变化'; mustClose = true;
+            } else if (this.connected && this.socket === socket && (this.pending.length || this.watchers.length)) {
+              uncertain = '独占操作的在途请求未结束'; mustClose = true;
+            } else if (this.connected && this.socket === socket && lease.businessAttempts > 0) {
+              let evidence = null;
+              try { evidence = runVerification(() => postTrafficVerified({ clientInstanceId: instanceId, connectionEpoch: epoch,
+                sendOrder: this.sendOrder, businessSendSerial: this.businessSendSerial })); }
+              catch { /* Missing evidence must not release this connection. */ }
+              if (!runVerification(() => trafficEvidenceMatches(evidence, this, epoch, instanceId)) || !this.connected || this.socket !== socket || this.stopping) {
+                uncertain = '独占操作后的无编号回复尚未核对'; mustClose = true;
+              } else if (!current()) uncertain = '独占操作期间执行保护已变化';
+            }
+            if (mustClose && this.connected && this.socket === socket)
+              closeExclusiveUncertain(this, uncertain + '，已断开以防结果归错');
+          }
+        } finally {
+          if (this.exclusiveLease === lease) this.exclusiveLease = null;
+          if (this.readGate === gate) this.readGate = null;
+          open();
+        }
+        if (uncertain) throw new Error(uncertain + '，结果需要核对');
+      }
+    };
+    this.queuedExclusive = lease;
+    const job = (this.readTail ?? Promise.resolve()).then(run, run);
+    this.readTail = job;
+    const clear = () => {
+      if (this.readTail === job) this.readTail = null;
+      if (this.queuedExclusive === lease) this.queuedExclusive = null;
+    };
+    job.then(clear, clear);
+    return job;
+  }
+
   heldByRead() {
-    return this.readGate !== null && readScope.getStore() !== this;
+    if (this.readGate == null) return false;
+    if (readScope.getStore() !== this) return true;
+    return this.exclusiveLease != null && exclusiveScope.getStore() !== this.exclusiveLease;
   }
 
   request(name, body, responseName = `${name.slice(0, -7)}Response`, timeout = 15000) {
-    if (this.heldByRead()) return this.readGate.then(() => this.request(name, body, responseName, timeout));
+    if (this.heldByRead()) return waitForReadGate(this, () => this.request(name, body, responseName, timeout));
     return new Promise((resolve, reject) => {
       const entry = { name, responseName, resolve, reject, timer: null, order: this.sendOrder };
       entry.timer = setTimeout(() => {
@@ -279,7 +473,7 @@ export class GameClient extends EventEmitter {
       this.pending.push(entry);
       this.sendOrder += 1;
       try {
-        this.send(name, body);
+        this.send(name, body, trackedBusinessSend);
       } catch (error) {
         clearTimeout(entry.timer);
         this.pending = this.pending.filter((item) => item !== entry);
@@ -291,7 +485,7 @@ export class GameClient extends EventEmitter {
   // 有一部分请求服务端没有配套的 *Response，成功时静默，失败时只推一条 PromptResponse。
   // 这类请求用 sendWatch：发送后守着 prompt 一小段时间，守到了就是被拒，没守到就当作成功。
   sendWatch(name, body, { window = 350, beforeSend } = {}) {
-    if (this.heldByRead()) return this.readGate.then(() => this.sendWatch(name, body, { window, beforeSend }));
+    if (this.heldByRead()) return waitForReadGate(this, () => this.sendWatch(name, body, { window, beforeSend }));
     // 插入的页面读取可能晚于操作复核；在真正发送前再检查暂停和确认时效。
     if (beforeSend) {
       try { beforeSend(); }
@@ -299,7 +493,7 @@ export class GameClient extends EventEmitter {
     }
     const order = this.sendOrder;
     this.sendOrder += 1;
-    const seq = this.send(name, body);
+    const seq = this.send(name, body, trackedBusinessSend);
     return new Promise((resolve, reject) => {
       const watcher = { name, order, resolve, reject, timer: null };
       watcher.timer = setTimeout(() => {
