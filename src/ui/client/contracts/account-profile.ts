@@ -344,6 +344,30 @@ function dataValid(id: ProfileGroupId, data: Record<string, unknown>): boolean {
               data.weekOrder.rewards.every(integer))) &&
           (data.weekOrder.materials === null ||
             records(data.weekOrder.materials)))) &&
+      (data.heroStarStatus === undefined ||
+        (["inactive", "unknown", "failed", "fresh"].includes(
+          String(data.heroStarStatus),
+        ) &&
+          (data.heroStar === null ||
+            (isRecord(data.heroStar) &&
+              nullableQuantity(data.heroStar.period) &&
+              nullableInteger(data.heroStar.claimedStage) &&
+              (data.heroStar.heroes === null ||
+                (records(data.heroStar.heroes) &&
+                  data.heroStar.heroes.length === 2 &&
+                  data.heroStar.heroes.every(
+                    (hero) =>
+                      typeof hero.id === "string" &&
+                      typeof hero.name === "string" &&
+                      typeof hero.owned === "boolean" &&
+                      nullableInteger(hero.star),
+                  ))) &&
+              (data.heroStar.next === null ||
+                (isRecord(data.heroStar.next) &&
+                  integer(data.heroStar.next.stage) &&
+                  Array.isArray(data.heroStar.next.stars) &&
+                  data.heroStar.next.stars.length === 2 &&
+                  data.heroStar.next.stars.every(integer))))))) &&
       ["inactive", "unknown", "failed", "fresh"].includes(
         String(data.lotteryStatus),
       ) &&

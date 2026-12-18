@@ -309,6 +309,18 @@ try {
       v.snapshot.groups.identity.data.playerId = "2";
       v.snapshot.groups.identity.data.roleKey = "2@12";
     });
+    const oldActivityCache = structuredClone(complete);
+    delete oldActivityCache.snapshot.groups.activities.data.heroStarStatus;
+    delete oldActivityCache.snapshot.groups.activities.data.heroStar;
+    assert.doesNotThrow(() => parse(oldActivityCache), "旧活动缓存仍可读取");
+    invalid((v) => {
+      v.snapshot.groups.activities.data.heroStarStatus = "fresh";
+      v.snapshot.groups.activities.data.heroStar = { period: "2", claimedStage: 1, heroes: [], next: { stage: 2, stars: [4, 5] } };
+    });
+    invalid((v) => {
+      v.snapshot.groups.activities.data.heroStarStatus = "fresh";
+      v.snapshot.groups.activities.data.heroStar = { period: "2", claimedStage: 1, heroes: null, next: { stage: 2, stars: [4, "5"] } };
+    });
     invalid((v) => {
       delete v.snapshot.groups.inventory.data.items;
     });

@@ -841,6 +841,47 @@ function GroupDetails({
           </>
         )}
         <p>
+          英雄升星活动：
+          {data.heroStarStatus === "fresh"
+            ? `读取时已领取至 ${show(record(data.heroStar).claimedStage)} 档`
+            : data.heroStarStatus === "inactive"
+              ? "当前没有可确认的开放期次"
+              : "进度暂未确认，请重新读取"}
+          。
+        </p>
+        {data.heroStarStatus === "fresh" && (
+          <>
+            <p>
+              {record(data.heroStar).next === null
+                ? "下一档条件未确认或没有更多档位。"
+                : `下一档：第 ${show(record(record(data.heroStar).next).stage)} 档。`}
+              以下星级为读取时的参考，实际领取状态请再次核对。
+            </p>
+            {record(data.heroStar).heroes === null ? (
+              <p>本期英雄资料尚未确认。</p>
+            ) : (
+              rows(record(data.heroStar).heroes).map((hero, index) => {
+                const next = record(record(data.heroStar).next);
+                const stars = Array.isArray(next.stars) ? next.stars : [];
+                const current =
+                  hero.owned === false
+                    ? "未拥有"
+                    : hero.star === null
+                      ? "星级未知"
+                      : `当前 ${show(hero.star)} 星`;
+                return (
+                  <p key={show(hero.id)}>
+                    {show(hero.name)}：{current}
+                    {stars[index] === undefined
+                      ? ""
+                      : `，下一档需 ${show(stars[index])} 星`}
+                  </p>
+                );
+              })
+            )}
+          </>
+        )}
+        <p>
           不差钱商人：
           {data.weekOrderStatus === "fresh"
             ? `读取时已领取奖励档位 ${scalars(record(data.weekOrder).rewards)}，最终奖励${record(data.weekOrder).finalClaimed === true ? "已领取" : record(data.weekOrder).finalClaimed === false ? "未领取" : "状态未知"}`

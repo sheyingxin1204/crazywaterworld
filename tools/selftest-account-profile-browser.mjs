@@ -32,6 +32,8 @@ const tables = {
   HeroStarCfg: [{ star: 1, maxSkillLevel: [2] }, { star: 3, maxSkillLevel: [3, 3] }, { star: 4, consumeBlue: 3, maxSkillLevel: [4, 4] }],
   HeroSkillUpCfg: [{ quality: 'BLUE', level: 3, costArr: [['iron', 2], ['iron', 3]] }, { quality: 'BLUE', level: 4, costArr: [['iron', 2], ['iron', 4]] }],
   FormationHeroNumCfg: [{ mainlineStage: 0, heroNum: 3 }],
+  WeekHeroStarPeriodCfg: [{ periodId: 2, showHero1: 'a-captain', showHero2: 'b-captain' }],
+  WeekHeroStarRwdCfg: [{ periodId: 2, rwdId: 1, hero1Star: 2, hero2Star: 2 }, { periodId: 2, rwdId: 2, hero1Star: 4, hero2Star: 5 }],
   GuildTechCfg: [{ techId: 7, name: '联盟生产科技' }],
   ResourceCfg: [{ id: 'GOLD', show_name: '金币' }],
   ItemAccessCfg: [{ id: 1, name: '测试招募' }],
@@ -130,7 +132,8 @@ function installClient(app, id, { manyAids = false } = {}) {
           SeasonTaskStageRequest: { stage: 2 },
           MyGuildAidRequest: { aids: [{ reqId: '9007199254741011', reqItemId: 'iron', endTime: 1800000000, helper: { playerId: '22' } }] },
           DailyTaskInfoRequest: { dailyTask: [{ id: 1001, progress: 3, targetProgress: 3, rewardClaimed: false }], dailyActivity: 30, weeklyActivity: 50, dailyRewardClaimed: [1], weeklyRewardClaimed: [] },
-          WeekInfoRequest: { activityTime: [{ type: 1, period: 2, startTime: 1600000000, endTime: 2000000000 }, { type: 5, period: 2, startTime: 1600000000, endTime: 2000000000 }] },
+          WeekInfoRequest: { activityTime: [{ type: 1, period: 2, startTime: 1600000000, endTime: 2000000000 }, { type: 3, period: 2, startTime: 1600000000, endTime: 2000000000 }, { type: 5, period: 2, startTime: 1600000000, endTime: 2000000000 }] },
+          WeekHeroStarInfoRequest: { gotStage: 1 },
           WeekOrderInfoRequest: { gotRwdId: [1], order: [{ id: '面包', num: 3 }], isGotFinal: false },
           WeekBattlePassInfoRequest: { score: 30, activePay: false, task: [{ taskId: 8, progress: 2, isGot: false }], got: [{ stage: 1, freeGot: true, payGot: false }] },
           MuseumInfoRequest: { exploreStages: [{ stageId: 1, progress: 2 }] },
@@ -408,7 +411,7 @@ try {
       }
       await technical.locator('summary').click(); assert.equal(await technical.locator('dd').first().isVisible(), true, '技术详情仍可按需查看');
       assert(profileReplies.some(row => row.path === statusPath && row.account === 'a' && row.data.taskId === full.taskId && row.sent), '显式全组更新必须实际产生账号/task绑定的状态GET');
-      assert.deepEqual(a.client.calls.map(call => call.name), ['AllHeroRequest','GetFormationRequest','MyFormationPresetRequest','AllPetRequest','EquipsRequest','BadgesRequest','OnWaterRequest','MyFleetsRequest','AllAntiqueRequest','OnWaterRequest','MuseumInfoRequest','WeekInfoRequest','WeekBattlePassInfoRequest','WeekInfoRequest','WeekOrderInfoRequest','WeekInfoRequest','GuildInfoRequest','GuildTechInfoRequest','SeasonTaskStageRequest','MyGuildAidRequest','GuildAidListRequest','GuildShipRequest','GuildInfoRequest','DailyTaskInfoRequest','AllItemRequest','AllResourceRequest','MainTaskInfoRequest','TrialRaidInfoRequest']);
+      assert.deepEqual(a.client.calls.map(call => call.name), ['AllHeroRequest','GetFormationRequest','MyFormationPresetRequest','AllPetRequest','EquipsRequest','BadgesRequest','OnWaterRequest','MyFleetsRequest','AllAntiqueRequest','OnWaterRequest','MuseumInfoRequest','WeekInfoRequest','WeekBattlePassInfoRequest','WeekInfoRequest','WeekHeroStarInfoRequest','AllHeroRequest','WeekInfoRequest','WeekOrderInfoRequest','WeekInfoRequest','GuildInfoRequest','GuildTechInfoRequest','SeasonTaskStageRequest','MyGuildAidRequest','GuildAidListRequest','GuildShipRequest','GuildInfoRequest','DailyTaskInfoRequest','AllItemRequest','AllResourceRequest','MainTaskInfoRequest','TrialRaidInfoRequest']);
       assert.equal(full.snapshot.groups.identity.readAt, a.observedAt); assert.equal(full.snapshot.groups.progression.readAt, a.observedAt);
       assert.equal(full.snapshot.groups.identity.data.playerId, exact.uid); assert.equal(full.snapshot.groups.inventory.data.items[0].quantity, exact.stock);
       assert.equal(full.snapshot.groups.inventory.data.resources[0].quantity, exact.power);
@@ -716,6 +719,21 @@ try {
       assert.equal(full.snapshot.groups.activities.data.battlePass.tasks[0].claimed, false);
       assert.equal(full.snapshot.groups.activities.data.battlePass.rewards[0].freeClaimed, true);
       assert.match(await group('activities').innerText(), /本期积分 30/);
+      assert.equal(full.snapshot.groups.activities.data.heroStar.claimedStage, 1);
+      assert.deepEqual(full.snapshot.groups.activities.data.heroStar.next.stars, [4, 5]);
+      assert.match(await group('activities').innerText(), /英雄升星活动/);
+      assert.match(await group('activities').innerText(), /未拥有/);
+      assert.match(await group('activities').innerText(), /甲专属船长/);
+      assert.match(await group('activities').innerText(), /下一档：第 2 档/);
+      assert.match(await group('activities').innerText(), /甲专属船长：当前 3 星，下一档需 4 星/);
+      assert.doesNotMatch(await group('activities').innerText(), /升星活动英雄筛选/);
+      if (width === 320 || width === 1440) {
+        const originalScroll = await page.evaluate(() => scrollY);
+        await group('activities').getByText(/甲专属船长：当前 3 星，下一档需 4 星/).scrollIntoViewIfNeeded();
+        await page.screenshot({ path: path.join(output, 'hero-star-activity-' + width + '.png'), animations: 'disabled' });
+        await page.evaluate(value => scrollTo(0, value), originalScroll);
+        await expandDetails();
+      }
       assert.match(await group('activities').innerText(), /已领取/);
       assert.equal(full.snapshot.groups.lineup.data.formation.petUid, '0');
       assert.equal(full.snapshot.groups.pets.data.pets[0].uid, '9007199254740997');
@@ -789,12 +807,16 @@ try {
       assert.equal(bFull.snapshot.groups.lineup.status, 'unsupported'); assert.equal(bFull.snapshot.groups.lineup.data, null);
       assert.equal(bFull.snapshot.groups.inventory.data.items[0].quantity, '222'); assert.match(await group('lineup').innerText(), /不支持|协议/);
       assert.equal(b.client.calls.some(call => call.name === 'GetFormationRequest' || call.name === 'MyFormationPresetRequest'), false);
-      assert.match(await group('heroes').innerText(), /乙专属船长/); assert.doesNotMatch(await root.innerText(), /甲专属船长|9007199254740993|9007199254740997/);
+      assert.match(await group('heroes').innerText(), /乙专属船长/); assert.doesNotMatch(await group('heroes').innerText(), /甲专属船长/);
+      assert.doesNotMatch(await root.innerText(), /9007199254740993|9007199254740997/);
+      assert.equal(bFull.snapshot.groups.activities.data.heroStar.heroes[0].owned, false, '共同活动英雄不代表属于当前账号');
       await switchProfile('a'); const late = holdResponse(endpoint, 'a'), lateAudit = await auditLength();
       await root.locator('#account-profile-cache').click(); const lateRow = await bounded(late.entered.promise, '必须真的触发甲缓存GET后才能测试迟到隔离');
       assert.equal(lateRow.status, 200); assert.equal(lateRow.data.account.id, 'a'); assert.equal(lateRow.data.snapshot.groups.inventory.data.items[0].quantity, exact.stock);
       await switchProfile('b'); await assertAborted(lateAudit, endpoint, 'a'); late.release.resolve(); await bounded(late.done.promise, '迟到缓存响应没有完成释放');
-      await expandDetails(); assert.match(await group('heroes').innerText(), /乙专属船长/); assert.doesNotMatch(await root.innerText(), /甲专属船长|9007199254740993|9007199254740997/);
+      await expandDetails(); assert.match(await group('heroes').innerText(), /乙专属船长/);
+      assert.doesNotMatch(await group('heroes').innerText(), /甲专属船长/);
+      assert.doesNotMatch(await root.innerText(), /9007199254740993|9007199254740997/);
       assert.equal(await root.locator('[data-profile-account="b"]').count(), 1); report(stage);
 
       stage = 'N05 在途任务切号/离页终止轮询，重入仅GET且不重复POST';

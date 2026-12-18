@@ -306,6 +306,62 @@ assert.equal(profileInteger(-1, { zero: true }), null); assert.equal(profileInte
   assert.equal(ambiguous.snapshot.groups.activities.data.battlePassStatus, 'failed');
   assert.equal(ambiguous.snapshot.groups.activities.data.battlePass, null);
 }
+// Hero-star rewards and roster are only combined within a stable activity period.
+{
+  const f = fixture();
+  f.state.config.tables.WeekHeroStarPeriodCfg = { data: [{ periodId: 3, showHero1: 'captain', showHero2: 'other' }] };
+  f.state.config.tables.WeekHeroStarRwdCfg = { data: [{ periodId: 3, rwdId: 1, hero1Star: 2, hero2Star: 2 }, { periodId: 3, rwdId: 2, hero1Star: 4, hero2Star: 5 }] };
+  f.state.hook = name => name === 'WeekInfoRequest' ? { activityTime: [{ type: 3, period: 3, startTime: 1699990000, endTime: 1700010000 }] }
+    : name === 'WeekHeroStarInfoRequest' ? { gotStage: 1 } : undefined;
+  const first = await f.refresh(['activities']);
+  const activity = first.snapshot.groups.activities.data;
+  assert.equal(activity.heroStarStatus, 'fresh'); assert.equal(activity.heroStar.claimedStage, 1);
+  assert.deepEqual(activity.heroStar.heroes, [{ id: 'captain', name: '测试船长', owned: true, star: 3 }, { id: 'other', name: 'other', owned: false, star: null }]);
+  assert.deepEqual(activity.heroStar.next, { stage: 2, stars: [4, 5] });
+  assert.deepEqual(f.state.requests.map(item => item.name), ['WeekInfoRequest', 'WeekHeroStarInfoRequest', 'AllHeroRequest', 'WeekInfoRequest']);
+  f.state.time += 2_000;
+  f.state.hook = name => name === 'WeekInfoRequest' ? { activityTime: [{ type: 3, period: 3, startTime: 1699990000, endTime: 1700010000 }] }
+    : name === 'WeekHeroStarInfoRequest' ? decoded({ gotStage: 0 }) : undefined;
+  const unknown = await f.refresh(['activities']);
+  assert.equal(unknown.snapshot.groups.activities.data.heroStar.claimedStage, null, '未返回不能当成零');
+  assert.equal(unknown.snapshot.groups.activities.data.heroStar.next, null);
+  f.state.time += 2_000;
+  let reads = 0;
+  f.state.hook = name => name === 'WeekInfoRequest' ? { activityTime: [{ type: 3, period: ++reads === 1 ? 3 : 4, startTime: 1699990000, endTime: 1700010000 }] }
+    : name === 'WeekHeroStarInfoRequest' ? { gotStage: 1 } : undefined;
+  const changed = await f.refresh(['activities']);
+  assert.equal(changed.snapshot.groups.activities.data.heroStarStatus, 'failed'); assert.equal(changed.snapshot.groups.activities.data.heroStar, null);
+  f.state.time += 2_000;
+  f.state.hook = name => name === 'WeekInfoRequest' ? { activityTime: [{ type: 3, period: 3, startTime: 1699990000, endTime: 1700010000 }, { type: 3, period: 4, startTime: 1699990000, endTime: 1700010000 }] } : undefined;
+  const before = f.state.requests.length, duplicate = await f.refresh(['activities']);
+  assert.equal(duplicate.snapshot.groups.activities.data.heroStarStatus, 'unknown');
+  assert.deepEqual(f.state.requests.slice(before).map(item => item.name), ['WeekInfoRequest']);
+  f.state.time += 2_000;
+  f.state.hook = name => name === 'WeekInfoRequest' ? { activityTime: [{ type: 3, period: 3, startTime: 1699990000 }] } : undefined;
+  const incompleteStart = f.state.requests.length, incomplete = await f.refresh(['activities']);
+  assert.equal(incomplete.snapshot.groups.activities.data.heroStarStatus, 'unknown', '缺少结束时间不能判定活动未开放');
+  assert.deepEqual(f.state.requests.slice(incompleteStart).map(item => item.name), ['WeekInfoRequest']);
+  f.state.time += 2_000;
+  f.state.hook = name => name === 'WeekInfoRequest' ? { activityTime: [{ type: 3, period: 3, startTime: 1699990000, endTime: 1700010000 }] }
+    : name === 'WeekHeroStarInfoRequest' ? { gotStage: 1 }
+    : name === 'AllHeroRequest' ? { heroes: [{ heroId: 'captain', star: 3 }, { heroId: 'captain', star: 4 }] } : undefined;
+  const malformed = await f.refresh(['activities']);
+  assert.equal(malformed.snapshot.groups.activities.data.heroStarStatus, 'failed');
+  assert.equal(malformed.snapshot.groups.activities.data.heroStar, null, '重复英雄不能产生误导性建议');
+  f.state.time += 2_000;
+  f.state.config.tables.WeekHeroStarPeriodCfg = { data: [] };
+  f.state.hook = name => name === 'WeekInfoRequest' ? { activityTime: [{ type: 3, period: 3, startTime: 1699990000, endTime: 1700010000 }] }
+    : name === 'WeekHeroStarInfoRequest' ? { gotStage: 1 } : undefined;
+  const partialStart = f.state.requests.length, partial = await f.refresh(['activities']);
+  assert.equal(partial.snapshot.groups.activities.data.heroStar.claimedStage, 1);
+  assert.equal(partial.snapshot.groups.activities.data.heroStar.heroes, null, '缺少本期配置不猜测英雄');
+  assert.deepEqual(f.state.requests.slice(partialStart).map(item => item.name), ['WeekInfoRequest', 'WeekHeroStarInfoRequest', 'WeekInfoRequest']);
+  f.state.time += 2_000;
+  f.client.protocol = { ...f.client.protocol }; delete f.client.protocol.WeekHeroStarInfoResponse;
+  const unsupportedStart = f.state.requests.length, unsupported = await f.refresh(['activities']);
+  assert.equal(unsupported.snapshot.groups.activities.data.heroStarStatus, 'unknown');
+  assert.deepEqual(f.state.requests.slice(unsupportedStart).map(item => item.name), ['WeekInfoRequest']);
+}
 // Merchant order rewards and materials stay bound to one confirmed event period.
 {
   const f = fixture();

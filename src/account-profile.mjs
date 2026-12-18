@@ -21,6 +21,7 @@ export const PROFILE_READ_REQUESTS = Object.freeze({
   WeekLotteryInfoRequest: 'WeekLotteryInfoResponse',
   WeekBattlePassInfoRequest: 'WeekBattlePassInfoResponse',
   WeekOrderInfoRequest: 'WeekOrderInfoResponse',
+  WeekHeroStarInfoRequest: 'WeekHeroStarInfoResponse',
   DailyTaskInfoRequest: 'DailyTaskInfoResponse',
   GuildInfoRequest: 'GuildInfoResponse',
   GuildTechInfoRequest: 'GuildTechInfoResponse',
@@ -671,6 +672,50 @@ export function createAccountProfile({ getContext, schedule, now = Date.now, ttl
         } catch (error) {
           if (error instanceof ProfileError && error.cancel) throw error;
           data.battlePassStatus = 'failed';
+        }
+      }
+      // The event and hero roster are separate reads: verify the activity period
+      // again after both before displaying a combined, read-time reference.
+      const activeStars = data.activities.filter(row => row.type === 3 && row.period && row.period !== '0'
+        && row.startTime && row.endTime && BigInt(row.startTime) <= BigInt(serverNow) && BigInt(row.endTime) > BigInt(serverNow));
+      const incompleteStars = activities => activities.some(row => row.type === 3 && row.period !== '0' &&
+        (!row.period || !row.startTime || row.startTime === '0' || !row.endTime || row.endTime === '0'));
+      data.heroStar = null;
+      data.heroStarStatus = activeStars.length || incompleteStars(data.activities) ? 'unknown' : 'inactive';
+      if (activeStars.length === 1 && !incompleteStars(data.activities) && supports(context, 'WeekHeroStarInfoRequest')) {
+        try {
+          const chosen = activeStars[0], info = await request('WeekHeroStarInfoRequest');
+          const gotStage = number(ownField(info, 'gotStage'));
+          const periods = rows(context.config, 'WeekHeroStarPeriodCfg').filter(row => profileInteger(row.periodId) === chosen.period);
+          const period = periods.length === 1 ? periods[0] : null;
+          let heroes = null, next = null;
+          if (period && typeof period.showHero1 === 'string' && period.showHero1 && typeof period.showHero2 === 'string' && period.showHero2 &&
+              period.showHero1 !== period.showHero2 && supports(context, 'AllHeroRequest')) {
+            const roster = await request('AllHeroRequest');
+            const owned = unique(list(ownField(roster, 'heroes')).map(hero => ({
+              id: identifier(ownField(hero, 'heroId')), star: number(ownField(hero, 'star')),
+            })), hero => hero.id);
+            heroes = [period.showHero1, period.showHero2].map(id => {
+              const hero = owned.find(row => row.id === id);
+              const definitions = rows(context.config, 'HeroCfg').filter(row => row.id === id);
+              return { id, name: definitions.length === 1 ? text(definitions[0].name) || id : id, owned: Boolean(hero), star: hero?.star ?? null };
+            });
+            const tiers = rows(context.config, 'WeekHeroStarRwdCfg').filter(row => profileInteger(row.periodId) === chosen.period);
+            if (gotStage !== null && tiers.length && tiers.every(row => number(row.rwdId) !== null && row.rwdId > 0 &&
+                number(row.hero1Star) !== null && number(row.hero2Star) !== null) && new Set(tiers.map(row => row.rwdId)).size === tiers.length) {
+              const tier = tiers.filter(row => row.rwdId > gotStage).sort((a, b) => a.rwdId - b.rwdId)[0];
+              if (tier) next = { stage: tier.rwdId, stars: [tier.hero1Star, tier.hero2Star] };
+            }
+          }
+          const after = projectActivities(await request('WeekInfoRequest'), now());
+          const afterNow = Math.floor((now() + (Number.isFinite(context.session.client.serverClockOffsetMs) ? context.session.client.serverClockOffsetMs : 0)) / 1000);
+          const stillActive = after.activities.filter(row => row.type === 3 && row.period && row.period !== '0' && row.startTime && row.endTime && BigInt(row.startTime) <= BigInt(afterNow) && BigInt(row.endTime) > BigInt(afterNow));
+          if (incompleteStars(after.activities) || stillActive.length !== 1 || stillActive[0].period !== chosen.period || stillActive[0].startTime !== chosen.startTime || stillActive[0].endTime !== chosen.endTime) throw new Error('活动期次已变化');
+          data.heroStar = { period: chosen.period, claimedStage: gotStage, heroes, next };
+          data.heroStarStatus = 'fresh';
+        } catch (error) {
+          if (error instanceof ProfileError && error.cancel) throw error;
+          data.heroStarStatus = 'failed';
         }
       }
       const activeOrders = data.activities.filter(row => row.type === 5 && row.period && row.period !== '0'
