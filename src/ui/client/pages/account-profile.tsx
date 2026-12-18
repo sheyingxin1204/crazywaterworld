@@ -394,6 +394,7 @@ function GroupDetails({
           "技能等级",
           "品质 / 职业 / 阵营",
           "皮肤 ID",
+          "装备 UID",
         ]}
         data={rows(data.heroes).map((hero) => ({
           key: show(hero.heroId),
@@ -404,6 +405,7 @@ function GroupDetails({
             scalars(hero.skillLevels),
             `${show(hero.quality)} / ${show(hero.career)} / ${show(hero.faction)}`,
             show(hero.skinId),
+            scalars(hero.equipmentUids),
           ],
         }))}
       />

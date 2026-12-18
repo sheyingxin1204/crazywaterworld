@@ -127,13 +127,19 @@ function projectHeroes(reply, config, observedAt) {
   const definitions = new Map(rows(config, 'HeroCfg').map(row => [row.id, row]));
   const heroes = unique(list(ownField(reply, 'heroes')).map(hero => {
     const heroId = identifier(ownField(hero, 'heroId')), definition = definitions.get(heroId);
+    const equips = ownField(hero, 'equips');
+    const equipmentUids = equips == null ? null : unique(list(equips, 100).map(item => {
+      const uid = profileInteger(ownField(item, 'uid'));
+      if (!uid) throw invalid();
+      return uid;
+    }), uid => uid);
     const skills = ownField(hero, 'skillLevels');
     let skillLevels = null;
     if (skills != null) {
       skillLevels = list(skills, 32).map(level => { if (number(level) === null) throw invalid(); return level; });
     }
     return { heroId, name: text(definition?.name) || heroId, level: number(ownField(hero, 'level')), star: number(ownField(hero, 'star')),
-      power: profileInteger(ownField(hero, 'power'), { zero: true }), skillLevels, quality: text(definition?.quality),
+      power: profileInteger(ownField(hero, 'power'), { zero: true }), skillLevels, equipmentUids, quality: text(definition?.quality),
       career: text(definition?.career), faction: text(definition?.faction), skinId: number(ownField(hero, 'skinId')) };
   }), hero => hero.heroId);
   return { count: heroes.length, heroes, source: 'game', observedAt };

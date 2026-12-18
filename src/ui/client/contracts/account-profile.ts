@@ -154,6 +154,9 @@ function dataValid(id: ProfileGroupId, data: Record<string, unknown>): boolean {
           nullableString(hero.career) &&
           nullableString(hero.faction) &&
           nullableInteger(hero.skinId) &&
+          (hero.equipmentUids === null ||
+            (Array.isArray(hero.equipmentUids) &&
+              hero.equipmentUids.every(exactId))) &&
           (hero.skillLevels === null ||
             (Array.isArray(hero.skillLevels) &&
               hero.skillLevels.every(integer))),

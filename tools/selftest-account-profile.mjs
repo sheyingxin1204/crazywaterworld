@@ -6,7 +6,7 @@ const protocolNames = Object.entries(PROFILE_READ_REQUESTS).flat();
 const protocol = createDeclaredProtocol(protocolNames);
 const originalPlayerId = '9007199254740993', petUid = '9007199254740997';
 const responses = {
-  AllHeroRequest: { heroes: [{ heroId: 'captain', level: 42, star: 3, power: originalPlayerId, skillLevels: [2, 3], skinId: 1, secretEquipment: { token: 'secret-equipment' } }] },
+  AllHeroRequest: { heroes: [{ heroId: 'captain', level: 42, star: 3, power: originalPlayerId, skillLevels: [2, 3], skinId: 1, equips: [{ uid: '9007199254741001' }], secretEquipment: { token: 'secret-equipment' } }] },
   GetFormationRequest: { formation: { presetId: 2, petUid: { low: 5, high: 2097152, unsigned: false }, heroPositions: [{ heroId: 'captain', pos: { x: 1, y: 2 } }] } },
   MyFormationPresetRequest: { ids: [2, 3] },
   AllItemRequest: { items: [{ itemId: 'iron', num: { low: 1, high: 2097152, unsigned: false }, internal: 'secret-item' }] },
@@ -92,6 +92,7 @@ assert.equal(profileInteger(-1, { zero: true }), null); assert.equal(profileInte
   assert.equal(groups.identity.data.playerId, originalPlayerId); assert.equal(groups.identity.data.worldId, '18'); assert.equal(groups.identity.data.bornWorldId, '12');
   assert.equal(groups.identity.data.power, '9007199254740999'); assert.equal(groups.identity.data.vipLevel, 4); assert.deepEqual(groups.identity.source.requests, []);
   assert.equal(groups.heroes.data.count, 1); assert.equal(groups.heroes.data.heroes[0].name, '测试船长'); assert.equal(groups.heroes.data.heroes[0].power, originalPlayerId);
+  assert.deepEqual(groups.heroes.data.heroes[0].equipmentUids, ['9007199254741001']);
   assert.equal(groups.lineup.data.formation.petUid, petUid); assert.equal(groups.lineup.data.capacity, 4); assert.deepEqual(groups.lineup.data.unlockedPresetIds, [1, 2, 3]);
   assert.equal(groups.pets.data.pets[0].uid, petUid); assert.equal(groups.pets.data.pets[0].petId, 'test-pet');
   assert.equal(groups.inventory.data.items[0].quantity, originalPlayerId); assert.equal(groups.inventory.data.resources[0].quantity, '9007199254740995');

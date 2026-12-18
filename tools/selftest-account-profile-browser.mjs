@@ -346,7 +346,7 @@ try {
       assert.match(await group('inventory').innerText(), /不.{0,6}(可用余额|可消费|可花费)|未.{0,6}(预留|占用)/);
      assert.match(await group('heroes').innerText(), /未知/); assert.match(await group('progression').innerText(), /未解锁|80.*级/);
       const unknownCells = await group('heroes').locator('tbody tr').filter({ hasText: '未知字段船长' }).locator('td').allTextContents();
-      assert.deepEqual(unknownCells.slice(1), ['未知 / 未知', '未知', '未知', '未知 / 未知 / 未知', '未知'], '缺失字段逐格未知，不能补0');
+      assert.deepEqual(unknownCells.slice(1), ['未知 / 未知', '未知', '未知', '未知 / 未知 / 未知', '未知', '未知'], '缺失字段逐格未知，不能补0');
       assert.equal(await group('inventory').locator('tbody tr').filter({ hasText: 'iron' }).locator('td').last().innerText(), exact.stock, '库存必须保留原始精确十进制字串');
       assert.equal(await group('inventory').locator('tbody tr').filter({ hasText: '已确认空库存' }).locator('td').last().innerText(), '0', '已确认零与未知应明确区分');
       assert.equal(await group('identity').locator('[data-profile-read-at]').getAttribute('data-profile-read-at'), String(a.observedAt));
@@ -492,10 +492,10 @@ try {
           }
           return { headings, rows, widths, powerRects, left: bounds.left, right: bounds.right };
         }, exact.power);
-        assert.equal(compact.headings.length, 6); assert.equal(compact.rows.length, 2);
+        assert.equal(compact.headings.length, 7); assert.equal(compact.rows.length, 2);
         for (const row of compact.rows) {
           assert.deepEqual(row.map(cell => cell.label), compact.headings, '移动卡片每项保留对应列名');
-          assert.deepEqual(row.filter(cell => !cell.visible || cell.width <= 0 || cell.height <= 0 || cell.left < compact.left - 1 || cell.right > compact.right + 1 || cell.scroll > cell.client + 1), [], '移动英雄六项都必须可读，不靠裁切隐藏右侧列');
+          assert.deepEqual(row.filter(cell => !cell.visible || cell.width <= 0 || cell.height <= 0 || cell.left < compact.left - 1 || cell.right > compact.right + 1 || cell.scroll > cell.client + 1), [], '移动英雄七项都必须可读，不靠裁切隐藏右侧列');
         }
         assert.deepEqual(compact.widths.filter(element => element.scroll > element.client + 1), [], '移动英雄表及祖先容器不应再有内部横滚');
         assert.equal(compact.rows[0][2].text, exact.power);
