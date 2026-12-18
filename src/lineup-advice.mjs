@@ -17,6 +17,12 @@ export function lineupCandidateId(candidate) {
   return createHash('sha256').update(JSON.stringify([candidate.label, formation.presetId, slots])).digest('hex');
 }
 
+// Untrusted selections are normalized so previews and saves bind the same choice.
+export function normalizeLockedHeroIds(value) {
+  if (!Array.isArray(value) || value.length > 20 || value.some(id => typeof id !== 'string' || !id.trim() || id.length > 128) || new Set(value).size !== value.length) return null;
+  return [...value].sort();
+}
+
 // Compare only the observed mainline heroes and positions; pet and battle outcome are not inferred.
 function compareLineup(current, proposed, roster) {
   const slots = current?.heroPositions;
@@ -34,10 +40,13 @@ function compareLineup(current, proposed, roster) {
 }
 
 // Preview only. Profiles are separately timed observations, not an atomic game snapshot.
-export function recommendAccountLineups(profile, config, growthBasis = null, maxExp = null, settingsEntry = null, materialBasis = null) {
+export function recommendAccountLineups(profile, config, growthBasis = null, maxExp = null, settingsEntry = null, materialBasis = null, lockedHeroIds = []) {
   const snapshot = profile?.snapshot, groups = snapshot?.groups;
   const result = { accountId: profile?.account?.id ?? null, snapshotId: snapshot?.id ?? null,
     revision: snapshot?.revision ?? null, ruleVersion: MAINLINE_RANKING_VERSION, state: 'waiting', message: '', warnings: [], candidates: [] };
+  const locked = normalizeLockedHeroIds(lockedHeroIds);
+  if (!locked) { result.message = '指定英雄无效，请重新选择。'; return result; }
+  result.lockedHeroIds = locked;
   if (!profile?.account || !snapshot?.identity || !groups) {
     result.message = '请先选择账号并读取英雄和主线阵容资料。'; return result;
   }
@@ -54,6 +63,9 @@ export function recommendAccountLineups(profile, config, growthBasis = null, max
     result.message = '上阵人数或英雄资料尚未确认，请重新读取。'; return result;
   }
   const roster = new Map(heroes.map(hero => [hero.heroId, hero]));
+  if (locked.length > lineup.capacity || locked.some(id => !roster.has(id))) {
+    result.state = 'no_candidate'; result.message = '指定英雄超过上阵人数或不在已读取名单，请重新选择。'; return result;
+  }
   const reserved = new Set();
   const base = groups.base;
   if (base?.status === 'fresh' && Number.isFinite(base.expiresAt) && base.expiresAt > now && Array.isArray(base.data?.buildings)) {
@@ -75,11 +87,15 @@ export function recommendAccountLineups(profile, config, growthBasis = null, max
       else if (BigInt(stage.expedition.endTime) > 0n) for (const id of stage.expedition.heroIds) reserved.add(id);
     }
   } else if (museum?.status !== 'locked') result.warnings.push('博物馆探险占用尚未确认');
+  if (locked.some(id => reserved.has(id))) {
+    result.state = 'no_candidate'; result.message = '指定英雄正在已知舰队或探险中，请先调整选择或更新资料。'; return result;
+  }
   result.warnings.push('上阵人数依据角色上次同步进度，使用前需核对。');
   result.warnings.push('其他玩法的英雄占用尚未全部核对，保存或出战前需要重新检查。');
   const editor = { heroes, capacity: lineup.capacity, formations: lineup.unlockedPresetIds.map(presetId => ({ presetId, unlocked: true })) };
   const choices = editorLineupRecommendations(config, editor).filter(choice => choice.formation && choice.label.split(' / ').some(label => !/PVP|巅峰赛|城战|克制|二队|BOSS/i.test(label)));
-  result.candidates = choices.filter(choice => choice.formation.heroPositions.every(slot => !reserved.has(slot.heroId)))
+  result.candidates = choices.filter(choice => choice.formation.heroPositions.every(slot => !reserved.has(slot.heroId)) &&
+    locked.every(id => choice.formation.heroPositions.some(slot => slot.heroId === id)))
     .map(choice => {
       const team = choice.formation.heroPositions.map(slot => {
         const hero = roster.get(slot.heroId);
@@ -104,7 +120,8 @@ export function recommendAccountLineups(profile, config, growthBasis = null, max
       if (allPowerKnown && BigInt(a.power) !== BigInt(b.power)) return BigInt(a.power) > BigInt(b.power) ? -1 : 1;
       return (b.level ?? -1) - (a.level ?? -1) || a.heroId.localeCompare(b.heroId);
     });
-    const picked = available.slice(0, Math.min(lineup.capacity, positions.length));
+    const limit = Math.min(lineup.capacity, positions.length);
+    const picked = locked.length <= limit ? [...locked.map(id => roster.get(id)), ...available.filter(hero => !locked.includes(hero.heroId))].slice(0, limit) : [];
     const roleOrder = ['坦克', '战士', '法师', '射手'];
     picked.sort((a, b) => {
       const role = hero => roleOrder.includes(hero.career) ? roleOrder.indexOf(hero.career) : roleOrder.length;
@@ -115,7 +132,8 @@ export function recommendAccountLineups(profile, config, growthBasis = null, max
       result.candidates.push({ label: '按现有培养程度组成的候选', presetName: '基础阵型', formation,
         heroes: picked.map((hero, index) => ({ heroId: hero.heroId, name: hero.name || hero.heroId, level: hero.level, power: hero.power, career: hero.career ?? null, position: positions[index] })),
         power: allPowerKnown ? picked.reduce((total, hero) => total + BigInt(hero.power), 0n).toString() : null,
-        source: 'fallback', reason: allPowerKnown ? '优先选择已拥有英雄中战力较高者，并按职业安排基础站位' : '战力数据不全，参考已知等级及职业安排基础站位',
+        source: 'fallback', reason: locked.length ? (allPowerKnown ? '保留指定英雄，其余位置优先参考战力，并按职业安排基础站位' : '保留指定英雄，其余位置参考已知等级及职业安排基础站位') :
+          (allPowerKnown ? '优先选择已拥有英雄中战力较高者，并按职业安排基础站位' : '战力数据不全，参考已知等级及职业安排基础站位'),
         note: '尚未验证敌方克制和实际战斗表现' });
       // Offer a second, explicitly heuristic composition when the strongest
       // available group lacks one of the two known broad career categories.
@@ -129,7 +147,7 @@ export function recommendAccountLineups(profile, config, growthBasis = null, max
           if (!replacement) return;
           const protectedCount = balanced.filter(hero => protect.has(hero.career)).length;
           const victim = [...balanced].sort((a, b) => strength.get(b.heroId) - strength.get(a.heroId))
-            .find(hero => !protect.has(hero.career) || protectedCount > 1);
+            .find(hero => !locked.includes(hero.heroId) && (!protect.has(hero.career) || protectedCount > 1));
           if (victim) balanced[balanced.indexOf(victim)] = replacement;
         };
         ensure(front, ranged); ensure(ranged, front);
@@ -159,7 +177,7 @@ export function recommendAccountLineups(profile, config, growthBasis = null, max
     .filter(row => row?.id === current?.presetId && Array.isArray(row.position) && row.position.length === 2 && row.position.every(Number.isSafeInteger))
     .map(row => row.position.join(','));
   const configuredHeroes = new Set((config?.tables?.HeroCfg?.data ?? []).map(hero => hero?.id));
-  const currentValid = Number.isSafeInteger(current?.presetId) && lineup.unlockedPresetIds.includes(current.presetId) &&
+  const currentValid = locked.every(id => Array.isArray(currentSlots) && currentSlots.some(slot => slot.heroId === id)) && Number.isSafeInteger(current?.presetId) && lineup.unlockedPresetIds.includes(current.presetId) &&
     Array.isArray(currentSlots) && currentSlots.length > 0 && currentSlots.length <= lineup.capacity &&
     currentAllowed.length > 0 && new Set(currentAllowed).size === currentAllowed.length &&
     currentSlots.every(slot => typeof slot?.heroId === 'string' && roster.has(slot.heroId) && configuredHeroes.has(slot.heroId) &&
@@ -210,7 +228,8 @@ export function recommendAccountLineups(profile, config, growthBasis = null, max
   result.growth = result.candidates[0]?.growth ?? recommendHeroLevels(profile, config, null, growthBasis, maxExp);
   result.growthExpiresAt = Number.isFinite(groups.inventory?.expiresAt) ? Math.min(result.expiresAt, groups.inventory.expiresAt) : null;
   result.state = result.candidates.length ? 'ready' : 'no_candidate';
-  result.message = result.candidates.length ? '根据当前资料生成主线阵容参考。' : '当前资料不足以生成阵容，请保留现有阵容并更新资料。';
+  result.message = result.candidates.length ? (locked.length ? '已按指定英雄生成主线阵容参考。' : '根据当前资料生成主线阵容参考。') :
+    (locked.length ? '当前阵型或站位无法容纳指定英雄，请调整选择或更新资料。' : '当前资料不足以生成阵容，请保留现有阵容并更新资料。');
   result.warnings = [...new Set(result.warnings)];
   return result;
 }

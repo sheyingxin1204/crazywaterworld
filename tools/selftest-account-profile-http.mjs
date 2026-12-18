@@ -180,6 +180,16 @@ try {
   assert.equal(preview.data.configuration.state, 'mapped'); assert.equal(preview.data.configuration.lineup.previous, '使用当前阵容');
   assert.equal(preview.data.configuration.digestFormat, 'stable-v1');
   assert.equal(preview.data.configuration.lineup.pet, '当前未携带海兽'); assert.equal(preview.data.configuration.proposedSettings, undefined);
+  const heroId = advice.candidates[0].heroes[0].heroId;
+  const lockedAdvice = ok(await api('lineup-advice?lockedHero=' + encodeURIComponent(heroId)));
+  assert.deepEqual(lockedAdvice.lockedHeroIds, [heroId]);
+  const lockedBody = { ...previewBody, candidateId: lockedAdvice.candidates[0].candidateId, lockedHeroIds: [heroId] };
+  const lockedPreview = await api('development-plans/preview', lockedBody);
+  assert.equal(lockedPreview.status, 200); assert.deepEqual(lockedPreview.data.lockedHeroIds, [heroId]);
+  assert.notEqual(lockedPreview.data.fingerprint, preview.data.fingerprint);
+  assert.equal((await api('development-plans/save', { ...previewBody, fingerprint: lockedPreview.data.fingerprint })).status, 409, '不能用无锁定选择保存锁定方案');
+  assert.equal((await api('development-plans/preview', { ...previewBody, lockedHeroIds: [heroId, heroId] })).status, 400);
+  assert.equal((await api('lineup-advice?lockedHero=' + encodeURIComponent(heroId) + '&lockedHero=' + encodeURIComponent(heroId))).status, 400);
   const repeatPreview = await api('development-plans/preview', previewBody); assert.equal(repeatPreview.data.fingerprint, preview.data.fingerprint);
   const smallerPreview = await api('development-plans/preview', { ...previewBody, maxExp: 20 });
   assert.equal(smallerPreview.status, 200); assert.equal(smallerPreview.data.budget.estimatedExp, 20);
@@ -213,6 +223,9 @@ try {
   assert.equal((await api('development-plans/save', saveBody, bId)).status, 409);
   assert.equal((await api('development-plans/save', saveBody, aId, { 'x-cw-console-version': 'old-version', origin: base })).status, 409);
   assert.equal(fs.existsSync(path.join(directory, 'development-plan-drafts.json')), false);
+  const lockedSaved = ok(await api('development-plans/save', { ...lockedBody, fingerprint: lockedPreview.data.fingerprint })).record;
+  assert.deepEqual(lockedSaved.preview.lockedHeroIds, [heroId]);
+  assert.equal(ok(await api('development-plans/delete', { id: lockedSaved.id, instance: lockedSaved.instance, confirm: true })).removed, true);
   const storedPlan = ok(await api('development-plans/save', saveBody));
   assert.equal(storedPlan.record.id, preview.data.fingerprint); assert.equal(storedPlan.record.preview.state, 'review_only');
   assert.equal(storedPlan.record.expired, false);

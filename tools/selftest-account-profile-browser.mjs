@@ -418,6 +418,31 @@ try {
       assert.equal(full.snapshot.groups.inventory.data.resources[0].quantity, exact.power);
       assert.equal(full.snapshot.groups.inventory.data.reservationStatus, 'not_included');
       await root.getByRole('heading', { name: '主线阵容参考' }).waitFor();
+      if (width === 320 || width === 1440) {
+        const gameBeforeLock = gameCount();
+        const lockPanel = root.locator('details').filter({ has: page.locator('summary', { hasText: '指定想保留的英雄' }) });
+        await lockPanel.locator('summary').click();
+        await lockPanel.getByLabel('甲专属船长').check();
+        await lockPanel.getByRole('button', { name: '按所选英雄重新推荐' }).click();
+        await root.getByText('已按指定英雄生成主线阵容参考。').waitFor();
+        await root.getByRole('button', { name: '查看培养方案' }).click();
+        await root.getByRole('region', { name: '培养方案预览' }).getByText(/预计使用 80 英雄经验/).waitFor();
+        assert.deepEqual(planReplies.at(-1).data.lockedHeroIds, ['a-captain']);
+        await lockPanel.screenshot({ path: path.join(output, 'lock-hero-' + width + '.png'), animations: 'disabled' });
+        await page.locator('#tabs [data-tab="overview"]').click();
+        const lockHome = page.getByRole('region', { name: '账号发展建议' });
+        await lockHome.getByRole('button', { name: '查看完整建议' }).waitFor();
+        await cacheByUi('a', () => lockHome.getByRole('button', { name: '查看完整建议' }).click());
+        await lockPanel.locator('summary').click();
+        assert.equal(await lockPanel.getByLabel('甲专属船长').isChecked(), true, '离开资料页后保留所选英雄');
+        await root.getByText('已按指定英雄生成主线阵容参考。').waitFor();
+        await lockPanel.getByLabel('甲专属船长').uncheck();
+        await lockPanel.getByRole('button', { name: '按所选英雄重新推荐' }).click();
+        await root.getByText('根据当前资料生成主线阵容参考。').waitFor();
+        assert.equal(await root.getByRole('region', { name: '培养方案预览' }).count(), 0, '更改指定英雄须隐藏旧预览');
+        assert.equal(gameCount(), gameBeforeLock, '指定英雄及预览不能操作游戏');
+        await lockPanel.locator('summary').click();
+      }
       const trialAdvice = root.locator('details').filter({ has: page.locator('summary', { hasText: '查看各试炼的阵容参考' }) });
       await trialAdvice.locator('summary').click();
       await trialAdvice.getByText('更新试炼进度后查看各副本参考。').waitFor();
@@ -710,7 +735,11 @@ try {
       assert.equal(gameCount(), homeGameReads, '首页建议只使用已读取的缓存');
       if (width === 320 || width === 1440) {
         const position = await page.evaluate(() => scrollY);
-        await root.getByRole('heading', { name: '主线阵容参考' }).scrollIntoViewIfNeeded();
+        try { await root.getByRole('heading', { name: '主线阵容参考' }).scrollIntoViewIfNeeded(); }
+        catch (error) {
+          if (!String(error.message).includes('not attached')) throw error;
+          await root.getByRole('heading', { name: '主线阵容参考' }).scrollIntoViewIfNeeded();
+        }
         await page.screenshot({ path: path.join(output, 'lineup-advice-' + width + '.png'), animations: 'disabled' });
         await page.evaluate(y => scrollTo(0, y), position);
       }

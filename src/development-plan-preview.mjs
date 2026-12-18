@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { compileDevelopmentSteps } from './development-plan-steps.mjs';
-import { lineupCandidateId } from './lineup-advice.mjs';
+import { lineupCandidateId, normalizeLockedHeroIds } from './lineup-advice.mjs';
 import { developmentSettingsToken } from './development-preview.mjs';
 import { buildDevelopmentConfiguration } from './development-configuration.mjs';
 import { stableSettingsDigest } from './development-settings-digest.mjs';
@@ -51,6 +51,10 @@ export function buildDevelopmentPlanPreview({ profile, advice, config, settingsE
       !(maxExp === null || validInteger(maxExp)) || !validInteger(now)) {
     throw new DevelopmentPreviewError('invalid_preview', '方案选择或预算无效，请重新选择。', 400);
   }
+  const locked = normalizeLockedHeroIds(expected.lockedHeroIds ?? []), actualLocked = normalizeLockedHeroIds(advice?.lockedHeroIds ?? []);
+  if (!locked || !actualLocked || JSON.stringify(locked) !== JSON.stringify(actualLocked))
+    throw new DevelopmentPreviewError('candidate_changed', '保留英雄已变化，请重新查看建议。');
+  const lockFields = locked.length ? { lockedHeroIds: locked } : {};
   const snapshot = profile?.snapshot, identity = profile?.identity;
   if (!profile?.account?.id || !identity?.roleKey || !snapshot?.identity || snapshot.identity.roleKey !== identity.roleKey || snapshot.identity.level !== identity.level ||
       profile.connected !== true || profile.paused !== false || !validInteger(profile.generation?.session) ||
@@ -69,6 +73,8 @@ export function buildDevelopmentPlanPreview({ profile, advice, config, settingsE
     candidate.candidateId === expected.candidateId && lineupCandidateId(candidate) === expected.candidateId) : [];
   if (matches.length !== 1) throw new DevelopmentPreviewError('candidate_changed', '队伍建议已变化，请重新选择。');
   const candidate = matches[0], growth = candidate.growth, development = candidate.development;
+  if (locked.length && (!Array.isArray(candidate.heroes) || !locked.every(id => candidate.heroes.some(hero => hero?.heroId === id))))
+    throw new DevelopmentPreviewError('candidate_changed', '队伍未包含指定英雄，请重新选择。');
   if (development?.state !== 'review_only') {
     throw new DevelopmentPreviewError('budget_unavailable', '经验保留量或待确认消费尚未核对，请先检查。');
   }
@@ -76,13 +82,13 @@ export function buildDevelopmentPlanPreview({ profile, advice, config, settingsE
   if (growthBasis.pending || growth?.state !== 'ready') {
     if (manual) return { schemaVersion: 1, state: 'manual_only', accountId: profile.account.id,
       snapshotId: snapshot.id, snapshotRevision: snapshot.revision, roleKey: identity.roleKey, settingsRevision: settingsEntry.revision,
-      settingsToken: expected.settingsToken, candidateId: expected.candidateId, requestedMaxExp: maxExp,
+      settingsToken: expected.settingsToken, candidateId: expected.candidateId, requestedMaxExp: maxExp, ...lockFields,
       expiresAt: previewExpiry(snapshot, advice, now), manual,
       message: '当前仅供手动核对，未保存配置，也不会启动或执行游戏操作。' };
     if (growthBasis.pending) throw new DevelopmentPreviewError('budget_unavailable', '经验保留量或待确认消费尚未核对，请先检查。');
     return { schemaVersion: 1, state: 'blocked', accountId: profile.account.id,
       snapshotId: snapshot.id, snapshotRevision: snapshot.revision, roleKey: identity.roleKey, settingsRevision: settingsEntry.revision,
-      settingsToken: expected.settingsToken, candidateId: expected.candidateId, requestedMaxExp: maxExp,
+      settingsToken: expected.settingsToken, candidateId: expected.candidateId, requestedMaxExp: maxExp, ...lockFields,
       message: typeof growth?.message === 'string' ? growth.message : '当前资料不足以生成培养步骤。' };
   }
   if (growth.maxExp !== maxExp || growth.reserve !== growthBasis.reserve || growth.settingsRevision !== settingsEntry.revision)
@@ -111,7 +117,7 @@ export function buildDevelopmentPlanPreview({ profile, advice, config, settingsE
     settingsRevision: settingsEntry.revision, settingsToken: expected.settingsToken, configDigest, settingsDigest, expiresAt, candidateId: expected.candidateId,
     recommendationRuleVersion: advice.ruleVersion, growthRuleVersion: growth.priority.ruleVersion, growthOrder: growth.priority.heroIds,
     growthPriorityReason: growth.priority.reason, growthPriorityLimitation: growth.priority.limitation,
-    configuration, goal: 'mainline_growth', team: { label: candidate.label, heroes: candidate.heroes.map(hero => ({ heroId: hero.heroId, name: hero.name, level: hero.level })) },
+    ...lockFields, configuration, goal: 'mainline_growth', team: { label: candidate.label, heroes: candidate.heroes.map(hero => ({ heroId: hero.heroId, name: hero.name, level: hero.level })) },
     formation: candidate.formation, budget: { requestedMaxExp: maxExp, maxExp: growth.budget, reserve: growth.reserve, estimatedExp: growth.total },
     steps, changes: development.changes, warnings: [...new Set([...(advice.warnings ?? []), ...(development.warnings ?? []), ...(growth.warnings ?? [])])],
     blockers: development.blockers, ...(manual ? { manual } : {}) };

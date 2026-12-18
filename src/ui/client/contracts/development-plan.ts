@@ -9,6 +9,7 @@ interface ExpectedPlan {
   settingsRevision: number;
   settingsToken: string;
   maxExp: number | null;
+  lockedHeroIds?: string[];
   now: number;
 }
 const integer = (value: unknown): value is number =>
@@ -46,6 +47,17 @@ export function parseDevelopmentPlanPreview(
     value.settingsRevision !== expected.settingsRevision ||
     value.settingsToken !== expected.settingsToken ||
     typeof value.message !== "string"
+  )
+    return invalid();
+  const locked = value.lockedHeroIds ?? [];
+  const expectedLocked = expected.lockedHeroIds ?? [];
+  if (
+    !Array.isArray(locked) ||
+    locked.length > 20 ||
+    locked.some((id) => !identifier(id)) ||
+    new Set(locked).size !== locked.length ||
+    locked.some((id, index) => index > 0 && locked[index - 1] >= id) ||
+    JSON.stringify(locked) !== JSON.stringify(expectedLocked)
   )
     return invalid();
   if (value.state === "blocked") {
@@ -140,6 +152,7 @@ export function parseDevelopmentPlanPreview(
       return invalid();
     heroes.set(hero.heroId, hero.level);
   }
+  if (locked.some((id) => !heroes.has(id))) return invalid();
   const teamOrder = [...heroes.keys()];
   let growthOrder = teamOrder;
   if (
@@ -241,6 +254,12 @@ export function parseSavedDevelopmentDraft(
     settingsRevision: plan.settingsRevision,
     settingsToken: plan.settingsToken,
     maxExp: plan.budget.requestedMaxExp,
+    lockedHeroIds:
+      plan.lockedHeroIds === undefined
+        ? []
+        : Array.isArray(plan.lockedHeroIds)
+          ? (plan.lockedHeroIds as string[])
+          : invalid(),
     now: 0,
   });
   return saved;

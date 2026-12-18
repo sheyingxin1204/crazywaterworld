@@ -18,6 +18,11 @@ try {
     budget: { requestedMaxExp: 10, maxExp: 10, reserve: 2, estimatedExp: 5 },
     steps: [{ heroId: 'h', from: 1, to: 2, exp: 2 }, { heroId: 'h', from: 2, to: 3, exp: 3 }] };
   assert.equal(parseDevelopmentPlanPreview(valid, expected).state, 'review_only');
+  const locked = { ...valid, lockedHeroIds: ['h'] }, lockedExpected = { ...expected, lockedHeroIds: ['h'] };
+  assert.equal(parseDevelopmentPlanPreview(locked, lockedExpected).state, 'review_only');
+  assert.throws(() => parseDevelopmentPlanPreview(locked, expected), /无效/);
+  assert.throws(() => parseDevelopmentPlanPreview({ ...locked, lockedHeroIds: ['other'] }, { ...expected, lockedHeroIds: ['other'] }), /无效/);
+  assert.throws(() => parseDevelopmentPlanPreview({ ...locked, lockedHeroIds: ['h', 'h'] }, { ...expected, lockedHeroIds: ['h', 'h'] }), /无效/);
   const balanced = structuredClone(valid);
   balanced.team.heroes = [{ heroId: 'h', name: '高等级', level: 5 }, { heroId: 'k', name: '低等级', level: 1 }];
   balanced.growthRuleVersion = 'lowest-level-v1'; balanced.growthOrder = ['k', 'h'];
@@ -71,6 +76,8 @@ try {
   const enriched = { ...valid, manual: { kind: 'star', title: '船长升星需碎片 2', reason: '未计入等级预算' } };
   assert.equal(parseDevelopmentPlanPreview(enriched, expected).manual.kind, 'star');
   assert.throws(() => parseDevelopmentPlanPreview({ ...enriched, manual: { kind: 'other', title: 'x', reason: 'x' } }, expected), /无效/);
+  const savedLocked = { schemaVersion: 1, record: { id: locked.fingerprint, instance: 'd'.repeat(48), savedAt: 500, expired: true, preview: locked } };
+  assert.deepEqual(parseSavedDevelopmentDraft(savedLocked, 'a', '1@2').preview.lockedHeroIds, ['h']);
   const saved = { schemaVersion: 1, record: { id: valid.fingerprint, instance: 'd'.repeat(48), savedAt: 500, expired: true, preview: valid } };
   assert.equal(parseSavedDevelopmentDraft({ schemaVersion: 1, record: null }, 'a', '1@2'), null);
   assert.equal(parseSavedDevelopmentDraft(saved, 'a', '1@2').id, valid.fingerprint, '过期草稿仍可展示但不能当作当前预览');

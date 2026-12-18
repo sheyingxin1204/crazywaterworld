@@ -3,7 +3,7 @@ import { serveClientAsset } from './ui-assets.mjs';
 import { normalizeConsoleHost, consoleUrl } from './console-address.mjs';
 import { createConsoleVersion, renderVersionedPage, consoleVersionError } from './console-version.mjs';
 import { createAccountProfile } from './account-profile.mjs';
-import { recommendAccountLineups } from './lineup-advice.mjs';
+import { recommendAccountLineups, normalizeLockedHeroIds } from './lineup-advice.mjs';
 import { recommendTrialLineups } from './trial-lineup-advice.mjs';
 import { buildDevelopmentPlanPreview, DevelopmentPreviewError } from './development-plan-preview.mjs';
 import { createDevelopmentDrafts } from './development-plan-drafts.mjs';
@@ -227,7 +227,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     schedule: (context, work, whileCurrent) => readJob(context.session, work, { recoverFormation: false, requireReadGate: true, whileCurrent }),
   });
   // Read only: never create sessions, connect, settle a ledger or change settings.
-  function lineupAdviceContext(account, selector, maxExp) {
+  function lineupAdviceContext(account, selector, maxExp, lockedHeroIds = []) {
     const profile = accountProfiles.get(account?.id ?? selector);
     let config = null;
     try { config = getConfig({ allowStale: true }); } catch { /* Missing configuration yields no candidates. */ }
@@ -259,7 +259,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
           pending: allBlocked || blockedIds.includes('英雄经验'), pendingReason: allBlocked ? 'unknown_scope' : null };
       }
     } catch { /* Missing or damaged settings and pending records remain unknown. */ }
-    const advice = recommendAccountLineups(profile, config, growthBasis, maxExp, settingsEntry, materialBasis);
+    const advice = recommendAccountLineups(profile, config, growthBasis, maxExp, settingsEntry, materialBasis, lockedHeroIds);
     advice.trials = recommendTrialLineups(profile, config, advice, settingsEntry);
     return { profile, config, settingsEntry, growthBasis, advice };
   }
@@ -2274,9 +2274,11 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
           json({ error: '经验使用上限必须是安全范围内的非负整数' }, 400); return;
         }
         const maxExp = limits.length ? Number(limits[0]) : null;
+        const lockedHeroIds = normalizeLockedHeroIds(parsed.searchParams.getAll('lockedHero'));
+        if (!lockedHeroIds) { json({ error: '指定英雄无效，请重新选择。' }, 400); return; }
         const store = loadStore(), selector = parsed.searchParams.get('account');
         const account = parsed.searchParams.has('account') ? store.accounts.find(row => row.id === selector) : pickAccount(store);
-        json(lineupAdviceContext(account, selector, maxExp).advice); return;
+        json(lineupAdviceContext(account, selector, maxExp, lockedHeroIds).advice); return;
       }
       if (route === 'GET /api/development-plans/recovery') {
         const accounts = parsed.searchParams.getAll('account');
@@ -2428,7 +2430,8 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
         try { payload = body.length <= 4096 ? jsonBody() : null; } catch { payload = null; }
         const keys = ['candidateId', 'snapshotId', 'snapshotRevision', 'settingsRevision', 'settingsToken', 'maxExp', 'fingerprint'];
         if (!payload || typeof payload !== 'object' || Array.isArray(payload) ||
-            Object.keys(payload).length !== keys.length || Object.keys(payload).some(key => !keys.includes(key)) ||
+            Object.keys(payload).some(key => !keys.includes(key) && key !== 'lockedHeroIds') || keys.some(key => !Object.hasOwn(payload, key)) ||
+            !normalizeLockedHeroIds(payload.lockedHeroIds ?? []) ||
             typeof payload.fingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(payload.fingerprint) ||
             parsed.searchParams.getAll('account').length !== 1 || !parsed.searchParams.get('account')) {
           json({ code: 'invalid_preview', error: '请使用当前账号重新预览后保存。' }, 400); return;
@@ -2437,7 +2440,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
         const account = loadStore().accounts.find(row => row.id === selector);
         if (!account) { json({ code: 'account_unavailable', error: '账号不存在，请重新选择。' }, 404); return; }
         try {
-          const context = lineupAdviceContext(account, selector, payload.maxExp);
+          const context = lineupAdviceContext(account, selector, payload.maxExp, normalizeLockedHeroIds(payload.lockedHeroIds ?? []));
           const preview = buildDevelopmentPlanPreview({ ...context, expected: payload, maxExp: payload.maxExp });
           if (preview.state !== 'review_only' || preview.fingerprint !== payload.fingerprint) {
             json({ code: 'preview_changed', error: '方案或资料已变化，请重新预览。' }, 409); return;
@@ -2455,14 +2458,15 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
         try { payload = body.length <= 4096 ? jsonBody() : null; } catch { payload = null; }
         const keys = ['candidateId', 'snapshotId', 'snapshotRevision', 'settingsRevision', 'settingsToken', 'maxExp'];
         if (!payload || typeof payload !== 'object' || Array.isArray(payload) ||
-            Object.keys(payload).length !== keys.length || Object.keys(payload).some(key => !keys.includes(key)) ||
+            Object.keys(payload).some(key => !keys.includes(key) && key !== 'lockedHeroIds') || keys.some(key => !Object.hasOwn(payload, key)) ||
+            !normalizeLockedHeroIds(payload.lockedHeroIds ?? []) ||
             parsed.searchParams.getAll('account').length !== 1 || !parsed.searchParams.get('account')) {
           json({ code: 'invalid_preview', error: '请使用当前账号和完整方案选择重新预览。' }, 400); return;
         }
         const selector = parsed.searchParams.get('account');
         const account = loadStore().accounts.find(row => row.id === selector);
         if (!account) { json({ code: 'account_unavailable', error: '账号不存在，请重新选择。' }, 404); return; }
-        const context = lineupAdviceContext(account, selector, payload.maxExp);
+        const context = lineupAdviceContext(account, selector, payload.maxExp, normalizeLockedHeroIds(payload.lockedHeroIds ?? []));
         try {
           json(buildDevelopmentPlanPreview({ ...context, expected: payload, maxExp: payload.maxExp }));
         } catch (error) {

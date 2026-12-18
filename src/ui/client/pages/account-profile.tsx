@@ -1306,12 +1306,37 @@ function GroupCard({
   );
 }
 
+function lineupLocksKey(account: string, roleKey: string) {
+  return `cw-lineup-locks-v1:${JSON.stringify([account, roleKey])}`;
+}
+function readLineupLocks(account: string, roleKey: string): string[] {
+  if (!roleKey) return [];
+  try {
+    const value: unknown = JSON.parse(
+      localStorage.getItem(lineupLocksKey(account, roleKey)) ?? "[]",
+    );
+    if (
+      !Array.isArray(value) ||
+      value.length > 20 ||
+      value.some(
+        (id) => typeof id !== "string" || !id.trim() || id.length > 128,
+      ) ||
+      new Set(value).size !== value.length
+    )
+      return [];
+    return value.sort();
+  } catch {
+    return [];
+  }
+}
+
 function LineupAdvice({
   account,
   snapshotId,
   revision,
   roleKey,
   inventoryFresh,
+  roster,
   clock,
   savedRefresh,
   onSaved,
@@ -1321,6 +1346,7 @@ function LineupAdvice({
   revision: number;
   roleKey: string;
   inventoryFresh: boolean;
+  roster: Record<string, unknown>[];
   clock: number;
   savedRefresh: number;
   onSaved: () => void;
@@ -1335,6 +1361,12 @@ function LineupAdvice({
   const [error, setError] = useState("");
   const [activityClock, setActivityClock] = useState(Date.now);
   const [maxExp, setMaxExp] = useState<number | null>(null);
+  const [lockedHeroIds, setLockedHeroIds] = useState<string[]>(() =>
+    readLineupLocks(account, roleKey),
+  );
+  const [lockedDraft, setLockedDraft] = useState<string[]>(() =>
+    readLineupLocks(account, roleKey),
+  );
   const [draftExp, setDraftExp] = useState("");
   const [limitError, setLimitError] = useState("");
   const [plan, setPlan] = useState<{
@@ -1390,6 +1422,7 @@ function LineupAdvice({
     snapshotId,
     revision,
     maxExp,
+    lockedHeroIds,
     settingsRecovery,
   ]);
   const rawAdvice =
@@ -1425,10 +1458,10 @@ function LineupAdvice({
   useEffect(() => {
     const controller = new AbortController();
     setError("");
-    const route =
-      maxExp === null
-        ? "/api/lineup-advice"
-        : `/api/lineup-advice?maxExp=${maxExp}`;
+    const query = new URLSearchParams();
+    if (maxExp !== null) query.set("maxExp", String(maxExp));
+    for (const id of lockedHeroIds) query.append("lockedHero", id);
+    const route = `/api/lineup-advice${query.size ? `?${query}` : ""}`;
     createAccountRequest(account)(route, {
       signal: controller.signal,
     })
@@ -1452,7 +1485,17 @@ function LineupAdvice({
               isRecord(item) ? item.candidateId : null,
             ),
           ).size !== value.candidates.length ||
-          !Array.isArray(value.warnings)
+          !Array.isArray(value.warnings) ||
+          JSON.stringify(value.lockedHeroIds ?? []) !==
+            JSON.stringify(lockedHeroIds) ||
+          value.candidates.some(
+            (item) =>
+              !isRecord(item) ||
+              !Array.isArray(item.heroes) ||
+              lockedHeroIds.some(
+                (id) => !rows(item.heroes).some((hero) => hero.heroId === id),
+              ),
+          )
         ) {
           setError("资料已更新，请重新查看阵容建议。");
           return;
@@ -1469,6 +1512,7 @@ function LineupAdvice({
     snapshotId,
     revision,
     maxExp,
+    lockedHeroIds,
     settingsRecovery,
     adviceScope,
     adviceReload,
@@ -1546,6 +1590,7 @@ function LineupAdvice({
     roleKey,
     candidateId,
     maxExp,
+    lockedHeroIds,
     settingsRevision,
     settingsToken,
     inventoryFresh,
@@ -1683,6 +1728,7 @@ function LineupAdvice({
             settingsRevision,
             settingsToken,
             maxExp,
+            ...(lockedHeroIds.length ? { lockedHeroIds } : {}),
           }),
         },
       );
@@ -1696,6 +1742,7 @@ function LineupAdvice({
         settingsRevision,
         settingsToken,
         maxExp,
+        lockedHeroIds,
         now: Date.now(),
       });
       setPlan({ scope: planScope, value: validated });
@@ -1746,6 +1793,7 @@ function LineupAdvice({
             settingsRevision,
             settingsToken,
             maxExp,
+            ...(lockedHeroIds.length ? { lockedHeroIds } : {}),
             fingerprint,
           }),
         },
@@ -1801,6 +1849,78 @@ function LineupAdvice({
                 ? show(advice.message)
                 : "正在分析已读取资料…")}
         </p>
+        {(roster.length > 0 || lockedDraft.length > 0) && (
+          <details className={styles.adviceNotes}>
+            <summary>
+              指定想保留的英雄
+              {lockedHeroIds.length
+                ? `（已选 ${lockedHeroIds.length} 名）`
+                : ""}
+            </summary>
+            <p>
+              选择仅用于本浏览器当前角色，重新推荐后生效；指定英雄需要有空闲位置且未被已知任务占用。
+            </p>
+            {roster.map((hero) =>
+              typeof hero.heroId === "string" && hero.heroId ? (
+                <label key={hero.heroId} style={{ display: "block" }}>
+                  <input
+                    type="checkbox"
+                    checked={lockedDraft.includes(hero.heroId)}
+                    onChange={(event) => {
+                      const id = hero.heroId as string,
+                        checked = event.target.checked;
+                      setLockedDraft((previous) =>
+                        checked
+                          ? [...previous, id].sort()
+                          : previous.filter((item) => item !== id),
+                      );
+                    }}
+                  />{" "}
+                  {show(hero.name)}
+                </label>
+              ) : null,
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              disabled={
+                lockedDraft.length > 20 ||
+                JSON.stringify(lockedDraft) === JSON.stringify(lockedHeroIds)
+              }
+              onClick={() => {
+                setSelectedCandidateId(null);
+                setLockedHeroIds([...lockedDraft]);
+                if (roleKey) {
+                  try {
+                    localStorage.setItem(
+                      lineupLocksKey(account, roleKey),
+                      JSON.stringify(lockedDraft),
+                    );
+                  } catch {
+                    /* Recommendation still works when browser storage is unavailable. */
+                  }
+                }
+              }}
+            >
+              按所选英雄重新推荐
+            </Button>
+            {lockedDraft.some(
+              (id) => !roster.some((hero) => hero.heroId === id),
+            ) && <p>部分已选英雄未出现在当前资料中，可以清除后重新选择。</p>}
+            {lockedDraft.length > 0 && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setLockedDraft([])}
+              >
+                清空勾选
+              </Button>
+            )}
+            {lockedDraft.length > 20 && (
+              <p role="alert">最多选择 20 名英雄。</p>
+            )}
+          </details>
+        )}
         {candidates.length > 0 && lineupOccupancyUnknown(advice?.warnings) && (
           <p>部分英雄占用尚未确认，请更新舰队和博物馆资料后再决定。</p>
         )}
@@ -2558,6 +2678,7 @@ function ProfileView({ account, scope }: { account: string; scope: string }) {
             revision={model.snapshot.revision}
             roleKey={model.snapshot.identity?.roleKey ?? ""}
             inventoryFresh={profileStatus(groups?.inventory, clock) === "fresh"}
+            roster={rows(groups?.heroes?.data?.heroes)}
             clock={clock}
             savedRefresh={savedRefresh}
             onSaved={onSavedChanged}
