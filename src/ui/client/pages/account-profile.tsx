@@ -1075,10 +1075,12 @@ function LineupAdvice({
   account,
   snapshotId,
   revision,
+  inventoryFresh,
 }: {
   account: string;
   snapshotId: string;
   revision: number;
+  inventoryFresh: boolean;
 }) {
   const [advice, setAdvice] = useState<Record<string, unknown> | null>(null);
   const [error, setError] = useState("");
@@ -1119,12 +1121,16 @@ function LineupAdvice({
           <h2>主线阵容参考</h2>
         </CardTitle>
       </CardHeader>
-      <CardContent>
+      <CardContent className={styles.advice}>
         <p>
           {error || (advice ? show(advice.message) : "正在分析已读取资料…")}
         </p>
         {candidates.map((candidate, index) => (
-          <details key={JSON.stringify(candidate.formation)} open={index === 0}>
+          <details
+            className={styles.adviceCandidate}
+            key={JSON.stringify(candidate.formation)}
+            open={index === 0}
+          >
             <summary>
               {index === 0 ? "首选参考" : "其他参考"} · {show(candidate.label)}
             </summary>
@@ -1147,13 +1153,44 @@ function LineupAdvice({
             </ul>
           </details>
         ))}
-        {Array.isArray(advice?.warnings) &&
-          advice.warnings.map((warning) => (
-            <p key={show(warning)}>{show(warning)}</p>
-          ))}
-        <p>
-          这是只读建议，不会修改阵容或启动挑战。游戏数据分批读取，使用前请核对。
-        </p>
+        {candidates.length > 0 && (
+          <section
+            className={styles.adviceGrowth}
+            aria-label="英雄等级培养估算"
+          >
+            <h3>优先培养</h3>
+            {!inventoryFresh ? (
+              <p>更新库存后可估算英雄经验消耗。</p>
+            ) : (
+              <>
+                <p>{show(record(advice?.growth).message)}</p>
+                {rows(record(advice?.growth).steps).map((step) => (
+                  <p key={show(step.heroId)}>
+                    {show(step.name)}：{show(step.from)} 级 → {show(step.to)}{" "}
+                    级，预计需要 {show(step.exp)} 英雄经验
+                  </p>
+                ))}
+                <p>经验库存未扣除工具预留或待确认消耗。</p>
+              </>
+            )}
+          </section>
+        )}
+        <p>仅供参考；占用与消耗需在使用前核对。</p>
+        <details className={styles.adviceNotes}>
+          <summary>查看数据和使用说明</summary>
+          {Array.isArray(advice?.warnings) &&
+            advice.warnings.map((warning) => (
+              <p key={show(warning)}>{show(warning)}</p>
+            ))}
+          {inventoryFresh &&
+            Array.isArray(record(advice?.growth).warnings) &&
+            (record(advice?.growth).warnings as unknown[]).map((warning) => (
+              <p key={show(warning)}>{show(warning)}</p>
+            ))}
+          <p>
+            这是只读建议，不会修改阵容或启动挑战。游戏数据分批读取，使用前请核对。
+          </p>
+        </details>
       </CardContent>
     </Card>
   );
@@ -1301,6 +1338,7 @@ function ProfileView({ account, scope }: { account: string; scope: string }) {
             account={account}
             snapshotId={model.snapshot.id}
             revision={model.snapshot.revision}
+            inventoryFresh={profileStatus(groups?.inventory, clock) === "fresh"}
           />
         ) : (
           <Card>

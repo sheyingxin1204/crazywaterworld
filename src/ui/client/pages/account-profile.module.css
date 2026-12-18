@@ -4,6 +4,47 @@
     gap: 18px;
     min-width: 0;
   }
+  .advice {
+    display: grid;
+    gap: 14px;
+    line-height: 1.6;
+  }
+  .advice p {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .adviceCandidate,
+  .adviceGrowth {
+    min-width: 0;
+    padding: 14px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--muted);
+  }
+  .adviceCandidate > summary,
+  .adviceNotes > summary {
+    cursor: pointer;
+    font-weight: 600;
+    color: var(--primary);
+  }
+  .adviceCandidate p,
+  .adviceNotes p {
+    margin-top: 8px;
+  }
+  .adviceCandidate ul {
+    margin: 10px 0 0;
+    padding-left: 1.2em;
+  }
+  .adviceGrowth {
+    display: grid;
+    gap: 8px;
+    background: var(--card);
+  }
+  .adviceGrowth h3 {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+  }
   .actions {
     display: flex;
     flex-wrap: wrap;

@@ -24,6 +24,7 @@ const tables = {
     { id: 'unknown-hero', name: '未知字段船长' },
   ],
   FormationTypePositionCfg: [{ id: 1, position: [1, 1] }, { id: 1, position: [2, 1] }, { id: 1, position: [3, 1] }],
+  HeroUpgradeCfg: Array.from({ length: 60 }, (_, index) => ({ level: index + 1, reqPlayerLv: 1, exp: 10 })),
   FormationHeroNumCfg: [{ mainlineStage: 0, heroNum: 3 }],
   ResourceCfg: [{ id: 'GOLD', show_name: '金币' }],
   ItemCfg: [{ id: 'iron', show_name: '铁矿' }, { id: 'empty', show_name: '已确认空库存' }],
@@ -106,7 +107,7 @@ function installClient(app, id) {
         const replies = {
           GetFormationRequest: { formation: { presetId: 1, ...(state.petUid === undefined ? {} : { petUid: state.petUid }), heroPositions: [{ heroId: id + '-captain', pos: { x: 1, y: 1 } }] } },
           MyFormationPresetRequest: { ids: [1, 2] },
-          AllItemRequest: { items: [{ itemId: 'iron', num: id === 'a' ? { low: 5, high: 2097152, unsigned: false } : '222' }, { itemId: 'empty', num: '0' }] },
+          AllItemRequest: { items: [{ itemId: 'iron', num: id === 'a' ? { low: 5, high: 2097152, unsigned: false } : '222' }, { itemId: 'empty', num: '0' }, { itemId: '英雄经验', num: '100' }] },
           AllResourceRequest: { list: [{ res: 1, amount: id === 'a' ? exact.power : '333' }] },
           MainTaskInfoRequest: { task: { taskId: id === 'a' ? 1001 : 1002, progress: '3' } },
           AllAntiqueRequest: { antiques: [{ id: 'test-antique', star: 2 }], suits: [{ id: 1, level: 3 }], masterLv: 4 },
@@ -332,6 +333,9 @@ try {
       await root.getByRole('heading', { name: '主线阵容参考' }).waitFor();
       await root.getByText('按现有培养程度组成的候选', { exact: false }).first().waitFor();
       assert.match(await root.innerText(), /未验证敌方克制和实际战斗表现/);
+      await root.getByRole('heading', { name: '优先培养' }).waitFor();
+      assert.match(await root.innerText(), /甲专属船长：42 级 → 52 级，预计需要 100 英雄经验/);
+      assert.match(await root.innerText(), /未扣除工具预留或待确认消耗/);
       if (width === 320 || width === 1440) {
         const position = await page.evaluate(() => scrollY);
         await root.getByRole('heading', { name: '主线阵容参考' }).scrollIntoViewIfNeeded();

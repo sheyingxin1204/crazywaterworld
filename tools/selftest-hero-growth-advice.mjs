@@ -1,0 +1,29 @@
+import assert from 'node:assert/strict';
+import { recommendHeroLevels } from '../src/hero-growth-advice.mjs';
+
+const profile = { identity: { level: 3 }, snapshot: { groups: {
+  heroes: { status: 'fresh', data: { heroes: [{ heroId: 'a', name: '甲', level: 1 }, { heroId: 'b', name: '乙', level: 1 }] } },
+  inventory: { status: 'fresh', data: { items: [{ itemId: '英雄经验', quantity: '3' }] } },
+} } };
+const config = { tables: { HeroCfg: { data: [{ id: 'a' }, { id: 'b' }] }, HeroUpgradeCfg: { data: [
+  { level: 1, reqPlayerLv: 1, exp: 0 }, { level: 2, reqPlayerLv: 1, exp: 2 }, { level: 3, reqPlayerLv: 1, exp: 2 },
+] } } };
+const candidate = { heroes: [{ heroId: 'a' }, { heroId: 'b' }] };
+const before = JSON.stringify(profile);
+const view = recommendHeroLevels(profile, config, candidate);
+assert.equal(view.state, 'ready');
+assert.deepEqual(view.steps.map(step => [step.heroId, step.from, step.to, step.exp]), [['a', 1, 2, 2]]);
+assert.equal(view.total, 2); assert.equal(view.available, '3');
+assert(view.warnings.some(warning => warning.includes('未扣除')));
+assert.equal(JSON.stringify(profile), before);
+const stale = structuredClone(profile); stale.snapshot.groups.inventory.status = 'stale';
+assert.equal(recommendHeroLevels(stale, config, candidate).state, 'waiting');
+const unknown = structuredClone(profile); unknown.snapshot.groups.inventory.data.items = [];
+assert.match(recommendHeroLevels(unknown, config, candidate).message, /未能确认/);
+const huge = structuredClone(profile); huge.snapshot.groups.inventory.data.items[0].quantity = '9007199254740993';
+assert.equal(recommendHeroLevels(huge, config, candidate).state, 'waiting');
+const bad = structuredClone(config); bad.tables.HeroUpgradeCfg.data[1].exp = null;
+assert.equal(recommendHeroLevels(profile, bad, candidate).state, 'waiting');
+const absentLevel = structuredClone(profile); absentLevel.snapshot.groups.heroes.data.heroes[1].level = null;
+assert(recommendHeroLevels(absentLevel, config, candidate).warnings.some(warning => warning.includes('等级未知')));
+console.log('英雄培养估算通过：共享经验、缺失/过期库存、未知等级和规则校验');
