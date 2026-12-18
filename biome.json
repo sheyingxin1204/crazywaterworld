@@ -6,6 +6,7 @@
       "src/ui/client/**",
       "src/ui-assets.mjs",
       "tools/selftest-react-client*.mjs",
+      "tools/selftest-account-profile-client.mjs",
       "vite.config.ts",
       "tsconfig.ui.json",
       "biome.json",

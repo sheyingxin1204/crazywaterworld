@@ -56,6 +56,11 @@ const pages = {
     CircleUserRound,
     "每张卡片单独控制对应角色，不会切换其他账号。",
   ],
+  "account-profile": [
+    "账号资料",
+    CircleUserRound,
+    "查看已读取资料；更新仅复用已有连接，不改配置、阵容或运行状态。",
+  ],
   guild: ["联盟", Handshake, "查看联盟求助、互助进度与科技等级。"],
   giftcodes: ["礼包兑换", Gift, "选择兑换账号，管理礼包码与兑换记录。"],
   "world-map-fleets": ["世界地图", MapIcon, "查看舰队、城池与海上资源。"],
@@ -94,6 +99,7 @@ const more: Page[] = [
   "resource-fields-overview",
   "silicon-overview",
   "overview-task-groups",
+  "account-profile",
   "account",
 ];
 const currentPage = (key: string) =>
@@ -314,6 +320,16 @@ function HarborLinks({
           className="home-choice"
           onClick={() => {
             byId("profile-menu")?.hidePopover();
+            navigate("account-profile");
+          }}
+        >
+          账号资料
+        </button>
+        <button
+          type="button"
+          className="home-choice"
+          onClick={() => {
+            byId("profile-menu")?.hidePopover();
             navigate("account");
           }}
         >
@@ -358,6 +374,7 @@ const pageArt: Partial<Record<Page, string>> = {
   manual: "building",
   inventory: "wood",
   account: "lighthouse",
+  "account-profile": "lighthouse",
   activities: "gold",
   giftcodes: "parcel",
   guild: "coins",

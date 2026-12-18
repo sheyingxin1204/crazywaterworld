@@ -49,7 +49,15 @@ export function createAccountRequest(
 ) {
   if (!accountId) throw new Error("请先选择账号");
   return async (path: string, options: RequestInit): Promise<unknown> => {
-    const url = `${path}?account=${encodeURIComponent(accountId)}`;
+    const separator = path.indexOf("?");
+    const route = separator < 0 ? path : path.slice(0, separator);
+    const query = new URLSearchParams(
+      separator < 0 ? "" : path.slice(separator + 1),
+    );
+    // A caller-provided query can never override the account captured by this client.
+    query.delete("account");
+    const parameters = query.toString();
+    const url = `${route}?${parameters ? `${parameters}&` : ""}account=${encodeURIComponent(accountId)}`;
     // An account is captured when this client is created. Never fall back to
     // the server's active account or retry a write whose result is unknown.
     const writable = !["GET", "HEAD"].includes(

@@ -108,7 +108,7 @@ try{
      });
      assert.deepEqual(reached.map(([key])=>key).sort(),[
       'overview','automation','settings','manual','stages','lineups','activities','account',
-      'guild','inventory','heroes','giftcodes','dailies',
+       'guild','inventory','heroes','giftcodes','dailies','account-profile',
       'world-map-fleets','resource-fields-overview','silicon-overview','overview-task-groups',
      ].sort());
      for(const [expected,actual] of reached) assert.equal(actual,expected,'原导航入口正确落点');

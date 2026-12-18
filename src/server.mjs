@@ -2,6 +2,7 @@ import { createSettingsHistory } from './settings-history.mjs';
 import { serveClientAsset } from './ui-assets.mjs';
 import { normalizeConsoleHost, consoleUrl } from './console-address.mjs';
 import { createConsoleVersion, renderVersionedPage, consoleVersionError } from './console-version.mjs';
+import { createAccountProfile } from './account-profile.mjs';
 import { createTraceLog, traceJson, redactLog } from './trace-log.mjs';
 import { createProtocolDiagnostics } from './protocol-diagnostics.mjs';
 import { createResourceUpdater } from './resource-updater.mjs';
@@ -194,6 +195,18 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
   const worldReads = new Map();
   let closing = false;
   let settingsWatchStarted = false;
+  const accountProfiles = createAccountProfile({
+    getContext: accountId => {
+      // Cache/status reads must not call sessionFor/ensureConnected or migrate settings.
+      const account = loadStore().accounts.find(row => row.id === accountId) ?? null;
+      const session = account ? sessions.get(account.id) : null;
+      let config = null;
+      try { config = getConfig({ allowStale: true }); } catch { /* Each group reports missing local configuration explicitly. */ }
+      return { account, session, config, protocol: protocolFor(session?.client), closed: closing,
+        playerObservedAt: session?.profilePlayerObservation?.player === session?.player ? session?.profilePlayerObservation?.at : null };
+    },
+    schedule: (context, work, whileCurrent) => readJob(context.session, work, { recoverFormation: false, requireReadGate: true, whileCurrent }),
+  });
   const resources = resourceUpdater || (resourceUpdates ? createResourceUpdater({ onEvent: ({ level, message }) => emit(null, level, message) }) : null);
   // 先认证并查询已有区服角色，用户选择具体角色后再保存凭证。
   // 密码只用于当次请求；待保存凭证和待选账号只放在内存，十分钟后清理。
@@ -732,12 +745,21 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
   function readJob(session, work, options) {
     if (closing || session.connectionDrain) return Promise.reject(new Error('账号正在结束当前挑战并恢复阵容，请稍后操作'));
     const client = session.client, generation = session.generation;
-    if (!session.queueTail || !client?.connected || !client.interleaveRead
-      || session.connecting || session.syncingProduction || session.productionSyncRequired) return enqueue(session, work, undefined, options);
-    return client.interleaveRead(() => {
+    const canInterleave = client?.connected && client.interleaveRead
+      && !session.connecting && !session.syncingProduction && !session.productionSyncRequired;
+    const read = () => client.interleaveRead(() => {
       if (closing || session.connectionDrain || session.paused || generation !== session.generation) throw new Error('账号已暂停，已取消排队操作');
       return work();
-    });
+    }, options?.whileCurrent ? { whileCurrent: options.whileCurrent } : undefined);
+    if (options?.requireReadGate) {
+      // A profile group must own its gate even when the queue starts idle. Otherwise
+      // another page read can hold its next request past the last identity/pause check.
+      // Retain normal queue ownership when idle, without nesting interleaveRead calls.
+      if (!canInterleave || typeof client.interleaveRead !== 'function' || typeof options.whileCurrent !== 'function') return Promise.reject(new Error('当前连接无法安全读取资料'));
+      return session.queueTail ? read() : enqueue(session, read, undefined, options);
+    }
+    if (!session.queueTail || !canInterleave) return enqueue(session, work, undefined, options);
+    return read();
   }
 
   function progressionJob(session, account, key, label, action, { read = false, shouldStart, checkSettings = !read } = {}) {
@@ -1589,6 +1611,9 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
       throw new Error('连接已取消');
     }
     session.player = response.playerInfo || null;
+    // Account-profile identity/mainline are connection observations, not freshly queried
+    // PlayerInfo. Preserve this original time even when the user clicks refresh later.
+    session.profilePlayerObservation = { player: session.player, at: Date.now() };
     if (account.roleId && uidText(session.player?.playerId ?? session.player?.id) !== account.roleId) {
       client.stop();
       session.player = null;
@@ -2091,6 +2116,25 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
       if (route === 'GET /api/resources') {
         json({ ...(resources?.view() ?? { enabled: false, status: 'disabled' }), protocol: protocolStatus() });
         return;
+      }
+      if (['GET /api/account-profile', 'POST /api/account-profile/refresh', 'GET /api/account-profile/refresh-status'].includes(route)) {
+        const store = loadStore(), selector = parsed.searchParams.get('account');
+        const account = parsed.searchParams.has('account') ? store.accounts.find(row => row.id === selector) : pickAccount(store);
+        // Preserve an explicit missing selector so its deleted cache is discarded; never fall back to another account.
+        const accountId = account?.id ?? selector;
+        if (route === 'GET /api/account-profile') { json(accountProfiles.get(accountId)); return; }
+        if (route === 'GET /api/account-profile/refresh-status') {
+          const result = accountProfiles.status(accountId, parsed.searchParams.get('taskId'));
+          json(result.body, result.statusCode); return;
+        }
+        let payload;
+        try { payload = jsonBody(); } catch { payload = null; }
+        if (!payload || typeof payload !== 'object' || Array.isArray(payload) || Object.keys(payload).some(key => key !== 'groups')) {
+          const message = '资料读取只接受可选的 groups 分组列表';
+          json({ ...accountProfiles.get(accountId), error: message, reason: { code: 'invalid_body', message } }, 400); return;
+        }
+        const result = accountProfiles.refresh(accountId, payload.groups);
+        json(result.body, result.statusCode); return;
       }
       if (route === 'POST /api/resources/check') {
         if (!resources) throw new Error('当前服务未启用资源更新器');
@@ -2827,6 +2871,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
         if (!account) throw new Error('没有这个账号');
         removeAccount(store, account.id);
         saveStore(store);
+        accountProfiles.get(account.id); // Cancel/drain any read and immediately discard removed-account cache.
         const removed = sessions.get(account.id);
         if (removed) removed.generation += 1;
         removed?.loginRecoveryController?.abort();
@@ -5013,6 +5058,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     close: async () => {
       giftAutomation.close();
       closing = true;
+      accountProfiles.close();
       if (settingsWatchStarted) fs.unwatchFile(settingsFile(), settingsFileChanged);
       clearAlipayRoles();
       await alipayLogin.close();
@@ -5034,6 +5080,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
         drains.push(closeSessionConnection(session, { includeWorld: true }));
       }
       await Promise.all(drains);
+      await Promise.all([...sessions.keys()].map(id => accountProfiles.drain(id)));
       return new Promise((resolve) => server.close(() => { traceLog.close().then(resolve); }));
     },
     emit,

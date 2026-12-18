@@ -58,6 +58,7 @@ ${chrome()}
   <nav id="resource-tabs" class="resource-tabs" aria-label="杂项分类" hidden>
     <button type="button" data-resource-tab="guild">联盟</button><button type="button" data-resource-tab="inventory">仓库</button><button type="button" data-resource-tab="heroes">英雄与装备</button><button type="button" data-resource-tab="giftcodes">礼包兑换</button>
     <button type="button" data-resource-tab="dailies">日常任务</button>
+    <button type="button" data-resource-tab="account-profile">账号资料</button>
   </nav>
   <section id="tab-overview">
     <div id="home-root"></div>
@@ -95,6 +96,7 @@ ${chrome()}
 
   <section id="tab-guild" class="hidden">${guildPage()}</section>
   <section id="tab-dailies" class="hidden" aria-label="日常任务"><div id="daily-tasks-root"></div></section>
+  <section id="tab-account-profile" class="hidden" aria-label="账号资料"><div id="account-profile-root"></div></section>
 
   <section id="tab-giftcodes" class="hidden">
     ${giftCodesPage()}
@@ -2695,13 +2697,6 @@ new ResizeObserver(() => {
 }).observe(document.querySelector('header'));
 
 async function boot() {
-  try {
-    await loadAccounts(true);
-  } catch (error) {
-    $('hint').textContent = '';
-    reportError(error);
-    return;
-  }
   // 显式链接优先，否则恢复当前历史记录的页面；配置分组由 configApplyHash 恢复。
   const savedView = history.state?.consoleView;
   const initialTab = location.hash.startsWith('#config-group-') ? 'settings'
@@ -2713,7 +2708,17 @@ async function boot() {
   const resource = [...document.querySelectorAll('[data-resource-tab]')].some(tab => tab.dataset.resourceTab === savedView?.resource)
     ? savedView.resource : selectedResource;
   const area = initialTab === 'overview' && !location.hash && overviewAreas.includes(savedView?.area) ? savedView.area : undefined;
-  activateConsolePage(button, resource, undefined, area);
+  // 资料页恢复必须先隐藏旧总览，否则 loadAccounts 及其间的轮询会触发可建连的旧 GET。
+  const restoringProfile = button.dataset.tab === 'resources' && resource === 'account-profile';
+  if (restoringProfile) activateConsolePage(button, resource, undefined, area);
+  try {
+    await loadAccounts(true);
+  } catch (error) {
+    $('hint').textContent = '';
+    reportError(error);
+    return;
+  }
+  if (!restoringProfile) activateConsolePage(button, resource, undefined, area);
   stateActions.patchSlice('home', { ready: true });
   if (location.hash === '#journal') openJournal();
   pollCapture();

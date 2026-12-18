@@ -1,0 +1,408 @@
+import { isRecord } from "./login-settings";
+
+export const profileGroups = [
+  "identity",
+  "heroes",
+  "lineup",
+  "inventory",
+  "progression",
+] as const;
+export type ProfileGroupId = (typeof profileGroups)[number];
+export type ProfileStatus =
+  "fresh" | "stale" | "locked" | "unsupported" | "failed" | "pending";
+export interface ProfileReason {
+  code: string;
+  message: string;
+}
+export interface ProfileIdentity {
+  playerId: string;
+  worldId: string;
+  bornWorldId: string | null;
+  loginWorldId: string | null;
+  roleKey: string;
+  nickname: string | null;
+  level: number | null;
+}
+export interface ProfileGroup {
+  status: ProfileStatus;
+  reason: ProfileReason | null;
+  data: Record<string, unknown> | null;
+  readAt: number | null;
+  expiresAt: number | null;
+  attemptedAt: number | null;
+  source: {
+    kind: "session" | "game" | "mixed";
+    requests: string[];
+    observedAt: number | null;
+    startedAt: number | null;
+    finishedAt: number | null;
+  } | null;
+}
+export interface ProfileTask {
+  id: string;
+  status: "pending" | "running" | "completed" | "cancelled";
+  groups: ProfileGroupId[];
+  completedGroups: ProfileGroupId[];
+  completed: number;
+  total: number;
+  startedAt: number | null;
+  finishedAt: number | null;
+  reason: ProfileReason | null;
+}
+export interface AccountProfile {
+  schemaVersion: 1;
+  account: { id: string; label: string | null } | null;
+  connected: boolean;
+  paused: boolean;
+  canRefresh: boolean;
+  reason: ProfileReason | null;
+  identity: ProfileIdentity | null;
+  generation: {
+    session: number | null;
+    identity: string | null;
+    config: number;
+  };
+  config: { generation: number; version: string | null };
+  nextRefreshAt: number | null;
+  snapshot: {
+    id: string;
+    revision: number;
+    accountId: string;
+    identity: ProfileIdentity | null;
+    sessionGeneration: number | null;
+    configGeneration: number;
+    configVersion: string | null;
+    startedAt: number | null;
+    finishedAt: number | null;
+    atomic: false;
+    groups: Record<ProfileGroupId, ProfileGroup>;
+  } | null;
+  taskId: string | null;
+  task: ProfileTask | null;
+}
+
+const statuses = new Set<string>([
+  "fresh",
+  "stale",
+  "locked",
+  "unsupported",
+  "failed",
+  "pending",
+]);
+const integer = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+const timestamp = (value: unknown) => value === null || integer(value);
+const nullableString = (value: unknown) =>
+  value === null || typeof value === "string";
+const exactId = (value: unknown) =>
+  typeof value === "string" &&
+  /^[1-9]\d{0,18}$/.test(value) &&
+  BigInt(value) <= 9223372036854775807n;
+const quantity = (value: unknown) => value === "0" || exactId(value);
+const reasonValid = (value: unknown) =>
+  value === null ||
+  (isRecord(value) &&
+    typeof value.code === "string" &&
+    typeof value.message === "string");
+function identityValid(value: unknown): value is ProfileIdentity {
+  return (
+    isRecord(value) &&
+    exactId(value.playerId) &&
+    exactId(value.worldId) &&
+    (value.bornWorldId === null || exactId(value.bornWorldId)) &&
+    (value.loginWorldId === null || quantity(value.loginWorldId)) &&
+    value.roleKey === `${value.playerId}@${value.worldId}` &&
+    nullableString(value.nickname) &&
+    (value.level === null || integer(value.level))
+  );
+}
+const nullableInteger = (value: unknown) => value === null || integer(value);
+const nullableQuantity = (value: unknown) => value === null || quantity(value);
+const records = (value: unknown): value is Record<string, unknown>[] =>
+  Array.isArray(value) && value.length <= 10000 && value.every(isRecord);
+const identifier = (value: unknown) =>
+  typeof value === "string" && value.length > 0 && value.length <= 128;
+function dataValid(id: ProfileGroupId, data: Record<string, unknown>): boolean {
+  if (id === "identity")
+    return (
+      identityValid(data) &&
+      nullableQuantity(data.power) &&
+      nullableInteger(data.vipLevel) &&
+      data.source === "session" &&
+      timestamp(data.observedAt)
+    );
+  if (id === "heroes")
+    return (
+      records(data.heroes) &&
+      data.count === data.heroes.length &&
+      data.heroes.every(
+        (hero) =>
+          identifier(hero.heroId) &&
+          typeof hero.name === "string" &&
+          nullableInteger(hero.level) &&
+          nullableInteger(hero.star) &&
+          nullableQuantity(hero.power) &&
+          nullableString(hero.quality) &&
+          nullableString(hero.career) &&
+          nullableString(hero.faction) &&
+          nullableInteger(hero.skinId) &&
+          (hero.skillLevels === null ||
+            (Array.isArray(hero.skillLevels) &&
+              hero.skillLevels.every(integer))),
+      )
+    );
+  if (id === "lineup") {
+    const formation = data.formation;
+    return (
+      isRecord(formation) &&
+      integer(formation.presetId) &&
+      nullableQuantity(formation.petUid) &&
+      records(formation.heroPositions) &&
+      formation.heroPositions.every(
+        (slot) =>
+          identifier(slot.heroId) &&
+          isRecord(slot.pos) &&
+          Number.isSafeInteger(slot.pos.x) &&
+          Number.isSafeInteger(slot.pos.y),
+      ) &&
+      Array.isArray(data.unlockedPresetIds) &&
+      data.unlockedPresetIds.every(integer) &&
+      nullableInteger(data.capacity) &&
+      timestamp(data.capacityBasisAt)
+    );
+  }
+  if (id === "inventory")
+    return (
+      data.reservationStatus === "not_included" &&
+      records(data.items) &&
+      records(data.resources) &&
+      data.items.every(
+        (item) =>
+          identifier(item.itemId) &&
+          typeof item.name === "string" &&
+          quantity(item.quantity),
+      ) &&
+      data.resources.every(
+        (item) =>
+          identifier(item.res) &&
+          typeof item.name === "string" &&
+          quantity(item.quantity),
+      )
+    );
+  const mainline = data.mainline,
+    task = data.mainTask;
+  return (
+    isRecord(mainline) &&
+    nullableInteger(mainline.stage) &&
+    mainline.source === "session" &&
+    timestamp(mainline.observedAt) &&
+    (task === null ||
+      (isRecord(task) &&
+        identifier(task.taskId) &&
+        nullableQuantity(task.progress) &&
+        task.source === "game" &&
+        timestamp(task.readAt))) &&
+    ["fresh", "locked", "unsupported"].includes(String(data.trialsStatus)) &&
+    reasonValid(data.trialsReason) &&
+    records(data.trials) &&
+    data.trials.every(
+      (trial) =>
+        integer(trial.raidId) &&
+        typeof trial.name === "string" &&
+        ["fresh", "locked", "unsupported"].includes(String(trial.status)) &&
+        reasonValid(trial.reason) &&
+        nullableInteger(trial.passedStage) &&
+        nullableInteger(trial.buySweepTimes) &&
+        nullableInteger(trial.sweepTimes) &&
+        timestamp(trial.readAt),
+    )
+  );
+}
+function groupValid(value: unknown, id: ProfileGroupId): boolean {
+  if (
+    !isRecord(value) ||
+    typeof value.status !== "string" ||
+    !statuses.has(value.status) ||
+    !reasonValid(value.reason) ||
+    !(value.data === null || isRecord(value.data)) ||
+    !timestamp(value.readAt) ||
+    !timestamp(value.expiresAt) ||
+    !timestamp(value.attemptedAt) ||
+    (isRecord(value.data) && !dataValid(id, value.data))
+  )
+    return false;
+  if (
+    value.status === "fresh" &&
+    (value.data === null ||
+      !isRecord(value.source) ||
+      !integer(value.readAt) ||
+      !integer(value.expiresAt) ||
+      value.expiresAt <= value.readAt)
+  )
+    return false;
+  const source = value.source;
+  return (
+    source === null ||
+    (isRecord(source) &&
+      ["session", "game", "mixed"].includes(String(source.kind)) &&
+      Array.isArray(source.requests) &&
+      source.requests.every((name) => typeof name === "string") &&
+      timestamp(source.observedAt) &&
+      timestamp(source.startedAt) &&
+      timestamp(source.finishedAt))
+  );
+}
+const groupIdsValid = (value: unknown): value is ProfileGroupId[] =>
+  Array.isArray(value) &&
+  value.length <= profileGroups.length &&
+  new Set(value).size === value.length &&
+  value.every((id) => profileGroups.includes(id));
+function taskValid(value: unknown): value is ProfileTask | null {
+  if (value !== null && isRecord(value)) {
+    const groups = value.groups,
+      completed = value.completedGroups;
+    if (
+      !groupIdsValid(groups) ||
+      !groupIdsValid(completed) ||
+      !completed.every((id) => groups.includes(id))
+    )
+      return false;
+  }
+  return (
+    value === null ||
+    (isRecord(value) &&
+      typeof value.id === "string" &&
+      ["pending", "running", "completed", "cancelled"].includes(
+        String(value.status),
+      ) &&
+      groupIdsValid(value.groups) &&
+      groupIdsValid(value.completedGroups) &&
+      integer(value.completed) &&
+      integer(value.total) &&
+      value.completed === value.completedGroups.length &&
+      value.total === value.groups.length &&
+      value.completed <= value.total &&
+      timestamp(value.startedAt) &&
+      timestamp(value.finishedAt) &&
+      reasonValid(value.reason))
+  );
+}
+
+// HTTP payloads remain unknown until identity, generation, task and per-group metadata pass this boundary.
+// Data is intentionally a record, not trusted JSX/HTML; individual viewers below read only known scalar fields.
+export function parseAccountProfile(
+  value: unknown,
+  accountId: string,
+): AccountProfile {
+  const fail = () => {
+    throw new Error("账号资料响应无效，请重新查看缓存；未执行写操作");
+  };
+  if (
+    !isRecord(value) ||
+    value.schemaVersion !== 1 ||
+    !isRecord(value.account) ||
+    value.account.id !== accountId ||
+    !nullableString(value.account.label) ||
+    typeof value.connected !== "boolean" ||
+    typeof value.paused !== "boolean" ||
+    typeof value.canRefresh !== "boolean" ||
+    !reasonValid(value.reason) ||
+    !(value.identity === null || identityValid(value.identity)) ||
+    !isRecord(value.generation) ||
+    !timestamp(value.generation.session) ||
+    !nullableString(value.generation.identity) ||
+    !integer(value.generation.config) ||
+    !isRecord(value.config) ||
+    !integer(value.config.generation) ||
+    !nullableString(value.config.version) ||
+    !timestamp(value.nextRefreshAt) ||
+    !nullableString(value.taskId) ||
+    !taskValid(value.task)
+  )
+    return fail();
+  const snapshot = value.snapshot;
+  if (snapshot !== null) {
+    if (
+      !isRecord(snapshot) ||
+      typeof snapshot.id !== "string" ||
+      !integer(snapshot.revision) ||
+      snapshot.accountId !== accountId ||
+      !(snapshot.identity === null || identityValid(snapshot.identity)) ||
+      !timestamp(snapshot.sessionGeneration) ||
+      !integer(snapshot.configGeneration) ||
+      !nullableString(snapshot.configVersion) ||
+      snapshot.atomic !== false ||
+      !timestamp(snapshot.startedAt) ||
+      !timestamp(snapshot.finishedAt) ||
+      !isRecord(snapshot.groups) ||
+      !profileGroups.every(
+        (id) =>
+          isRecord(snapshot.groups) && groupValid(snapshot.groups[id], id),
+      )
+    )
+      return fail();
+    if (
+      identityValid(value.identity) &&
+      identityValid(snapshot.identity) &&
+      snapshot.identity.roleKey !== value.identity.roleKey
+    )
+      return fail();
+    if (
+      snapshot.identity === null &&
+      Object.values(snapshot.groups).some(
+        (group) => isRecord(group) && group.data !== null,
+      )
+    )
+      return fail();
+    const identityGroup = snapshot.groups.identity;
+    if (
+      identityValid(snapshot.identity) &&
+      isRecord(identityGroup) &&
+      isRecord(identityGroup.data) &&
+      identityGroup.data.roleKey !== snapshot.identity.roleKey
+    )
+      return fail();
+    if (
+      Object.values(snapshot.groups).some(
+        (group) => isRecord(group) && group.status === "fresh",
+      ) &&
+      (snapshot.sessionGeneration !== value.generation.session ||
+        snapshot.configGeneration !== value.generation.config)
+    )
+      return fail();
+  }
+  if (
+    identityValid(value.identity) &&
+    value.generation.identity !== value.identity.roleKey
+  )
+    return fail();
+  if (
+    value.canRefresh &&
+    (!value.connected || value.paused || !identityValid(value.identity))
+  )
+    return fail();
+  if (isRecord(value.task) && value.taskId !== value.task.id) return fail();
+  return value as unknown as AccountProfile;
+}
+
+export function profileStatus(
+  group: ProfileGroup | undefined,
+  now: number,
+): ProfileStatus {
+  if (!group) return "pending";
+  return group.status === "fresh" &&
+    (group.expiresAt === null || group.expiresAt <= now)
+    ? "stale"
+    : group.status;
+}
+export function profileTaskRunning(task: ProfileTask | null | undefined) {
+  return task?.status === "pending" || task?.status === "running";
+}
+export const profileStatusNames: Record<ProfileStatus, string> = {
+  fresh: "有效期内",
+  stale: "已过期 / 来源较旧",
+  locked: "未解锁",
+  unsupported: "暂不支持",
+  failed: "读取失败",
+  pending: "未读取",
+};

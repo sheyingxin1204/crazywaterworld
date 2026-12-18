@@ -11,7 +11,8 @@ function quickNavigationEntries(includeContent) {
   const nav = id => document.querySelector('#tabs [data-tab="' + id + '"]');
   const aliases = { overview: '首页 总览 资源田 城池 地图', automation: '自动化 托管方案 免费收菜 资源保护', settings: '挂机配置 历史配置 导入 导出',
     manual: '基地 工厂 生产 建筑 农田', lineups: '舰队 预设 编队', account: '登录 账号 微信 支付宝 手机号',
-    activities: '活动 奖励', resources: '更多 杂项 工具', stages: '试炼 海盗 关卡', inventory: '仓库 背包 库存' };
+    activities: '活动 奖励', resources: '更多 杂项 工具', stages: '试炼 海盗 关卡', inventory: '仓库 背包 库存',
+    'account-profile': '账号资料 只读 角色 英雄 当前阵容 库存 主线 数据时间' };
   for (const button of document.querySelectorAll('#tabs [data-tab]')) {
     entries.push({ label: quickPageNames[button.dataset.tab] || button.getAttribute('aria-label') || button.textContent.trim(), context: '页面',
       keywords: aliases[button.dataset.tab], icon: button.querySelector('svg'), open: () => {

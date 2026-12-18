@@ -2,6 +2,9 @@ import type { StoreApi } from "zustand/vanilla";
 import type { HomeControl } from "../contracts/home";
 
 interface Player {
+  playerId?: string | number | null;
+  worldId?: string | number | null;
+  bornWorldId?: string | number | null;
   nickname?: string | null;
   worldName?: string | null;
   level?: number | null;

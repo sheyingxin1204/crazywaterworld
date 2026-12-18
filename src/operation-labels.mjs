@@ -1,5 +1,8 @@
 // Operation names shared by the server journal and the browser's network errors.
 export const operationLabels = {
+  '/api/account-profile': '查看账号资料缓存',
+  '/api/account-profile/refresh': '更新只读账号资料',
+  '/api/account-profile/refresh-status': '查看账号资料读取进度',
   '/api/world/production-plan': '生成排产计划',
   '/api/world/production-speed': '手动生产加速',
   '/api/world/fleet-speed/preview': '核对舰队加速费用',

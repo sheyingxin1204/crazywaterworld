@@ -1,0 +1,522 @@
+// Run after the lead's UI build. Real profile HTTP/service + isolated game replies; no game login.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { EventEmitter } from 'node:events';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { chromium } from 'playwright-core';
+import { createDeclaredProtocol } from './fixtures/declared-protocol.mjs';
+
+const temporaryRoot = fs.realpathSync(os.tmpdir());
+const directory = fs.mkdtempSync(path.join(temporaryRoot, 'cw-account-profile-browser-'));
+process.env.CW_DATA_DIR = directory;
+process.env.CW_CONFIG_PACK = path.join(directory, 'config.json');
+process.env.CW_RESOURCE_DIR = path.join(directory, 'resources');
+process.env.CW_PROTO_BUNDLE = path.join(directory, 'no-real-game-protocol.js');
+process.env.CW_RESOURCE_AUTO_UPDATE = '0';
+const tables = {
+  HeroCfg: [
+    { id: 'a-captain', name: '甲专属船长', quality: 'SR', career: '辅助', faction: '海洋' },
+    { id: 'b-captain', name: '乙专属船长', quality: 'SSR', career: '输出', faction: '海洋' },
+    { id: 'unknown-hero', name: '未知字段船长' },
+  ],
+  FormationHeroNumCfg: [{ mainlineStage: 0, heroNum: 3 }],
+  ResourceCfg: [{ id: 'GOLD', show_name: '金币' }],
+  ItemCfg: [{ id: 'iron', show_name: '铁矿' }, { id: 'empty', show_name: '已确认空库存' }],
+  TrialRaidCfg: [{ raidId: 2, title: '开放试炼' }, { raidId: 3, title: '等级未解锁试炼' }, { raidId: 4, title: '条件未知试炼' }],
+  TrialRaidStageCfg: [
+    { raidId: 2, stageId: 2001, stageLevel: 1, openLevel: 10 },
+    { raidId: 3, stageId: 3001, stageLevel: 1, openLevel: 80 },
+    { raidId: 4, stageId: 4001, stageLevel: 1 },
+  ],
+};
+fs.writeFileSync(process.env.CW_CONFIG_PACK, JSON.stringify(Object.entries(tables).map(([name, data], i) => [i, name, { data }])));
+const { PROFILE_GROUPS, PROFILE_READ_REQUESTS, PROFILE_TTL_MS } = await import('../src/account-profile.mjs');
+const { GameClient } = await import('../src/client.mjs');
+const { saveStore, loadStore } = await import('../src/accounts.mjs');
+const { createConsole } = await import('../src/server.mjs');
+const protocol = createDeclaredProtocol(Object.entries(PROFILE_READ_REQUESTS).flat());
+const originalConnect = GameClient.prototype.connect;
+let forbiddenConnections = 0;
+GameClient.prototype.connect = async () => { forbiddenConnections++; throw new Error('资料浏览器验收禁止连接游戏'); };
+const exact = { uid: '9007199254740993', power: '9007199254740995', stock: '9007199254740997' };
+const accounts = ['a', 'b'].map((id, index) => ({
+  id, label: index ? '资料乙账号' : '资料甲账号', roleId: index ? '22' : exact.uid,
+  url: 'wss://fixture.invalid/profile-secret-url', loginFrameHex: 'profile-secret-frame',
+  login: { worldId: index ? 22 : 12, token: 'profile-secret-token', eworldParams: { openId: 'profile-secret-openid' } },
+  lastSeen: { nickname: '同名船长', worldId: index ? 28 : 18, worldName: index ? '乙测试服' : '甲测试服' },
+  automation: { enabled: false, autoStart: false },
+}));
+const endpoint = '/api/account-profile';
+const refreshPath = endpoint + '/refresh', statusPath = endpoint + '/refresh-status';
+const output = path.resolve('output/account-profile');
+const executablePath = [process.env.CW_BROWSER_TEST_EXECUTABLE, chromium.executablePath(),
+  'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/chromium', '/usr/bin/google-chrome',
+].find(file => file && fs.existsSync(file));
+function deferred() { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; }
+async function until(read, message, timeout = 10000) {
+  const deadline = Date.now() + timeout;
+  for (;;) { const value = read(); if (value) return value; assert(Date.now() < deadline, typeof message === 'function' ? message() : message); await sleep(10); }
+}
+async function bounded(promise, message) {
+  let timer;
+  try { return await Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), 10000); })]); }
+  finally { clearTimeout(timer); }
+}
+function localSettings() {
+  return Object.fromEntries(['automation-settings.json', 'lineup-runtime.json', 'usage-ledger.json'].map(name => {
+    const file = path.join(directory, name); return [name, fs.existsSync(file) ? fs.readFileSync(file).toString('base64') : null];
+  }));
+}
+function installClient(app, id) {
+  const session = app.sessions.get(id); assert(session, 'GET settings only prepares the isolated fixture session');
+  const client = new EventEmitter(), state = { heroLevel: id === 'a' ? 42 : 52, petUid: '0', failHeroes: false, holdHero: null };
+  const clientProtocol = { ...protocol };
+  if (id === 'b') delete clientProtocol.MyFormationPresetResponse; // Real backend produces unsupported, not a fabricated frontend DTO.
+  const player = { playerId: id === 'a' ? { low: 1, high: 2097152, unsigned: false } : '22',
+    worldId: id === 'a' ? 18 : 28, bornWorldId: id === 'a' ? 12 : 22, nickname: '同名船长',
+    level: state.heroLevel, mainlineStage: id === 'a' ? 25 : 35, power: exact.power, vip: { vipLevel: 3 }, token: 'profile-secret-player' };
+  Object.assign(client, { connected: true, protocol: clientProtocol, pending: [], watchers: [], readGate: null, readTail: null,
+    calls: [], unexpected: [], maximumPending: 0, freeRecruitTimes: { hero: 0, antique: 0 },
+    heldByRead() { return GameClient.prototype.heldByRead.call(this); },
+    interleaveRead(work, options) {
+      assert.equal(typeof options?.whileCurrent, 'function', 'profile reads must retain cancellation-aware queue ownership');
+      return GameClient.prototype.interleaveRead.call(this, work, options);
+    },
+    async request(name, body, responseName = PROFILE_READ_REQUESTS[name]) {
+      if (this.heldByRead()) { await this.readGate; return this.request(name, body, responseName); }
+      this.calls.push({ name, body: structuredClone(body) });
+      if (!Object.hasOwn(PROFILE_READ_REQUESTS, name)) { this.unexpected.push(name); throw new Error('非资料纯读白名单请求：' + name); }
+      assert.equal(responseName, PROFILE_READ_REQUESTS[name]); assert(this.protocol[name] && this.protocol[responseName]);
+      assert(this.connected); const marker = {}; this.pending.push(marker);
+      this.maximumPending = Math.max(this.maximumPending, this.pending.length);
+      assert.equal(this.pending.length, 1, 'shared PromptResponse channel must stay serial');
+      try {
+        if (name === 'AllHeroRequest') {
+          if (state.holdHero) { const hold = state.holdHero; hold.entered.resolve(); await hold.release.promise; }
+          if (state.failHeroes) throw new Error('离线夹具英雄读取失败');
+          return { heroes: [{ heroId: id + '-captain', level: state.heroLevel, star: 3, power: exact.power, skillLevels: [2, 3], skinId: 0, secret: 'profile-secret-hero' },
+            ...(id === 'a' ? [{ heroId: 'unknown-hero' }] : [])] };
+        }
+        const replies = {
+          GetFormationRequest: { formation: { presetId: 1, ...(state.petUid === undefined ? {} : { petUid: state.petUid }), heroPositions: [{ heroId: id + '-captain', pos: { x: 1, y: 1 } }] } },
+          MyFormationPresetRequest: { ids: [1, 2] },
+          AllItemRequest: { items: [{ itemId: 'iron', num: id === 'a' ? { low: 5, high: 2097152, unsigned: false } : '222' }, { itemId: 'empty', num: '0' }] },
+          AllResourceRequest: { list: [{ res: 1, amount: id === 'a' ? exact.power : '333' }] },
+          MainTaskInfoRequest: { task: { taskId: id === 'a' ? 1001 : 1002, progress: '3' } },
+          TrialRaidInfoRequest: { raid: { raidId: 2, passedStage: 3, buySweepTimes: 0, sweepTimes: 2 } },
+        };
+        return structuredClone(replies[name]);
+      } finally { this.pending.splice(this.pending.indexOf(marker), 1); }
+    },
+    stop() { this.connected = false; this.stopping = true; },
+    connect() { forbiddenConnections++; throw new Error('禁止夹具登录'); },
+    send(name) { this.unexpected.push(name); throw new Error('禁止游戏写入：' + name); },
+    sendWatch(name) { this.unexpected.push(name); throw new Error('禁止游戏写入：' + name); },
+  });
+  Object.assign(session, { client, player, paused: false, generation: 7 });
+  session.profilePlayerObservation = { player, at: Date.now() - 120000 };
+  return { session, client, state, observedAt: session.profilePlayerObservation.at };
+}
+
+let browser;
+try {
+  assert(executablePath, '未找到浏览器；请设置 CW_BROWSER_TEST_EXECUTABLE');
+  fs.mkdirSync(output, { recursive: true });
+  browser = await chromium.launch({ executablePath, headless: true });
+  for (const width of [320, 360, 768, 1440]) {
+    let stage = '建立隔离服务', context;
+    saveStore({ version: 1, activeId: 'a', accounts: structuredClone(accounts) });
+    const app = createConsole({ port: 0, protocol, resourceUpdates: false });
+    const gates = new Set(), routeJobs = new Set(), clients = new Map();
+    const browserRequests = [], profileReplies = [], serverWrites = [], errors = [], routeErrors = [], external = [];
+    try {
+      const base = await app.listen(), origin = new URL(base).origin;
+      // Setup only: never use this helper to enter, read or refresh the profile under test.
+      async function setupGet(name, id) {
+        assert(['settings', 'loop'].includes(name));
+        const response = await fetch(new URL('/api/' + name + '?account=' + id, base));
+        assert.equal(response.status, 200); return response.json();
+      }
+      const loops = {};
+      for (const account of accounts) { await setupGet('settings', account.id); loops[account.id] = await setupGet('loop', account.id); }
+      const beforeSettings = localSettings(), beforeAccounts = structuredClone(loadStore().accounts);
+      const a = installClient(app, 'a'); clients.set('a', a);
+      app.server.on('request', (request, response) => {
+        if (request.method === 'POST') {
+          const row = { path: new URL(request.url, base).pathname, status: null }; serverWrites.push(row);
+          response.once('finish', () => { row.status = response.statusCode; });
+        }
+      });
+      context = await browser.newContext({ viewport: { width, height: width < 768 ? 900 : 1080 }, reducedMotion: 'reduce' });
+      const page = await context.newPage(); page.setDefaultTimeout(10000);
+      await page.clock.install({ time: new Date() });
+      page.on('pageerror', error => errors.push(error.message));
+      page.on('request', request => {
+        const url = new URL(request.url());
+        if (url.origin === origin && url.pathname.startsWith('/api/')) browserRequests.push({
+          method: request.method(), path: url.pathname, account: url.searchParams.get('account'), taskId: url.searchParams.get('taskId'),
+          body: request.method() === 'POST' ? request.postDataJSON() : undefined,
+        });
+      });
+      // Observe the UI's real AbortController; the wrapper delegates fetch unchanged and never supplies data.
+      await page.addInitScript(() => {
+        const original = window.fetch.bind(window); window.__profileFetchAudit = [];
+        window.fetch = (input, init) => {
+          const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, location.href);
+          if (url.pathname.startsWith('/api/account-profile')) {
+            const signal = init?.signal || (input instanceof Request ? input.signal : null);
+            const row = { path: url.pathname, account: url.searchParams.get('account'), taskId: url.searchParams.get('taskId'), method: init?.method || 'GET', signal: Boolean(signal), aborted: Boolean(signal?.aborted) };
+            window.__profileFetchAudit.push(row); signal?.addEventListener('abort', () => { row.aborted = true; }, { once: true });
+          }
+          return original(input, init);
+        };
+      });
+      function holdResponse(requestPath, account) {
+        const hold = { path: requestPath, account, used: false, entered: deferred(), release: deferred(), done: deferred() };
+        gates.add(hold); return hold;
+      }
+      function holdGame(fixture) {
+        const hold = { entered: deferred(), release: deferred() }; gates.add(hold); fixture.state.holdHero = hold; return hold;
+      }
+      await page.route('**/*', route => {
+        const work = (async () => {
+          const request = route.request(), url = new URL(request.url());
+          if (url.origin !== origin) { external.push(url.origin + url.pathname); await route.abort(); return; }
+          const id = url.searchParams.get('account') || loadStore().activeId, fixture = clients.get(id);
+          if (url.pathname.startsWith(endpoint)) {
+            const response = await route.fetch();
+            const row = { path: url.pathname, method: request.method(), account: url.searchParams.get('account'),
+              taskId: url.searchParams.get('taskId'), body: request.method() === 'POST' ? request.postDataJSON() : undefined,
+              status: response.status(), data: await response.json(), sent: false };
+            profileReplies.push(row);
+            const hold = [...gates].find(candidate => !candidate.used && candidate.path === row.path && candidate.account === row.account);
+            if (hold) { hold.used = true; hold.entered.resolve(row); await hold.release.promise; }
+            try { await route.fulfill({ response }); row.sent = true; }
+            catch (error) {
+              if (hold && /ERR_ABORTED|NS_BINDING_ABORTED/.test(request.failure()?.errorText || '')) row.aborted = true;
+              else throw error;
+            }
+            finally { hold?.done.resolve(); }
+            return;
+          }
+          // Unrelated home widgets have their own game readers. Keep those widgets offline, not the profile APIs.
+          if (request.method() === 'GET' && url.pathname === '/api/loop') {
+            await route.fulfill({ json: { ...loops[id], connected: Boolean(fixture?.client.connected), paused: Boolean(fixture?.session.paused), running: false } }); return;
+          }
+          if (request.method() === 'GET' && url.pathname === '/api/overview') {
+            const player = fixture ? { nickname: fixture.session.player.nickname, worldId: fixture.session.player.worldId, level: fixture.session.player.level } : null;
+            await route.fulfill({ json: { base: { ok: true, connected: Boolean(fixture?.client.connected), paused: Boolean(fixture?.session.paused), player, resources: [], world: [] }, quests: { ok: true, list: [] } } }); return;
+          }
+         if (request.method() === 'GET' && url.pathname === '/api/dailies') { await route.fulfill({ json: { tasks: [] } }); return; }
+          if (request.method() === 'GET' && url.pathname === '/api/world/overview') {
+            await route.fulfill({ json: { width: 1, height: 1, scenario: 1, checkedAt: Date.now() / 1000, regions: [], points: [], fleets: [], routes: [], layers: {}, notes: [], owners: [] } }); return;
+          }
+          await route.continue();
+        })();
+        routeJobs.add(work);
+        return work.catch(error => routeErrors.push(error.message)).finally(() => routeJobs.delete(work));
+      });
+      const root = page.locator('#account-profile-root');
+      const group = key => root.locator('[data-profile-group="' + key + '"]');
+      const profileRows = () => browserRequests.filter(row => row.path.startsWith(endpoint));
+      const posts = () => profileRows().filter(row => row.method === 'POST');
+      const polls = id => profileRows().filter(row => row.path === statusPath && (!id || row.account === id));
+      const gameCount = () => [...clients.values()].reduce((count, fixture) => count + fixture.client.calls.length, 0);
+      async function accountReady(id) {
+        await root.locator('[data-profile-account="' + id + '"]').waitFor();
+        await group('identity').waitFor(); assert.equal(await root.locator('[data-profile-group]').count(), 5);
+      }
+      async function cacheByUi(id, action) {
+        const start = profileReplies.length, postCount = posts().length, count = gameCount();
+        await action();
+        const row = await until(() => profileReplies.slice(start).find(item => item.method === 'GET' && item.path === endpoint && item.account === id && item.sent), 'UI did not finish account-bound cache GET');
+        assert.equal(row.status, 200); await accountReady(id);
+        assert.equal(posts().length, postCount, '查看/进入缓存不得发 POST'); assert.equal(gameCount(), count, '缓存 GET 不得读取游戏');
+        return row.data;
+      }
+      async function openProfile(id) {
+        return cacheByUi(id, async () => { await page.locator('.harbor-more').click(); await page.locator('#home-menu .menu-account-profile').click(); });
+      }
+      async function readCache(id) { return cacheByUi(id, () => root.getByRole('button', { name: '重新查看缓存', exact: true }).click()); }
+      async function chooseAccount(id) {
+        await page.locator('#account-picker-trigger').click();
+        const response = page.waitForResponse(item => item.request().method() === 'POST' && new URL(item.url()).pathname === '/api/accounts/active' && item.request().postDataJSON()?.id === id);
+        await page.locator('#account-picker-list').getByRole('option', { name: new RegExp(accounts.find(account => account.id === id).label) }).click();
+        const reply = await response; assert.equal(reply.status(), 200); assert.equal((await reply.json()).activeId, id);
+      }
+      async function switchProfile(id) { return cacheByUi(id, () => chooseAccount(id)); }
+      async function expandDetails() {
+        const summaries = root.locator('details > summary'); assert(await summaries.count() >= 5, '分组详情必须可按需展开');
+        const closed = root.locator('details:not([open]) > summary');
+        for (let attempt = 0; attempt < 15; attempt++) {
+          if (!await closed.count()) return;
+          await closed.first().click(); // Re-observe after each click: connection hints may legitimately remount the view.
+        }
+        assert.equal(await closed.count(), 0, '资料详情应能稳定展开');
+      }
+      async function startRefresh(id, groups = PROFILE_GROUPS) {
+        const button = groups.length === 1 ? root.locator('[data-profile-refresh="' + groups[0] + '"]') : root.locator('#account-profile-refresh');
+        assert.equal(await button.innerText(), groups.length === 1 ? '重新读取本组' : '更新全部资料');
+        await page.waitForFunction(selector => { const node = document.querySelector(selector); return node && !node.disabled; },
+          groups.length === 1 ? '[data-profile-refresh="' + groups[0] + '"]' : '#account-profile-refresh');
+        const start = profileReplies.length, before = posts().length;
+        if (groups.length === PROFILE_GROUPS.length && id === 'a') await button.dblclick(); else await button.click();
+        const row = await until(() => profileReplies.slice(start).find(item => item.method === 'POST' && item.path === refreshPath && item.account === id && item.sent), '显式更新未返回真实 HTTP task');
+        assert.equal(row.status, 202, JSON.stringify(row.data)); assert(row.data.taskId);
+        assert.deepEqual(row.body.groups || PROFILE_GROUPS, groups); assert.deepEqual(Object.keys(row.body).filter(key => key !== 'groups'), []);
+        assert.equal(posts().length, before + 1, '一次显式更新只能发送一次 POST'); return row;
+      }
+      async function finishRefresh(started) {
+        const row = await until(() => profileReplies.find(item => item.sent && item.method === 'GET' && [endpoint, statusPath].includes(item.path) && item.account === started.account && item.data.taskId === started.data.taskId && item.data.task?.status === 'completed'),
+          () => 'UI未取得真实task完成态：' + JSON.stringify({ taskId: started.data.taskId, latest: profileReplies.slice(-3).map(item => ({ path: item.path, status: item.status, task: item.data.task, reason: item.data.reason, sent: item.sent })), http: profileRows().slice(-6), errors, routeErrors }));
+        assert.equal(row.status, 200);
+        for (const key of PROFILE_GROUPS) await root.locator('[data-profile-group="' + key + '"][data-profile-status="' + row.data.snapshot.groups[key].status + '"]').waitFor();
+        return row.data;
+      }
+      async function refresh(id, groups) { return finishRefresh(await startRefresh(id, groups)); }
+      async function disabledRefresh() {
+        assert(await root.locator('#account-profile-refresh').isDisabled());
+        for (const key of PROFILE_GROUPS) assert(await root.locator('[data-profile-refresh="' + key + '"]').isDisabled());
+        assert.equal(await root.locator('#account-profile-cache').isDisabled(), false, '暂停/断开仍允许重新查看缓存');
+      }
+      async function assertAborted(since, requestPath, id) {
+        await page.waitForFunction(({ since, requestPath, id }) => window.__profileFetchAudit.slice(since).some(row => row.path === requestPath && row.account === id && row.signal && row.aborted), { since, requestPath, id });
+      }
+      const auditLength = () => page.evaluate(() => window.__profileFetchAudit.length);
+      function report(name) { console.log('通过：' + width + 'px ' + name); }
+
+      stage = 'N01 初始缓存与未知值，不隐式登录或读取';
+      await page.goto(base); await page.locator('#account-picker-title').filter({ hasText: /同名船长|资料甲账号/ }).waitFor();
+      assert.equal(profileRows().length, 0, '未进入资料页不预取资料');
+      const initial = await openProfile('a');
+      assert.equal(initial.snapshot.identity, null); assert.equal(initial.snapshot.sessionGeneration, null);
+      for (const key of PROFILE_GROUPS) {
+        assert.equal(initial.snapshot.groups[key].status, 'pending'); assert.equal(initial.snapshot.groups[key].data, null);
+        assert.equal(initial.snapshot.groups[key].source, null); await root.locator('[data-profile-group="' + key + '"][data-profile-status="pending"]').waitFor();
+      }
+      assert.match(await root.innerText(), /未读取|尚未读取/);
+      assert.equal(gameCount(), 0, JSON.stringify({ requests: browserRequests, game: a.client.calls })); assert.equal(forbiddenConnections, 0);
+      assert.equal(await root.getByRole('button', { name: /推荐|应用|启动/ }).count(), 0);
+      const reloadStart = browserRequests.length; const restored = await cacheByUi('a', () => page.reload());
+      assert.equal(restored.snapshot.id, initial.snapshot.id, 'F5/历史恢复只复用已有资料缓存');
+      assert.deepEqual(browserRequests.slice(reloadStart).filter(row => ['/api/overview', '/api/world/overview', '/api/dailies'].includes(row.path)), [], '资料页F5不能先激活总览并间接读取游戏');
+      const restoreSafePaths = new Set([endpoint, '/api/accounts', '/api/events', '/api/loop', '/api/capture', '/api/lineup-presets']);
+      assert.deepEqual(browserRequests.slice(reloadStart).filter(row => !restoreSafePaths.has(row.path)), [], 'F5不得旁路到任何非缓存/本地元数据API，即使外壳夹具拦截也判失败');
+      assert.equal(posts().length, 0); assert.equal(gameCount(), 0); report(stage);
+
+      stage = 'N02 显式全组纯读、精确ID和库存、来源与原始时间';
+      const full = await refresh('a'); await expandDetails();
+      assert(profileReplies.some(row => row.path === statusPath && row.account === 'a' && row.data.taskId === full.taskId && row.sent), '显式全组更新必须实际产生账号/task绑定的状态GET');
+      assert.deepEqual(a.client.calls.map(call => call.name), Object.keys(PROFILE_READ_REQUESTS));
+      assert.equal(full.snapshot.groups.identity.readAt, a.observedAt); assert.equal(full.snapshot.groups.progression.readAt, a.observedAt);
+      assert.equal(full.snapshot.groups.identity.data.playerId, exact.uid); assert.equal(full.snapshot.groups.inventory.data.items[0].quantity, exact.stock);
+      assert.equal(full.snapshot.groups.inventory.data.resources[0].quantity, exact.power);
+      assert.equal(full.snapshot.groups.inventory.data.reservationStatus, 'not_included');
+      assert.equal(full.snapshot.groups.lineup.data.formation.petUid, '0');
+      assert.equal(await group('lineup').locator('dl > div').filter({ has: page.locator('dt', { hasText: /^海兽 UID$/ }) }).locator('dd').innerText(), '未携带', '协议明确0才表示未携带');
+      assert.equal(full.snapshot.groups.heroes.data.heroes[1].level, null); assert.equal(full.snapshot.groups.heroes.data.heroes[1].power, null);
+      assert.equal(full.snapshot.groups.progression.data.trials.find(row => row.raidId === 3).status, 'locked');
+      assert.equal(full.snapshot.groups.progression.data.trials.find(row => row.raidId === 4).status, 'unsupported');
+      assert.equal(a.client.calls.filter(call => call.name === 'TrialRaidInfoRequest').length, 1, '未解锁/门槛未知试炼不得猜测查询');
+      assert.match(await group('identity').innerText(), new RegExp(exact.uid));
+      assert.match(await group('inventory').innerText(), new RegExp(exact.stock)); assert.match(await group('inventory').innerText(), new RegExp(exact.power));
+      assert.match(await group('inventory').innerText(), /不.{0,6}(可用余额|可消费|可花费)|未.{0,6}(预留|占用)/);
+     assert.match(await group('heroes').innerText(), /未知/); assert.match(await group('progression').innerText(), /未解锁|80.*级/);
+      const unknownCells = await group('heroes').locator('tbody tr').filter({ hasText: '未知字段船长' }).locator('td').allTextContents();
+      assert.deepEqual(unknownCells.slice(1), ['未知 / 未知', '未知', '未知', '未知 / 未知 / 未知', '未知'], '缺失字段逐格未知，不能补0');
+      assert.equal(await group('inventory').locator('tbody tr').filter({ hasText: 'iron' }).locator('td').last().innerText(), exact.stock, '库存必须保留原始精确十进制字串');
+      assert.equal(await group('inventory').locator('tbody tr').filter({ hasText: '已确认空库存' }).locator('td').last().innerText(), '0', '已确认零与未知应明确区分');
+      assert.equal(await group('identity').locator('[data-profile-read-at]').getAttribute('data-profile-read-at'), String(a.observedAt));
+      for (const key of PROFILE_GROUPS) { const text = await group(key).innerText(); assert.match(text, /来源/); assert.match(text, /采集时间/); assert.match(text, /读取窗口|来源请求窗口/); }
+      assert.match(await group('identity').innerText(), /过期|较旧/);
+      assert.doesNotMatch(await root.innerText(), /profile-secret|fixture[.]invalid/); report(stage);
+
+      stage = 'N03 单组失败保留旧值与原时间，按组重试不串读';
+      const originalHero = structuredClone(full.snapshot.groups.heroes), originalInventory = structuredClone(full.snapshot.groups.inventory);
+      a.state.failHeroes = true; const beforeFailure = a.client.calls.length;
+      const failed = await refresh('a', ['heroes']);
+      assert.deepEqual(a.client.calls.slice(beforeFailure).map(call => call.name), ['AllHeroRequest']);
+      assert.equal(failed.snapshot.groups.heroes.status, 'failed'); assert.deepEqual(failed.snapshot.groups.heroes.data, originalHero.data);
+      assert.equal(failed.snapshot.groups.heroes.readAt, originalHero.readAt); assert.deepEqual(failed.snapshot.groups.heroes.source, originalHero.source);
+      assert.deepEqual(failed.snapshot.groups.inventory, originalInventory);
+      await expandDetails(); assert.match(await group('heroes').innerText(), /读取失败/); assert.match(await group('heroes').innerText(), /旧|保留|上次/);
+      assert.match(await group('heroes').innerText(), /甲专属船长/);
+      a.state.failHeroes = false; a.state.heroLevel = 43; const beforeRetry = a.client.calls.length;
+      const retried = await refresh('a', ['heroes']);
+      assert.deepEqual(a.client.calls.slice(beforeRetry).map(call => call.name), ['AllHeroRequest']);
+      assert.equal(retried.snapshot.groups.heroes.data.heroes[0].level, 43); assert(retried.snapshot.groups.heroes.readAt > originalHero.readAt);
+      assert.deepEqual(retried.snapshot.groups.inventory, originalInventory);
+      a.state.petUid = undefined; const beforeAbsentPet = a.client.calls.length; const absentPet = await refresh('a', ['lineup']);
+      assert.deepEqual(a.client.calls.slice(beforeAbsentPet).map(call => call.name), ['GetFormationRequest', 'MyFormationPresetRequest']);
+      assert.equal(absentPet.snapshot.groups.lineup.data.formation.petUid, null); await expandDetails();
+      assert.equal(await group('lineup').locator('dl > div').filter({ has: page.locator('dt', { hasText: /^海兽 UID$/ }) }).locator('dd').innerText(), '未知', '缺失海兽字段不能伪装成未携带');
+      assert.deepEqual(absentPet.snapshot.groups.inventory, originalInventory); report(stage);
+
+      stage = 'N04 账号隔离、断开/暂停、缺协议与真实迟到缓存GET';
+      a.session.paused = true; const paused = await readCache('a'); assert.equal(paused.reason.code, 'paused'); await disabledRefresh();
+      assert.match(await root.innerText(), /已暂停/); assert.equal(paused.snapshot.groups.heroes.data.heroes[0].level, 43);
+      a.session.paused = false; a.client.connected = false; const disconnected = await readCache('a');
+      assert.equal(disconnected.reason.code, 'disconnected'); await disabledRefresh(); assert.match(await root.innerText(), /尚未连接|未连接/);
+      a.client.connected = true; await readCache('a');
+      const bEmpty = await switchProfile('b'); assert.equal(bEmpty.connected, false); assert.equal(bEmpty.snapshot.groups.heroes.data, null);
+      await disabledRefresh(); assert.doesNotMatch(await root.innerText(), /甲专属船长|9007199254740993|9007199254740997/);
+      const b = installClient(app, 'b'); clients.set('b', b);
+      // Synchronize the real shell status after changing the fixture connection, before opening details.
+      await page.waitForFunction(() => document.getElementById('busy')?.textContent === '已连接 · 未挂机');
+      await readCache('b'); const bFull = await refresh('b'); await expandDetails();
+      assert.equal(bFull.snapshot.groups.lineup.status, 'unsupported'); assert.equal(bFull.snapshot.groups.lineup.data, null);
+      assert.equal(bFull.snapshot.groups.inventory.data.items[0].quantity, '222'); assert.match(await group('lineup').innerText(), /不支持|协议/);
+      assert.equal(b.client.calls.some(call => call.name === 'GetFormationRequest' || call.name === 'MyFormationPresetRequest'), false);
+      assert.match(await group('heroes').innerText(), /乙专属船长/); assert.doesNotMatch(await root.innerText(), /甲专属船长|9007199254740993|9007199254740997/);
+      await switchProfile('a'); const late = holdResponse(endpoint, 'a'), lateAudit = await auditLength();
+      await root.locator('#account-profile-cache').click(); const lateRow = await bounded(late.entered.promise, '必须真的触发甲缓存GET后才能测试迟到隔离');
+      assert.equal(lateRow.status, 200); assert.equal(lateRow.data.account.id, 'a'); assert.equal(lateRow.data.snapshot.groups.inventory.data.items[0].quantity, exact.stock);
+      await switchProfile('b'); await assertAborted(lateAudit, endpoint, 'a'); late.release.resolve(); await bounded(late.done.promise, '迟到缓存响应没有完成释放');
+      await expandDetails(); assert.match(await group('heroes').innerText(), /乙专属船长/); assert.doesNotMatch(await root.innerText(), /甲专属船长|9007199254740993|9007199254740997/);
+      assert.equal(await root.locator('[data-profile-account="b"]').count(), 1); report(stage);
+
+      stage = 'N05 在途任务切号/离页终止轮询，重入仅GET且不重复POST';
+      await switchProfile('a');
+      for (const departure of ['account', 'page', 'visibility']) {
+        let cover, simulatedVisibility = false;
+        const heldGame = holdGame(a), heldStatus = holdResponse(statusPath, 'a'), audit = await auditLength();
+        const started = await startRefresh('a', ['heroes']); await bounded(heldGame.entered.promise, '读取任务未进入真实假客户端');
+        const inFlight = await bounded(heldStatus.entered.promise, 'UI必须真的发起status轮询，不能用空等待冒充');
+        assert.equal(inFlight.status, 200); assert.equal(inFlight.data.taskId, started.data.taskId);
+        assert(['pending', 'running'].includes(inFlight.data.task.status));
+        const activeStatus = await page.evaluate(({ audit, taskId }) => window.__profileFetchAudit.slice(audit).findLast(row => row.taskId === taskId), { audit, taskId: started.data.taskId });
+        assert(activeStatus?.signal && !activeStatus.aborted, '离开前必须确有未被取消的在途status GET');
+        const pollCount = polls('a').length, postCount = posts().length, trafficCount = profileRows().length;
+        if (departure === 'account') await switchProfile('b');
+        else if (departure === 'page') { await page.locator('#tabs [data-tab="overview"]').click(); await root.locator('[data-profile-account]').waitFor({ state: 'detached' }); }
+        else {
+          cover = await context.newPage(); await cover.bringToFront();
+          if (!await page.evaluate(() => document.hidden)) {
+            simulatedVisibility = true;
+            await page.evaluate(() => {
+              Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+              Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+              document.dispatchEvent(new Event('visibilitychange'));
+            });
+          }
+          await root.locator('[data-profile-account]').waitFor({ state: 'detached' });
+          console.log('证据：' + width + 'px 可见性回归=' + (simulatedVisibility ? '模拟Page Visibility事件（headless多tab仍报告visible）' : '实际多tab前后台切换'));
+        }
+        await assertAborted(audit, statusPath, 'a'); heldStatus.release.resolve(); await bounded(heldStatus.done.promise, '迟到status响应未释放');
+        await page.waitForTimeout(1700); assert.equal(polls('a').length, pollCount, '离开账号/页面后必须停止其轮询'); assert.equal(posts().length, postCount);
+        if (departure === 'visibility') assert.equal(profileRows().length, trafficCount, 'document.hidden期间不能新增资料HTTP请求');
+        if (departure === 'account') await switchProfile('a');
+        else if (departure === 'page') await openProfile('a');
+        else {
+          await cacheByUi('a', async () => {
+            await page.bringToFront();
+            if (simulatedVisibility) await page.evaluate(() => { delete document.hidden; delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange')); });
+          });
+          await cover.close();
+        }
+        const gameBeforeReentry = gameCount();
+        await page.waitForTimeout(1700); assert.equal(posts().length, postCount, '重入只能GET已有缓存/任务，不重复POST');
+        assert.equal(gameCount(), gameBeforeReentry, '重入不能新建游戏读取');
+        assert(polls('a').slice(pollCount).every(row => row.taskId === started.data.taskId), '重入若恢复GET轮询，只能查看原账号既存任务');
+        a.state.heroLevel++; heldGame.release.resolve(); a.state.holdHero = null;
+        await until(() => a.client.pending.length === 0, '假客户端读取未结束'); if (a.session.queueTail) await a.session.queueTail;
+        const completed = await readCache('a'); assert.equal(completed.task.status, 'completed');
+        assert.equal(completed.snapshot.groups.heroes.data.heroes[0].level, a.state.heroLevel);
+      }
+      report(stage);
+
+      stage = 'N06 本地TTL过期无自动请求、键盘详情和窄屏布局';
+      await expandDetails();
+      const cacheStart = profileReplies.length, postBeforeKeyboard = posts().length, readsBeforeKeyboard = gameCount();
+      await root.locator('#account-profile-cache').focus(); await page.keyboard.press('Enter');
+      await until(() => profileReplies.slice(cacheStart).some(row => row.path === endpoint && row.method === 'GET' && row.sent), '键盘缓存读取未发生');
+      assert.equal(posts().length, postBeforeKeyboard); assert.equal(gameCount(), readsBeforeKeyboard);
+      const summary = root.locator('details > summary').first(); await summary.focus(); const wasOpen = await summary.evaluate(node => node.parentElement.open);
+      await page.keyboard.press('Space'); assert.equal(await summary.evaluate(node => node.parentElement.open), !wasOpen);
+      await page.keyboard.press('Space'); assert.equal(await summary.evaluate(node => node.parentElement.open), wasOpen);
+      await root.locator('[data-profile-group="heroes"][data-profile-status="fresh"]').waitFor();
+      const beforeExpiry = profileRows().length, beforeExpiryGame = gameCount();
+      await page.clock.fastForward(PROFILE_TTL_MS + 2000);
+      await root.locator('[data-profile-group="heroes"][data-profile-status="stale"]').waitFor();
+      await page.waitForTimeout(1200); assert.equal(profileRows().length, beforeExpiry, 'TTL到期只更新本地标签，不GET/POST/轮询');
+      assert.equal(gameCount(), beforeExpiryGame); assert.match(await group('heroes').innerText(), /过期|较旧/);
+      assert.match(await group('inventory').innerText(), new RegExp(exact.stock));
+      const layout = await root.evaluate(node => {
+        const viewport = innerWidth, visible = element => element.getClientRects().length && getComputedStyle(element).visibility !== 'hidden';
+        return { viewport, document: document.documentElement.scrollWidth, root: node.getBoundingClientRect().toJSON(),
+          controls: [...node.querySelectorAll('button, summary, input, select')].filter(visible).map(element => { const rect = element.getBoundingClientRect(); return { text: element.textContent.trim().slice(0, 60), left: rect.left, right: rect.right, width: rect.width }; }) };
+      });
+      assert.equal(layout.viewport, width); assert(layout.document <= width + 1, JSON.stringify(layout));
+      assert(layout.root.left >= -1 && layout.root.right <= width + 1, '资料页面不能撑破视口');
+      assert.deepEqual(layout.controls.filter(control => control.width <= 0 || control.left < -1 || control.right > width + 1), [], '操作与summary应在窄屏内完整可达');
+      if (width <= 360) {
+        const compact = await group('heroes').evaluate((node, expectedPower) => {
+          const table = node.querySelector('table'), bounds = node.getBoundingClientRect();
+          const headings = [...table.querySelectorAll('thead th')].map(cell => cell.textContent.trim());
+          const rows = [...table.querySelectorAll('tbody tr')].map(row => [...row.cells].map(cell => {
+            const rect = cell.getBoundingClientRect(), style = getComputedStyle(cell);
+            return { label: cell.dataset.label, text: cell.textContent.trim(), left: rect.left, right: rect.right, width: rect.width, height: rect.height, visible: style.visibility !== 'hidden' && style.display !== 'none', client: cell.clientWidth, scroll: cell.scrollWidth };
+          }));
+          const widths = [];
+          for (let element = table; element && node.contains(element); element = element.parentElement) {
+            widths.push({ tag: element.tagName, client: element.clientWidth, scroll: element.scrollWidth });
+          }
+          const powerCell = table.querySelector('tbody tr').cells[2], walker = document.createTreeWalker(powerCell, NodeFilter.SHOW_TEXT);
+          let textNode, powerRects = [];
+          while ((textNode = walker.nextNode())) if (textNode.textContent.trim() === expectedPower) {
+            const range = document.createRange(); range.selectNodeContents(textNode);
+            powerRects = [...range.getClientRects()].filter(rect => rect.width && rect.height).map(rect => rect.toJSON()); break;
+          }
+          return { headings, rows, widths, powerRects, left: bounds.left, right: bounds.right };
+        }, exact.power);
+        assert.equal(compact.headings.length, 6); assert.equal(compact.rows.length, 2);
+        for (const row of compact.rows) {
+          assert.deepEqual(row.map(cell => cell.label), compact.headings, '移动卡片每项保留对应列名');
+          assert.deepEqual(row.filter(cell => !cell.visible || cell.width <= 0 || cell.height <= 0 || cell.left < compact.left - 1 || cell.right > compact.right + 1 || cell.scroll > cell.client + 1), [], '移动英雄六项都必须可读，不靠裁切隐藏右侧列');
+        }
+        assert.deepEqual(compact.widths.filter(element => element.scroll > element.client + 1), [], '移动英雄表及祖先容器不应再有内部横滚');
+        assert.equal(compact.rows[0][2].text, exact.power);
+        assert.equal(compact.powerRects.length, 1, '移动端精确战力应完整一行展示，不能拆成多行碎数字');
+      }
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+      await page.screenshot({ path: path.join(output, 'account-profile-' + width + '.png'), fullPage: true });
+      if (width <= 360) for (const key of ['heroes', 'inventory']) {
+        await group(key).screenshot({ path: path.join(output, 'account-profile-' + width + '-' + key + '.png') });
+      }
+      if (width <= 360) await group('heroes').locator('tbody tr').first().screenshot({ path: path.join(output, 'account-profile-' + width + '-hero-card.png') });
+      report(stage);
+
+      stage = '汇总HTTP边界、协议白名单及零写入证据';
+      const profileTraffic = profileRows(); assert(profileTraffic.length > 0);
+      assert(profileTraffic.every(row => ['a', 'b'].includes(row.account)), '资料每个HTTP请求必须显式绑定账号');
+      assert(profileTraffic.every(row => row.path === endpoint && row.method === 'GET' || row.path === refreshPath && row.method === 'POST' || row.path === statusPath && row.method === 'GET' && row.taskId), '资料页只能使用三路约定API');
+      assert.equal(posts().length, 8, '全组甲/乙、甲失败/重试、缺失海兽和三个生命周期任务恰好八次显式更新');
+      const allowedWrites = new Set([refreshPath, '/api/accounts/active']);
+      assert.deepEqual(browserRequests.filter(row => row.method !== 'GET' && !allowedWrites.has(row.path)), []);
+      assert.deepEqual(serverWrites.filter(row => !allowedWrites.has(row.path)), []);
+      assert.equal(serverWrites.filter(row => row.path === refreshPath).length, 8, '真实后端不能收到重复POST');
+      assert(serverWrites.every(row => row.status === (row.path === refreshPath ? 202 : 200)));
+      for (const fixture of clients.values()) {
+        assert.deepEqual(fixture.client.unexpected, []); assert.equal(fixture.client.maximumPending, 1);
+        assert(fixture.client.calls.every(call => Object.hasOwn(PROFILE_READ_REQUESTS, call.name))); assert.equal(fixture.session.loop.running, false);
+      }
+      assert.deepEqual(localSettings(), beforeSettings, '资料读取不得写设置、阵容运行时或用量账本');
+      assert.deepEqual(loadStore().accounts, beforeAccounts); assert.equal(loadStore().activeId, 'a');
+      assert.equal(forbiddenConnections, 0); assert.deepEqual(errors, []); assert.deepEqual(routeErrors, []); assert.deepEqual(external, []);
+      console.log('证据：' + width + 'px 真实profile POST=' + posts().length + '，状态GET=' + polls().length + '，纯读协议=' + gameCount() + '，游戏连接/写请求=0。');
+    } catch (error) { throw new Error(width + 'px：' + stage, { cause: error }); }
+    finally {
+      for (const hold of gates) hold.release.resolve();
+      await Promise.allSettled([...routeJobs]);
+      await context?.close(); app.server.closeAllConnections(); await app.close();
+    }
+  }
+  console.log('账号资料浏览器专项通过：N01–N06 × 320/360/768/1440，真实HTTP投影与UI操作，未连接真实游戏。');
+} finally {
+  await browser?.close(); GameClient.prototype.connect = originalConnect;
+  assert.equal(path.dirname(directory), temporaryRoot); assert(path.basename(directory).startsWith('cw-account-profile-browser-'));
+  fs.rmSync(directory, { recursive: true, force: true });
+}

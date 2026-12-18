@@ -1,0 +1,747 @@
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createRoot } from "react-dom/client";
+import { useStore } from "zustand";
+import { Badge } from "../../badge";
+import { Button } from "../../button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "../../card";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "../../table";
+import {
+  type AccountProfile,
+  type ProfileGroup,
+  type ProfileGroupId,
+  type ProfileStatus,
+  parseAccountProfile,
+  profileGroups,
+  profileStatus,
+  profileStatusNames,
+  profileTaskRunning,
+} from "../contracts/account-profile";
+import { isRecord } from "../contracts/login-settings";
+import { createAccountRequest } from "../lib/api";
+import { type ConsoleState, getConsoleStore } from "../lib/console-store";
+import { formatGameTime } from "../lib/time";
+import styles from "./account-profile.module.css";
+
+const titles: Record<ProfileGroupId, string> = {
+  identity: "角色信息",
+  heroes: "英雄",
+  lineup: "当前主线阵容",
+  inventory: "库存",
+  progression: "主线与已知进度",
+};
+const sourceNames = {
+  session: "已有会话观察",
+  game: "游戏纯读响应",
+  mixed: "会话观察与游戏纯读响应",
+};
+const show = (value: unknown): string =>
+  typeof value === "string" && value !== ""
+    ? value
+    : typeof value === "number" && Number.isFinite(value)
+      ? String(value)
+      : "未知";
+const time = (value: unknown) =>
+  typeof value === "number" ? formatGameTime(value) || "未知" : "未知";
+const record = (value: unknown): Record<string, unknown> =>
+  isRecord(value) ? value : {};
+const rows = (value: unknown): Record<string, unknown>[] =>
+  Array.isArray(value) ? value.filter(isRecord) : [];
+const scalars = (value: unknown) =>
+  Array.isArray(value) ? value.map(show).join("、") || "无" : "未知";
+const documentVisible = () => !document.hidden;
+function subscribeVisibility(listener: () => void) {
+  document.addEventListener("visibilitychange", listener);
+  return () => document.removeEventListener("visibilitychange", listener);
+}
+
+// Only public connection/identity hints participate; never credentials, drafts or busy/loop counters.
+// A changed hint remounts the view and rereads CACHE, not the game. The server verifies the full lineage.
+function scopeKey(state: ConsoleState) {
+  const id = state.currentAccountId;
+  const account = id ? state.accountsById[id] : undefined;
+  const status = account?.status;
+  return JSON.stringify([
+    id,
+    !!account,
+    status?.connected,
+    status?.paused,
+    status?.loginBlocked,
+    status?.reconnecting,
+    id ? state.disconnected.has(id) : false,
+    account?.loginWorldName,
+    account?.lastSeen?.playerId,
+    account?.lastSeen?.worldId,
+    account?.lastSeen?.bornWorldId,
+  ]);
+}
+
+function useProfile(account: string, scope: string) {
+  const [model, setModel] = useState<AccountProfile | null>(null);
+  const [pending, setPending] = useState(true);
+  const [error, setError] = useState("");
+  const [unverified, setUnverified] = useState(false);
+  const [clock, setClock] = useState(Date.now);
+  const commands = useRef<{
+    cache(): void;
+    refresh(groups: ProfileGroupId[]): void;
+  } | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const request = createAccountRequest(account);
+    let poll: ReturnType<typeof setTimeout> | undefined;
+    let fetching = false;
+    const current = () =>
+      !signal.aborted &&
+      documentVisible() &&
+      getConsoleStore().getState().view.page === "account-profile" &&
+      scopeKey(getConsoleStore().getState()) === scope;
+    async function read(path: string, options: RequestInit = {}) {
+      if (!current() || fetching) return;
+      clearTimeout(poll);
+      fetching = true;
+      setPending(true);
+      setError("");
+      try {
+        const value = parseAccountProfile(
+          await request(path, { ...options, signal }),
+          account,
+        );
+        if (!current()) return;
+        setModel(value);
+        setClock(Date.now());
+        setUnverified(false);
+        if (profileTaskRunning(value.task) && value.taskId) {
+          const taskId = value.taskId;
+          poll = setTimeout(() => {
+            void read(
+              `/api/account-profile/refresh-status?taskId=${encodeURIComponent(taskId)}`,
+            );
+          }, 800);
+        }
+      } catch (error) {
+        if (!current()) return;
+        setUnverified(true);
+        setError(
+          `${error instanceof Error ? error.message : "资料读取失败"}。不会自动重新发送更新请求；如刚提交读取，后台任务可能仍在进行，请重新查看缓存核对。`,
+        );
+      } finally {
+        fetching = false;
+        if (current()) setPending(false);
+      }
+    }
+    commands.current = {
+      cache: () => {
+        void read("/api/account-profile");
+      },
+      refresh: (groups) => {
+        void read("/api/account-profile/refresh", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ groups }),
+        });
+      },
+    };
+    void read("/api/account-profile");
+    return () => {
+      controller.abort();
+      clearTimeout(poll);
+      commands.current = null;
+    };
+  }, [account, scope]);
+  // A local, one-shot clock only changes expiry/cooldown labels; it never starts a network read.
+  useEffect(() => {
+    const deadlines = [
+      model?.nextRefreshAt,
+      ...profileGroups.map((id) => model?.snapshot?.groups[id].expiresAt),
+    ].filter(
+      (value): value is number => typeof value === "number" && value > clock,
+    );
+    if (!deadlines.length) return;
+    const timer = setTimeout(
+      () => setClock(Date.now()),
+      Math.max(1, Math.min(...deadlines) - Date.now() + 10),
+    );
+    return () => clearTimeout(timer);
+  }, [model, clock]);
+  return { model, pending, error, unverified, clock, commands };
+}
+
+function Facts({ values }: { values: [string, string][] }) {
+  return (
+    <dl className={styles.meta}>
+      {values.map(([label, value]) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd className={styles.code}>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+interface DataRow {
+  key: string;
+  cells: string[];
+}
+function DataTable({
+  title,
+  headings,
+  data,
+}: {
+  title: string;
+  headings: string[];
+  data: DataRow[];
+}) {
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState(0);
+  const filtered = data.filter((row) =>
+    row.cells.some((cell) =>
+      cell.toLocaleLowerCase().includes(query.toLocaleLowerCase().trim()),
+    ),
+  );
+  const pageCount = Math.max(1, Math.ceil(filtered.length / 20));
+  const current = Math.min(page, pageCount - 1);
+  return (
+    <>
+      <label className={styles.filter}>
+        {title}筛选
+        <input
+          type="search"
+          value={query}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setPage(0);
+          }}
+          placeholder="按名称或编号筛选"
+        />
+      </label>
+      <p>
+        {data.length} 项记录{query ? `，匹配 ${filtered.length} 项` : ""}
+      </p>
+      {filtered.length ? (
+        <div
+          className={`${styles.table}${headings.length > 3 ? " table-stack" : ""}`}
+        >
+          <Table>
+            <TableHeader>
+              <TableRow>
+                {headings.map((label) => (
+                  <TableHead key={label}>{label}</TableHead>
+                ))}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {filtered.slice(current * 20, current * 20 + 20).map((row) => (
+                <TableRow key={row.key}>
+                  {row.cells.map((value, index) => (
+                    <TableCell
+                      key={headings[index]}
+                      data-label={headings[index]}
+                    >
+                      {value}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      ) : (
+        <p>
+          {data.length
+            ? "没有匹配的记录"
+            : "本次响应未返回记录，不据此推断是否解锁。"}
+        </p>
+      )}
+      {pageCount > 1 && (
+        <div className={styles.pager}>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={current === 0}
+            onClick={() => setPage(current - 1)}
+          >
+            上一页
+          </Button>
+          <span>
+            {current + 1} / {pageCount} 页
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={current + 1 === pageCount}
+            onClick={() => setPage(current + 1)}
+          >
+            下一页
+          </Button>
+        </div>
+      )}
+    </>
+  );
+}
+
+function summary(
+  id: ProfileGroupId,
+  data: Record<string, unknown> | null | undefined,
+) {
+  if (!data) return "尚无可展示的资料";
+  if (id === "identity")
+    return `${show(data.nickname)} · 等级 ${show(data.level)}`;
+  if (id === "heroes") return `${show(data.count)} 名已返回英雄`;
+  if (id === "lineup")
+    return `${rows(record(data.formation).heroPositions).length} 名已上阵英雄 · 阵型 ${show(record(data.formation).presetId)}`;
+  if (id === "inventory")
+    return `${rows(data.resources).length} 项资源 · ${rows(data.items).length} 种物品`;
+  return `主线阶段记录 ${show(record(data.mainline).stage)} · ${rows(data.trials).length} 项已知试炼`;
+}
+
+function GroupDetails({
+  id,
+  data,
+}: {
+  id: ProfileGroupId;
+  data: Record<string, unknown>;
+}) {
+  if (id === "identity")
+    return (
+      <>
+        <Facts
+          values={[
+            ["昵称", show(data.nickname)],
+            ["角色 UID", show(data.playerId)],
+            ["当前区服 ID", show(data.worldId)],
+            ["出生区服 ID", show(data.bornWorldId)],
+            ["登录选择区服 ID", show(data.loginWorldId)],
+            ["等级", show(data.level)],
+            ["战力", show(data.power)],
+            ["VIP 等级", show(data.vipLevel)],
+          ]}
+        />
+        <p>
+          来自已有会话的角色观察，不新发登录请求。原采集时间：
+          {time(data.observedAt)}；时间未知或过期时不能作为实时角色状态。
+        </p>
+      </>
+    );
+  if (id === "heroes")
+    return (
+      <DataTable
+        title="英雄"
+        headings={[
+          "英雄 / 编号",
+          "等级 / 星级",
+          "战力",
+          "技能等级",
+          "品质 / 职业 / 阵营",
+          "皮肤 ID",
+        ]}
+        data={rows(data.heroes).map((hero) => ({
+          key: show(hero.heroId),
+          cells: [
+            `${show(hero.name)} · ${show(hero.heroId)}`,
+            `${show(hero.level)} / ${show(hero.star)}`,
+            show(hero.power),
+            scalars(hero.skillLevels),
+            `${show(hero.quality)} / ${show(hero.career)} / ${show(hero.faction)}`,
+            show(hero.skinId),
+          ],
+        }))}
+      />
+    );
+  if (id === "lineup") {
+    const formation = record(data.formation);
+    return (
+      <>
+        <Facts
+          values={[
+            ["阵型 ID", show(formation.presetId)],
+            [
+              "海兽 UID",
+              formation.petUid === "0" ? "未携带" : show(formation.petUid),
+            ],
+            ["已解锁阵型 ID", scalars(data.unlockedPresetIds)],
+            ["容量参考（配置推导）", show(data.capacity)],
+            ["容量依据的角色采集时间", time(data.capacityBasisAt)],
+          ]}
+        />
+        <p>
+          只展示当前主线布阵，不切换、不恢复任何阵容。容量参考依赖配置和原主线观察，不是本次回读确认的实时上限。
+        </p>
+        <DataTable
+          title="阵容"
+          headings={["英雄编号", "位置 X", "位置 Y"]}
+          data={rows(formation.heroPositions).map((slot) => ({
+            key: show(slot.heroId),
+            cells: [
+              show(slot.heroId),
+              show(record(slot.pos).x),
+              show(record(slot.pos).y),
+            ],
+          }))}
+        />
+      </>
+    );
+  }
+  if (id === "inventory")
+    return (
+      <>
+        <p className={styles.warning}>
+          以下是读取时的实际库存，未扣除待确认消费或材料预留，不等于可用余额。本页不会消费资源。
+        </p>
+        <DataTable
+          title="资源"
+          headings={["资源", "编号", "数量"]}
+          data={rows(data.resources).map((item) => ({
+            key: show(item.res),
+            cells: [show(item.name), show(item.res), show(item.quantity)],
+          }))}
+        />
+        <DataTable
+          title="物品"
+          headings={["物品", "编号", "数量"]}
+          data={rows(data.items).map((item) => ({
+            key: show(item.itemId),
+            cells: [show(item.name), show(item.itemId), show(item.quantity)],
+          }))}
+        />
+      </>
+    );
+  const mainline = record(data.mainline),
+    task = record(data.mainTask);
+  return (
+    <>
+      <Facts
+        values={[
+          ["主线阶段记录（非实时）", show(mainline.stage)],
+          ["主线原采集时间", time(mainline.observedAt)],
+          ["主线任务编号", show(task.taskId)],
+          ["主线任务进度值", show(task.progress)],
+          ["主线任务读取时间", time(task.readAt)],
+        ]}
+      />
+      <p>
+        主线阶段来自已有会话观察。这里不展示本地挑战执行记录作为真实通关进度，也不发起挑战。
+      </p>
+      <p>
+        试炼范围：
+        {show(record(data.trialsReason).message) === "未知"
+          ? "仅探测配置已知、已解锁且支持纯读协议的试炼，不是全部模式清单。"
+          : show(record(data.trialsReason).message)}
+      </p>
+      <DataTable
+        title="已知试炼"
+        headings={[
+          "试炼 / ID",
+          "状态 / 原因",
+          "已过关卡 ID",
+          "已购扫荡次数",
+          "扫荡次数",
+          "读取时间",
+        ]}
+        data={rows(data.trials).map((trial) => ({
+          key: show(trial.raidId),
+          cells: [
+            `${show(trial.name)} · ${show(trial.raidId)}`,
+            `${trial.status === "fresh" ? "已读取" : (profileStatusNames[trial.status as ProfileStatus] ?? "未知")}${isRecord(trial.reason) ? ` · ${show(trial.reason.message)}` : ""}`,
+            show(trial.passedStage),
+            show(trial.buySweepTimes),
+            show(trial.sweepTimes),
+            time(trial.readAt),
+          ],
+        }))}
+      />
+      <p>
+        “已过关卡
+        ID”是协议原始编号，不表示累计通过了多少关；未解锁或不支持的数据保留为未知。
+      </p>
+    </>
+  );
+}
+
+function GroupCard({
+  id,
+  group,
+  status,
+  running,
+  disabled,
+  refresh,
+}: {
+  id: ProfileGroupId;
+  group: ProfileGroup | undefined;
+  status: ProfileStatus;
+  running: boolean;
+  disabled: boolean;
+  refresh(): void;
+}) {
+  return (
+    <Card data-profile-group={id} data-profile-status={status}>
+      <CardHeader>
+        <CardTitle>
+          <div className={styles.groupHeader}>
+            <div className={styles.heading}>
+              <h3>{titles[id]}</h3>
+              <Badge
+                variant={status === "failed" ? "destructive" : "secondary"}
+              >
+                {status === "pending" && running
+                  ? "读取中"
+                  : profileStatusNames[status]}
+              </Badge>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              data-profile-refresh={id}
+              disabled={disabled}
+              onClick={refresh}
+              aria-label={`重新读取${titles[id]}`}
+            >
+              重新读取本组
+            </Button>
+          </div>
+        </CardTitle>
+        <CardDescription>{summary(id, group?.data)}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <div className={styles.notes}>
+          {group?.reason?.message && <p>{group.reason.message}</p>}
+          {status === "failed" && group?.data && (
+            <p className={styles.warning}>
+              本次读取失败，以下保留上次数据和原采集时间，不作为新结果。
+            </p>
+          )}
+          {status === "stale" && (
+            <p>
+              资料已过期、来源较旧或当前会话尚未核实；仅供查看，不会自动重新读取。
+            </p>
+          )}
+          {status === "pending" && group?.data && (
+            <p>正在核对本组，以下仍是上次资料。</p>
+          )}
+          <p>
+            来源：{group?.source ? sourceNames[group.source.kind] : "尚无来源"}
+          </p>
+          <p data-profile-read-at={group?.readAt ?? ""}>
+            采集时间：{time(group?.readAt)} · 有效至：{time(group?.expiresAt)}
+          </p>
+        </div>
+        <details className={styles.details}>
+          <summary>展开{titles[id]}详情</summary>
+          <div className={styles.notes}>
+            <Facts
+              values={[
+                ["最近尝试", time(group?.attemptedAt)],
+                ["来源请求窗口开始", time(group?.source?.startedAt)],
+                ["来源请求窗口结束", time(group?.source?.finishedAt)],
+                [
+                  "纯读消息",
+                  group?.source?.requests.join("、") ||
+                    "无（尚未读取或只取原会话观察）",
+                ],
+              ]}
+            />
+            {group?.data ? (
+              <GroupDetails id={id} data={group.data} />
+            ) : (
+              <p>
+                本组没有可展示的数据。未知不等于 0，也不表示已解锁或可以执行。
+              </p>
+            )}
+          </div>
+        </details>
+      </CardContent>
+    </Card>
+  );
+}
+
+function ProfileView({ account, scope }: { account: string; scope: string }) {
+  const { model, pending, error, unverified, clock, commands } = useProfile(
+    account,
+    scope,
+  );
+  const taskRunning = profileTaskRunning(model?.task);
+  const cooldown = !!model?.nextRefreshAt && model.nextRefreshAt > clock;
+  const reasonCode = model?.reason?.code;
+  const available =
+    !!model &&
+    model.connected &&
+    !model.paused &&
+    (model.canRefresh || reasonCode === "rate_limited");
+  const disabled =
+    !available || pending || taskRunning || cooldown || unverified;
+  const groups = model?.snapshot?.groups;
+  const statuses = profileGroups.map((id) => {
+    const status = profileStatus(groups?.[id], clock);
+    return unverified && status === "fresh" ? "stale" : status;
+  });
+  const hasData = profileGroups.filter(
+    (id) => groups?.[id].data !== null && groups?.[id].data !== undefined,
+  ).length;
+  return (
+    <div
+      className={styles.page}
+      data-profile-account={account}
+      aria-busy={pending || taskRunning}
+    >
+      <Card>
+        <CardHeader>
+          <CardTitle>
+            <h2>只读账号资料</h2>
+          </CardTitle>
+          <CardDescription>
+            {model?.account?.label ?? "当前账号"} · 本批接入 5 组，能力目录其余
+            11 组尚未接入
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className={styles.notes}>
+            <p>
+              进入此页只查看内存缓存。更新资料仅复用已有连接；不会自动登录、改配置、切换阵容、启动托管或消费资源。
+            </p>
+            <p>
+              各组依次读取，不是同一时刻的完整快照。页面关闭或切号会停止本页轮询；已提交的后台只读任务可能继续完成。
+            </p>
+          </div>
+          <Facts
+            values={[
+              [
+                "角色 UID / 当前区服",
+                model?.identity
+                  ? `${model.identity.playerId} / ${model.identity.worldId}`
+                  : "未知",
+              ],
+              [
+                "会话代次 / 游戏配置代次",
+                `${show(model?.generation.session)} / ${show(model?.generation.config)}`,
+              ],
+              ["游戏配置版本", show(model?.config.version)],
+              [
+                "缓存覆盖时间（非原子）",
+                `${time(model?.snapshot?.startedAt)} 至 ${time(model?.snapshot?.finishedAt)}`,
+              ],
+            ]}
+          />
+          <div className={styles.actions}>
+            <Button
+              id="account-profile-refresh"
+              type="button"
+              disabled={disabled}
+              onClick={() => commands.current?.refresh([...profileGroups])}
+            >
+              更新全部资料
+            </Button>
+            <Button
+              id="account-profile-cache"
+              type="button"
+              variant="outline"
+              disabled={pending}
+              onClick={() => commands.current?.cache()}
+            >
+              重新查看缓存
+            </Button>
+          </div>
+          <div className={styles.notes} role="status" aria-live="polite">
+            {pending && !model && <p>正在查看资料缓存…</p>}
+            {model && (
+              <p>
+                有资料 {hasData} / 5 组 · 有效期内{" "}
+                {statuses.filter((status) => status === "fresh").length} 组 ·
+                失败 {statuses.filter((status) => status === "failed").length}{" "}
+                组
+              </p>
+            )}
+            {model?.reason && (reasonCode !== "rate_limited" || cooldown) && (
+              <p>{model.reason.message}</p>
+            )}
+            {cooldown && (
+              <p>
+                下次可请求时间：{time(model?.nextRefreshAt)}（不会自动更新）
+              </p>
+            )}
+            {model?.task && (
+              <p>
+                最近读取：
+                {model.task.status === "cancelled"
+                  ? "已取消"
+                  : taskRunning
+                    ? "处理中"
+                    : "已处理"}{" "}
+                {model.task.completed} / {model.task.total} 组
+                {model.task.reason ? ` · ${model.task.reason.message}` : ""}
+                ；是否成功请查看各组状态。
+              </p>
+            )}
+          </div>
+          {taskRunning && model?.task && (
+            <progress
+              className={styles.meter}
+              aria-label="资料读取进度"
+              max={model.task.total || 1}
+              value={model.task.completed}
+            />
+          )}
+          {error && (
+            <p role="alert" className={styles.error}>
+              {error}
+            </p>
+          )}
+        </CardContent>
+      </Card>
+      {profileGroups.map((id, index) => (
+        <GroupCard
+          key={id}
+          id={id}
+          group={groups?.[id]}
+          status={statuses[index]}
+          running={taskRunning && !!model?.task?.groups.includes(id)}
+          disabled={disabled}
+          refresh={() => commands.current?.refresh([id])}
+        />
+      ))}
+    </div>
+  );
+}
+
+function AccountProfilePage() {
+  const store = getConsoleStore();
+  const visible = useSyncExternalStore(subscribeVisibility, documentVisible);
+  const active = useStore(
+    store,
+    (state) => state.view.page === "account-profile",
+  );
+  const account = useStore(store, (state) => state.currentAccountId);
+  const scope = useStore(store, scopeKey);
+  if (!active || !visible) return null;
+  if (!account)
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>
+            <h2>账号资料</h2>
+          </CardTitle>
+          <CardDescription>
+            请先选择账号。此页不会自动添加或登录账号。
+          </CardDescription>
+        </CardHeader>
+      </Card>
+    );
+  return <ProfileView key={scope} account={account} scope={scope} />;
+}
+
+export function mountAccountProfile(host: HTMLElement) {
+  createRoot(host).render(<AccountProfilePage />);
+}

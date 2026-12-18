@@ -109,6 +109,34 @@ if (dailyHost) {
   void loadDailies();
 }
 
+const profileHost = document.getElementById("account-profile-root");
+if (profileHost) {
+  const host = profileHost;
+  const store = getConsoleStore();
+  let loading = false;
+  const loadProfile = async () => {
+    if (loading || store.getState().view.page !== "account-profile") return;
+    loading = true;
+    host.textContent = "正在载入账号资料…";
+    try {
+      const { mountAccountProfile } = await import("./pages/account-profile");
+      mountAccountProfile(host);
+      unsubscribe();
+    } catch {
+      loading = false;
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.textContent = "载入失败，重试账号资料";
+      retry.onclick = loadProfile;
+      host.replaceChildren(retry);
+    }
+  };
+  const unsubscribe = store.subscribe((state, previous) => {
+    if (state.view.page !== previous.view.page) void loadProfile();
+  });
+  void loadProfile();
+}
+
 const hostElement = document.getElementById("login-settings-root");
 const dialogElement = document.getElementById("account-login-dialog");
 const titleElement = document.getElementById("account-login-title");

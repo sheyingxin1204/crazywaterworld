@@ -26,7 +26,10 @@ try{
    await page.goto(base);await page.locator('#account-picker-title').filter({hasText:'高级甲船长'}).waitFor();await page.locator('#tabs [data-tab="settings"]').click();await page.locator('#config-state').filter({hasText:'配置已同步'}).waitFor();
    const tabs=page.locator('#config-root [data-config-tab]');assert.equal(await tabs.count(),6);
    const short=await tabs.evaluateAll(nodes=>nodes.filter(node=>{const b=node.getBoundingClientRect();return b.height<43.5||b.width<43.5;}).map(node=>({text:node.textContent,width:node.offsetWidth,height:node.offsetHeight})));assert.deepEqual(short,[],'六类导航目标至少44px');
-   const groups=await page.evaluate(()=>[...configEditor.groups.values()].map(({id,category})=>({id,category})));assert(groups.length>=30);
+   const groups=await page.evaluate(()=>[...configEditor.groups.values()].map(({id,category})=>({id,category})));assert(groups.length>=30);if(width===1440)fs.writeFileSync(path.join(output,'field-metadata.json'),JSON.stringify(await page.evaluate(()=>({
+ groups:[...configEditor.groups.values()].map(group=>({id:group.id,category:group.category})),
+ fields:[...new Set([...configEditor.fields.values()].flatMap(field=>[field.key,...(field.controlFields??[])]))].sort()
+})),null,2));
    const choose=async id=>{const group=groups.find(group=>group.id===id);assert(group,id);await page.locator('[data-config-tab="'+group.category+'"]').click();if(group.category==='base'){const family=await page.evaluate(id=>baseFamilies.find(item=>item.groups.includes(id))?.id,id);if(family)await page.locator('[data-config-family="'+family+'"]').click();}const tab=page.locator('[data-config-group="'+id+'"]');if(await tab.isVisible())await tab.click();await page.locator('#config-group-'+id).waitFor({state:'visible'});};
    for(const category of ['base','world','heroes','antique','equipment','daily']){
     await page.locator('[data-config-tab="'+category+'"]').click();await page.locator('[data-config-tab="'+category+'"]').evaluate(node=>{const a=node.getBoundingClientRect(),p=node.parentElement.getBoundingClientRect();if(a.left<p.left-1||a.right>p.right+1)throw Error('选中分类未滚入自身容器');});

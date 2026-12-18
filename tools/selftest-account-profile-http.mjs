@@ -1,0 +1,266 @@
+// Isolated real HTTP boundary; fake protocol/client only, never a real game login.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { EventEmitter } from 'node:events';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { createDeclaredProtocol } from './fixtures/declared-protocol.mjs';
+
+const directory = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'cw-account-profile-http-'));
+process.env.CW_DATA_DIR = directory; process.env.CW_CONFIG_PACK = path.join(directory, 'config.json'); process.env.CW_RESOURCE_DIR = path.join(directory, 'resources');
+process.env.CW_PROTO_BUNDLE = path.join(directory, 'no-real-game-protocol.js');
+const tables = {
+  HeroCfg: [{ id: 'captain', name: '测试船长', quality: 'SR', career: '辅助', faction: '海洋' }],
+  FormationHeroNumCfg: [{ mainlineStage: 0, heroNum: 3 }],
+  ResourceCfg: [{ id: 'GOLD', show_name: '金币' }], ItemCfg: [{ id: 'iron', show_name: '铁矿' }],
+  TrialRaidCfg: [{ raidId: 2, title: '开放试炼' }, { raidId: 3, title: '未开放试炼' }],
+  TrialRaidStageCfg: [{ raidId: 2, stageId: 2001, stageLevel: 1, openLevel: 10 }, { raidId: 3, stageId: 3001, stageLevel: 1, openLevel: 80 }],
+};
+fs.writeFileSync(process.env.CW_CONFIG_PACK, JSON.stringify(Object.entries(tables).map(([name, data], i) => [i, name, { data }])));
+const { PROFILE_READ_REQUESTS } = await import('../src/account-profile.mjs');
+const { GameClient } = await import('../src/client.mjs');
+const originalConnect = GameClient.prototype.connect; let forbiddenConnections = 0;
+GameClient.prototype.connect = async () => { forbiddenConnections++; throw new Error('offline fixture must not log into a game'); };
+const { saveStore } = await import('../src/accounts.mjs');
+const { createConsole } = await import('../src/server.mjs');
+const protocol = createDeclaredProtocol(Object.entries(PROFILE_READ_REQUESTS).flat());
+const aId = 'profile-http-a', bId = 'profile-http-b', largeId = '9007199254740993';
+const accounts = [aId, bId].map((id, index) => ({ id, label: index ? '账号乙' : '账号甲', roleId: index ? '22' : largeId, url: 'ws://fixture.invalid/secret-url', login: { worldId: 12, token: 'secret-token', eworldParams: { openId: 'secret-openid' } }, loginFrameHex: 'secret-frame', automation: { enabled: false, autoStart: false } }));
+saveStore({ version: 1, activeId: null, accounts: [] });
+const app = createConsole({ port: 0, protocol, resourceUpdates: false });
+const base = await app.listen(), gates = new Set();
+const page = await fetch(base), version = page.headers.get('x-cw-console-version'); await page.text(); assert(version);
+function deferred() { let done; const promise = new Promise(resolve => { done = resolve; }); const gate = { promise, resolve: () => { gates.delete(gate); done(); } }; gates.add(gate); return gate; }
+async function until(predicate) { const limit = Date.now() + 6000; while (!predicate()) { assert(Date.now() < limit, 'fixture wait timed out'); await sleep(5); } }
+async function api(route, body, account = aId, headers = {}) {
+  const url = new URL('/api/' + route, base); if (account !== null) url.searchParams.set('account', account);
+  const response = await fetch(url, { headers: { 'x-cw-console-version': version, ...headers }, ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }), signal: AbortSignal.timeout(10000) });
+  return { status: response.status, data: await response.json() };
+}
+const ok = result => { assert.equal(result.status, 200, JSON.stringify(result.data)); return result.data; };
+async function finished(taskId, account = aId) {
+  let result;
+  // Actual polling below is bounded and only observes our fixture HTTP task.
+  const deadline = Date.now() + 8000;
+  do { result = ok(await api('account-profile/refresh-status?taskId=' + encodeURIComponent(taskId), undefined, account)); if (result.task.status === 'completed' || result.task.status === 'cancelled') return result; assert(Date.now() < deadline, 'task did not settle'); await sleep(5); } while (true);
+}
+function localFiles() { return Object.fromEntries(['accounts.json', 'automation-settings.json', 'lineup-runtime.json'].map(name => { const file = path.join(directory, name); return [name, fs.existsSync(file) ? fs.readFileSync(file).toString('base64') : null]; })); }
+async function ready(account = aId) { const view = ok(await api('account-profile', undefined, account)); if (view.nextRefreshAt > Date.now()) await sleep(view.nextRefreshAt - Date.now() + 10); }
+const replies = {
+  AllHeroRequest: { heroes: [{ heroId: 'captain', level: 42, star: 3, power: largeId, skillLevels: [2, 3], skinId: 0, secret: 'secret-hero' }] },
+  GetFormationRequest: { formation: { presetId: 1, petUid: '0', heroPositions: [{ heroId: 'captain', pos: { x: 1, y: 1 } }] } },
+  MyFormationPresetRequest: { ids: [1, 2] },
+  AllItemRequest: { items: [{ itemId: 'iron', num: { low: 1, high: 2097152, unsigned: false } }] },
+  AllResourceRequest: { list: [{ res: 1, amount: '9007199254740995' }] },
+  MainTaskInfoRequest: { task: { taskId: 1001, progress: '3' } },
+  TrialRaidInfoRequest: { raid: { raidId: 2, passedStage: 3, buySweepTimes: 0, sweepTimes: 2 } },
+};
+function inject(id, playerId) {
+  const session = app.sessions.get(id); assert(session, 'settings call explicitly prepares a fixture session');
+  const client = new EventEmitter();
+  Object.assign(client, { connected: true, protocol, pending: [], watchers: [], readGate: null, readTail: null, sendOrder: 0, requests: [], unexpected: [], options: [], maximumPending: 0, hook: null,
+    heldByRead() { return GameClient.prototype.heldByRead.call(this); },
+    interleaveRead(work, options) { this.options.push(options); assert.equal(typeof options?.whileCurrent, 'function', 'profile gate needs cancellation-aware lifetime'); return GameClient.prototype.interleaveRead.call(this, work, options); },
+    // Exercise the real recursive gate wait, pending entry and timer lifecycle, without a socket.
+    request: GameClient.prototype.request,
+    send(name, body) {
+      this.requests.push({ name, body: structuredClone(body), generation: session.generation, paused: session.paused });
+      if (!Object.hasOwn(PROFILE_READ_REQUESTS, name)) { this.unexpected.push(name); throw new Error('profile attempted a write or guessed request'); }
+      const entry = this.pending.at(-1); assert(entry, 'request must register before sending');
+      assert.equal(entry.responseName, PROFILE_READ_REQUESTS[name]); assert(this.protocol[name] && this.protocol[entry.responseName]);
+      assert(this.connected); this.maximumPending = Math.max(this.maximumPending, this.pending.length); assert.equal(this.pending.length, 1, 'shared PromptResponse channel overlapped');
+      const settle = (error, reply) => {
+        const index = this.pending.indexOf(entry); if (index < 0) return;
+        clearTimeout(entry.timer); this.pending.splice(index, 1);
+        if (error) entry.reject(error); else entry.resolve(reply);
+      };
+      Promise.resolve().then(() => this.hook?.(name, body))
+        .then(custom => settle(null, custom === undefined ? structuredClone(replies[name]) : custom))
+        .catch(error => settle(error));
+    },
+    stop() { this.connected = false; this.stopping = true; },
+    connect() { forbiddenConnections++; throw new Error('fixture login forbidden'); },
+    sendWatch(name) { this.unexpected.push(name); throw new Error('profile write forbidden'); },
+  });
+  Object.assign(session, { client, paused: false, generation: 7, player: { playerId, worldId: 18, bornWorldId: 12, nickname: '角色' + id, level: 42, mainlineStage: 25, power: largeId, vip: { vipLevel: 3 }, token: 'secret-player' } });
+  session.profilePlayerObservation = { player: session.player, at: Date.now() - 120000 };
+  return { session, client };
+}
+
+try {
+  const empty = ok(await api('account-profile', undefined, null)); assert.equal(empty.account, null); assert.equal(empty.snapshot, null); assert.equal(empty.reason.code, 'no_account'); assert.equal(app.sessions.size, 0);
+  assert.equal((await api('account-profile/refresh', {}, null)).status, 409); assert.equal(app.sessions.size, 0);
+  saveStore({ version: 1, activeId: aId, accounts });
+  const before = localFiles(), cache = ok(await api('account-profile'));
+  assert.equal(cache.account.id, aId); assert.equal(cache.connected, false); assert.equal(cache.canRefresh, false); assert.equal(app.sessions.size, 0); assert.deepEqual(localFiles(), before);
+  assert.equal(ok(await api('account-profile', undefined, null)).account.id, aId);
+  for (const selector of ['', 'missing-account']) { const missing = ok(await api('account-profile', undefined, selector)); assert.equal(missing.account, null); assert.equal(missing.snapshot, null); assert.equal((await api('account-profile/refresh', {}, selector)).status, 409); }
+  assert.equal((await api('account-profile/refresh', { groups: ['heroes'] })).status, 409); assert.equal(app.sessions.size, 0); assert.deepEqual(localFiles(), before);
+  assert.equal((await api('account-profile/refresh-status?taskId=other')).status, 404); assert.equal((await api('account-profile/refresh-status')).status, 400); assert.equal(app.sessions.size, 0);
+  const stale = await api('account-profile/refresh', { groups: ['heroes'] }, aId, { 'x-cw-console-version': 'old-version', origin: base });
+  assert.equal(stale.status, 409); assert.equal(stale.data.code, 'CLIENT_VERSION_MISMATCH'); assert.equal(typeof stale.data.error, 'string'); assert.equal(app.sessions.size, 0);
+  for (const payload of [{ groups: [] }, { groups: ['unknown'] }, { groups: null }, { groups: 'heroes' }, { groups: ['heroes'], confirm: true }, [], null]) { const result = await api('account-profile/refresh', payload); assert.equal(result.status, 400); assert.equal(typeof result.data.error, 'string'); }
+  const malformed = await fetch(base + '/api/account-profile/refresh?account=' + aId, { method: 'POST', body: '{', headers: { 'x-cw-console-version': version } }); assert.equal(malformed.status, 400); assert.equal(typeof (await malformed.json()).error, 'string');
+  assert.equal(app.sessions.size, 0); assert.deepEqual(localFiles(), before);
+  // Only this explicit setup may create sessions; profile GET/POST never does.
+  ok(await api('settings')); ok(await api('settings', undefined, bId)); assert.equal(app.sessions.size, 2);
+  const a = inject(aId, { low: 1, high: 2097152, unsigned: false }), b = inject(bId, '22');
+  const original = { presetId: 1, petUid: '0', heroPositions: [{ heroId: 'old', pos: { x: 0, y: 0 } }] };
+  const target = structuredClone(replies.GetFormationRequest.formation);
+  fs.writeFileSync(path.join(directory, 'lineup-runtime.json'), JSON.stringify({ version: 1, accounts: { [aId]: { transactionId: 'fixture-pending', phase: 'pending', role: { playerId: largeId, worldId: '18' }, original, target } } }));
+  const pendingFiles = localFiles(), loginTime = a.session.profilePlayerObservation.at;
+  const accepted = await api('account-profile/refresh', {}); assert.equal(accepted.status, 202); assert(accepted.data.taskId);
+  const complete = await finished(accepted.data.taskId);
+  assert.equal(complete.task.status, 'completed'); assert.equal(complete.task.completed, 5); assert.equal(complete.snapshot.accountId, aId); assert.equal(complete.identity.playerId, largeId); assert.equal(complete.identity.worldId, '18');
+  const groups = complete.snapshot.groups; assert.equal(groups.identity.status, 'stale'); assert.equal(groups.identity.readAt, loginTime); assert.equal(groups.progression.status, 'stale'); assert.equal(groups.progression.data.mainline.observedAt, loginTime);
+  assert.equal(groups.heroes.status, 'fresh'); assert.equal(groups.inventory.data.items[0].quantity, largeId); assert.equal(groups.inventory.data.resources[0].quantity, '9007199254740995');
+  assert.equal(groups.lineup.data.formation.petUid, '0', 'own zero must remain confirmed no pet over HTTP');
+  assert.deepEqual(a.client.requests.map(row => row.name), ['AllHeroRequest', 'GetFormationRequest', 'MyFormationPresetRequest', 'AllItemRequest', 'AllResourceRequest', 'MainTaskInfoRequest', 'TrialRaidInfoRequest']); assert.equal(a.client.maximumPending, 1);
+  assert.deepEqual(localFiles(), pendingFiles, 'pure profile read must not restore or alter pending formation, credentials, settings or ledgers'); assert.equal(b.client.requests.length, 0);
+  for (const secret of ['secret-token', 'secret-openid', 'secret-frame', 'secret-player', 'secret-hero', 'secret-url']) assert(!JSON.stringify(complete).includes(secret), secret);
+  const readCount = a.client.requests.length; const unchanged = ok(await api('account-profile')); assert.equal(unchanged.taskId, complete.taskId); assert.equal(a.client.requests.length, readCount); assert.deepEqual(localFiles(), pendingFiles);
+  assert.equal((await api('account-profile/refresh-status?taskId=' + complete.taskId, undefined, bId)).status, 404);
+  assert.equal((await api('account-profile/refresh', { groups: ['heroes'] })).status, 429);
+  a.session.paused = true; const paused = ok(await api('account-profile')); assert.equal(paused.canRefresh, false); assert.equal(paused.reason.code, 'paused'); assert.equal(paused.snapshot.groups.heroes.status, 'stale'); assert(paused.snapshot.groups.heroes.data); assert.equal((await api('account-profile/refresh', { groups: ['heroes'] })).status, 409); assert.equal(a.client.requests.length, readCount); a.session.paused = false;
+  a.client.connected = false; assert.equal((await api('account-profile/refresh', { groups: ['heroes'] })).status, 409); assert.equal(forbiddenConnections, 0); a.client.connected = true;
+
+  // HTTP must preserve unknowns from decoded prototypes, not publish fabricated zeros.
+  await ready();
+  a.client.hook = name => name === 'AllHeroRequest' ? { heroes: [Object.assign(Object.create({ level: 0, star: 0, power: 0, skinId: 0, skillLevels: [] }), { heroId: 'captain' })] }
+    : name === 'GetFormationRequest' ? { formation: Object.assign(Object.create({ petUid: 0 }), { presetId: 1, heroPositions: [] }) }
+    : name === 'AllItemRequest' ? { items: [Object.assign(Object.create({ num: 0 }), { itemId: 'iron' })] } : undefined;
+  const unknownRead = await api('account-profile/refresh', { groups: ['heroes', 'lineup', 'inventory'] }); assert.equal(unknownRead.status, 202);
+  const unknown = (await finished(unknownRead.data.taskId)).snapshot.groups;
+  assert.equal(unknown.heroes.status, 'fresh'); for (const field of ['level', 'star', 'power', 'skinId', 'skillLevels']) assert.equal(unknown.heroes.data.heroes[0][field], null, field);
+  assert.equal(unknown.lineup.status, 'fresh'); assert.equal(unknown.lineup.data.formation.petUid, null);
+  assert.equal(unknown.inventory.status, 'failed'); assert.deepEqual(unknown.inventory.data, groups.inventory.data); assert.equal(unknown.inventory.readAt, groups.inventory.readAt);
+  a.client.hook = null;
+
+  // Busy loop: use the real GameClient read gate, without a network socket.
+  await ready(); const loopGate = deferred(), externalGate = deferred(), externalEntered = deferred(), heroGate = deferred(), heroEntered = deferred();
+  a.session.queueTail = loopGate.promise;
+  a.client.hook = async name => { if (name === 'MainTaskInfoRequest') { externalEntered.resolve(); await externalGate.promise; } if (name === 'AllHeroRequest') { heroEntered.resolve(); await heroGate.promise; } };
+  const externalRead = a.client.request('MainTaskInfoRequest', {}); await externalEntered.promise; const callsBeforeBusy = a.client.requests.length;
+  const busy = await api('account-profile/refresh', { groups: ['heroes', 'lineup'] }); assert.equal(busy.status, 202); await until(() => a.client.readGate !== null); assert.equal(a.client.requests.length, callsBeforeBusy, 'profile must await existing PromptResponse');
+  const duplicate = await api('account-profile/refresh', { groups: ['heroes'] }); assert.equal(duplicate.status, 200); assert.equal(duplicate.data.taskId, busy.data.taskId); assert.equal(duplicate.data.deduplicated, true);
+  assert.equal((await api('account-profile/refresh', { groups: ['inventory'] })).status, 409);
+  externalGate.resolve(); await externalRead; await heroEntered.promise; assert(a.client.readGate, 'read gate must remain held while profile request is in flight');
+  // Selecting account B is only a UI target change: old A response remains scoped to A.
+  saveStore({ version: 1, activeId: bId, accounts }); const selectedB = ok(await api('account-profile', undefined, null)); assert.equal(selectedB.account.id, bId); assert.equal(selectedB.snapshot.groups.heroes.data, null);
+  heroGate.resolve(); const busyDone = await finished(busy.data.taskId); assert.equal(busyDone.task.completed, 2); assert.equal(busyDone.snapshot.accountId, aId); assert.equal(a.client.maximumPending, 1); assert(a.client.options.length >= 2);
+  loopGate.resolve(); a.session.queueTail = null; a.client.hook = null; saveStore({ version: 1, activeId: aId, accounts });
+
+  const invalidations = [
+    ['pause', 'paused', () => { a.session.paused = true; }],
+    ['generation', 'session_changed', () => { a.session.generation++; }],
+    ['configuration', 'config_changed', () => {
+      const file = process.env.CW_CONFIG_PACK, stat = fs.statSync(file);
+      fs.utimesSync(file, stat.atime, new Date(stat.mtimeMs + 1000)); // Only our temporary fixture config.
+    }],
+  ];
+  const idle = () => !a.session.queueTail && !a.client.readTail && a.client.readGate === null && a.client.pending.length === 0;
+  // An idle-start group must keep its gate between requests and until its own late reply drains.
+  // A competing reader is deliberately queued after AllItem but before AllResource.
+  for (const [label, code, invalidate] of invalidations) {
+    await ready(); await until(idle);
+    const old = ok(await api('account-profile')).snapshot.groups.inventory;
+    const itemGate = deferred(), resourceGate = deferred(), competitorGate = deferred();
+    let itemEntered = false, resourceEntered = false, competitorEntered = false;
+    a.client.hook = async name => {
+      if (name === 'AllItemRequest') { itemEntered = true; await itemGate.promise; }
+      if (name === 'AllResourceRequest') { resourceEntered = true; await resourceGate.promise; }
+    };
+    const before = a.client.requests.length, generation = a.session.generation;
+    const read = await api('account-profile/refresh', { groups: ['inventory'] }); assert.equal(read.status, 202); await until(() => itemEntered);
+    const profileGate = a.client.readGate;
+    const competitor = GameClient.prototype.interleaveRead.call(a.client, async () => { competitorEntered = true; await competitorGate.promise; });
+    itemGate.resolve(); await until(() => resourceEntered || competitorEntered);
+    const groupKeptGate = resourceEntered && !competitorEntered;
+    invalidate(); const sendsAtInvalidation = a.client.requests.length;
+    const cancelled = ok(await api('account-profile/refresh-status?taskId=' + read.data.taskId));
+    assert.equal(cancelled.task.status, 'cancelled', label); assert.equal(cancelled.task.reason.code, code, label);
+    assert.deepEqual(cancelled.snapshot.groups.inventory.data, old.data, label); assert.equal(cancelled.snapshot.groups.inventory.readAt, old.readAt, label);
+    assert.equal((await api('account-profile/refresh', { groups: ['inventory'] })).status, 409, 'cancelled in-flight group must drain: ' + label);
+    const gateHeldUntilDrain = profileGate !== null && a.client.readGate === profileGate && !competitorEntered;
+    resourceGate.resolve(); competitorGate.resolve(); await competitor; await until(idle);
+    assert(groupKeptGate, 'another reader entered between the two group requests: ' + label);
+    assert(gateHeldUntilDrain, 'profile released its gate before the in-flight reply drained: ' + label);
+    assert.equal(a.client.requests.length, sendsAtInvalidation, 'stale request sent after invalidation: ' + label);
+    assert.deepEqual(a.client.requests.slice(before).map(row => row.name), ['AllItemRequest', 'AllResourceRequest'], label);
+    assert(a.client.requests.slice(before).every(row => row.generation === generation && !row.paused), label);
+    a.session.paused = false; a.client.hook = null;
+  }
+
+  // Cancel while queued behind an existing readTail: real request() must never resume a stale send.
+  for (const [label, code, invalidate] of invalidations) {
+    await ready(); await until(idle); const otherGate = deferred(); let otherEntered = false;
+    const otherRead = GameClient.prototype.interleaveRead.call(a.client, async () => { otherEntered = true; await otherGate.promise; });
+    await until(() => otherEntered); assert.equal(a.session.queueTail, null, 'case must begin with an empty account queue');
+    const before = a.client.requests.length;
+    const read = await api('account-profile/refresh', { groups: ['inventory'] }); assert.equal(read.status, 202); await until(() => a.session.queueTail !== null);
+    assert.equal(a.client.requests.length, before, label); invalidate();
+    const cancelled = ok(await api('account-profile/refresh-status?taskId=' + read.data.taskId));
+    assert.equal(cancelled.task.status, 'cancelled', label); assert.equal(cancelled.task.reason.code, code, label);
+    assert.equal((await api('account-profile/refresh', { groups: ['inventory'] })).status, 409, 'cancelled queued gate must drain: ' + label);
+    otherGate.resolve(); await otherRead; await until(idle);
+    assert.equal(a.client.requests.length, before, 'request recursively sent after cancelled gate wait: ' + label);
+    a.session.paused = false;
+  }
+
+  // A gate waiting for someone else's in-flight request can cancel without waiting for its reply.
+  await ready(); await until(idle); const pendingGate = deferred(); let pendingEntered = false;
+  a.client.hook = async name => { if (name === 'MainTaskInfoRequest') { pendingEntered = true; await pendingGate.promise; } };
+  const pendingRead = a.client.request('MainTaskInfoRequest', {}); await until(() => pendingEntered);
+  const beforePending = a.client.requests.length, waiting = await api('account-profile/refresh', { groups: ['heroes'] }); assert.equal(waiting.status, 202);
+  await until(() => a.client.readGate !== null); a.session.generation++;
+  const waitingCancelled = ok(await api('account-profile/refresh-status?taskId=' + waiting.data.taskId)); assert.equal(waitingCancelled.task.status, 'cancelled');
+  await until(() => !a.session.queueTail && !a.client.readTail && a.client.readGate === null);
+  assert.equal(a.client.pending.length, 1, 'only the unrelated request remains in flight'); assert.equal(a.client.requests.length, beforePending);
+  pendingGate.resolve(); await pendingRead; a.client.hook = null; await until(idle);
+  assert.equal(a.client.maximumPending, 1); assert.deepEqual(localFiles(), pendingFiles, 'all guarded reads still leave local account/runtime files untouched');
+
+  // Generation replacement during an in-flight reply must not publish or continue.
+  await ready(); const lateGate = deferred(), lateEntered = deferred(); a.client.hook = async name => { if (name === 'AllHeroRequest') { lateEntered.resolve(); await lateGate.promise; } };
+  const late = await api('account-profile/refresh', { groups: ['heroes', 'inventory'] }); assert.equal(late.status, 202); await lateEntered.promise; const callsBeforeCancel = a.client.requests.length; a.session.generation++;
+  const cancelled = ok(await api('account-profile/refresh-status?taskId=' + late.data.taskId)); assert.equal(cancelled.task.status, 'cancelled'); assert.equal(cancelled.task.completed, 0); assert.equal(cancelled.snapshot.groups.heroes.status, 'stale');
+  assert.equal((await api('account-profile/refresh', { groups: ['heroes'] })).status, 409, 'cannot overlap an undrained cancelled reply');
+  lateGate.resolve(); await until(() => !a.session.queueTail); a.client.hook = null; assert.equal(a.client.requests.length, callsBeforeCancel);
+  assert.equal((await api('account-profile/refresh-status?taskId=' + late.data.taskId, undefined, bId)).status, 404);
+
+  // Neighbor readJob callers remain opt-out: idle uses enqueue, busy uses the ordinary gate,
+  // and a client without interleaveRead still queues. This route explicitly skips lineup recovery.
+  await until(idle);
+  const profileRequest = a.client.request, profileInterleave = a.client.interleaveRead;
+  let neighborReads = 0, neighborGates = 0;
+  a.client.request = async (name, body, response) => {
+    assert.equal(name, 'OnWaterRequest'); assert.equal(response, 'OnWaterResponse'); neighborReads++;
+    return { building: [{ buildingId: '1远征船', level: 1, fleet: { formation: null } }] };
+  };
+  a.client.interleaveRead = function (work, options) {
+    assert.equal(options, undefined, 'non-profile caller must not acquire profile-only guard options'); neighborGates++;
+    return GameClient.prototype.interleaveRead.call(this, work, options);
+  };
+  const neighborRoute = 'fleets/current-formation?buildingId=' + encodeURIComponent('1远征船');
+  assert.deepEqual(ok(await api(neighborRoute)), { formation: null }); assert.equal(neighborReads, 1); assert.equal(neighborGates, 0);
+  const neighborLoop = deferred(); a.session.queueTail = neighborLoop.promise;
+  assert.deepEqual(ok(await api(neighborRoute)), { formation: null }); assert.equal(neighborReads, 2); assert.equal(neighborGates, 1);
+  assert.equal(a.session.queueTail, neighborLoop.promise, 'busy read must not wait for or replace the loop queue');
+  neighborLoop.resolve(); a.session.queueTail = null;
+  a.client.interleaveRead = undefined; const fallbackGate = deferred(); a.session.queueTail = fallbackGate.promise;
+  let fallbackFinished = false; const fallback = api(neighborRoute).then(result => { fallbackFinished = true; return result; });
+  await until(() => a.session.queueTail !== fallbackGate.promise); assert.equal(fallbackFinished, false); assert.equal(neighborReads, 2);
+  fallbackGate.resolve(); assert.deepEqual(ok(await fallback), { formation: null }); await until(idle);
+  assert.equal(neighborReads, 3); assert.equal(neighborGates, 1);
+  a.client.request = profileRequest; a.client.interleaveRead = profileInterleave; assert.deepEqual(localFiles(), pendingFiles);
+
+  saveStore({ version: 1, activeId: bId, accounts: [accounts[1]] }); assert.equal((await api('account-profile/refresh-status?taskId=' + late.data.taskId)).status, 404); const removed = ok(await api('account-profile')); assert.equal(removed.account, null); assert.equal(removed.snapshot, null);
+  const bTask = await api('account-profile/refresh', { groups: ['identity'] }, bId); assert.equal(bTask.status, 202); assert((await finished(bTask.data.taskId, bId)).snapshot.groups.identity.data);
+  ok(await api('accounts/remove', { id: bId, confirm: true }, bId)); saveStore({ version: 1, activeId: bId, accounts: [accounts[1]] });
+  const readded = ok(await api('account-profile', undefined, bId)); assert.equal(readded.snapshot.groups.identity.data, null); assert.equal((await api('account-profile/refresh-status?taskId=' + bTask.data.taskId, undefined, bId)).status, 404, 'real remove route must discard cached tasks even if an id is readded');
+  assert.equal(forbiddenConnections, 0); assert.deepEqual(a.client.unexpected, []); assert.deepEqual(b.client.unexpected, []);
+  console.log('account-profile HTTP selftest passed: zero-login cache, own-field unknowns, real request/gate idle races, queued cancellation, in-flight drain, default readJob neighbors and account/version guards');
+} finally {
+  for (const gate of [...gates]) gate.resolve();
+  app.server.closeAllConnections(); await app.close(); GameClient.prototype.connect = originalConnect; fs.rmSync(directory, { recursive: true, force: true });
+}
