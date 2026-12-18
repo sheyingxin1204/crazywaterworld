@@ -9,7 +9,7 @@ import { HERO_EXP_ITEM, runHeroPlan } from './heroes.mjs';
 import { normalize } from './worlds.mjs';
 import { isManagedExecutionLease } from './development-execution-lease.mjs';
 
-export async function runDevelopmentLevelStep({ budget, client, protocol, config, player, getContext, getSettings, usageLedger, executionLease, allowMutate = false }) {
+export async function runDevelopmentLevelStep({ budget, client, protocol, config, player, getContext, getSettings, usageLedger, executionLease, operationId = null, allowMutate = false }) {
   if (allowMutate !== true || !budget || !client || typeof client.request !== 'function' || typeof client.sendWatch !== 'function' ||
       typeof getContext !== 'function' || typeof getSettings !== 'function' || !usageLedger ||
       ['reserve', 'confirm', 'cancel'].some(key => typeof usageLedger[key] !== 'function')) throw new Error('缺少明确授权或执行保护');
@@ -18,7 +18,8 @@ export async function runDevelopmentLevelStep({ budget, client, protocol, config
   if (original.state !== 'authorized' || original.pending || !basis?.steps?.[original.cursor]) {
     return { status: original.pending ? 'pending' : original.state, message: '方案当前不能执行下一步。' };
   }
-  const expected = basis.steps[original.cursor], opId = randomUUID();
+  if (operationId !== null && (typeof operationId !== 'string' || !/^[A-Za-z0-9:_-]{1,120}$/.test(operationId))) throw new Error('操作标识不合法');
+  const expected = basis.steps[original.cursor], opId = operationId ?? randomUUID();
   let granted = false, readback = null, deferSettlement = false;
   const initial = getContext();
   if (!Number.isSafeInteger(initial?.generation) || initial.generation < 0 ||

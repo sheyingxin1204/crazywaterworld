@@ -78,6 +78,8 @@ try {
     snapshotRevision: basis.snapshotRevision, settingsRevision: basis.settingsRevision, configVersion: basis.configVersion,
     ruleVersion: basis.ruleVersion, consent: true });
   assert.throws(() => createBudgetForAppliedDevelopment(input), /执行状态/, '已授权预算不得重新创建');
+  assert.equal(createBudgetForAppliedDevelopment({ ...input, allowExisting: true }).draft.state, 'authorized', '内部协调器只能复用完全一致的已授权预算');
+  assert.throws(() => createBudgetForAppliedDevelopment({ ...input, allowExisting: 'yes' }), /保护/);
   const copyDir = path.join(dir, 'restore-while-active'); fs.mkdirSync(copyDir);
   const copyJournal = path.join(copyDir, 'applications.json'), copySettings = path.join(copyDir, 'settings.json'), copyBudget = path.join(copyDir, 'budget.json');
   fs.copyFileSync(journalFile, copyJournal); fs.copyFileSync(journalFile + '.initialized', copyJournal + '.initialized');

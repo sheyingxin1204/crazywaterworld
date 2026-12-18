@@ -21,6 +21,19 @@ const role = value => typeof value === 'string' && /^[1-9]\d{0,18}@[1-9]\d{0,18}
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const previewHash = value => { const { schemaVersion, state, message, fingerprint, ...semantic } = value; return hash(semantic); };
 const clone = value => structuredClone(value);
+const issuedApplications = new WeakMap();
+const normalizedPath = value => {
+  const resolved = path.resolve(value);
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+};
+export function isDevelopmentApplication(value, { journalFile, settingsFile } = {}) {
+  try {
+    const issued = issuedApplications.get(value);
+    return !!issued && typeof journalFile === 'string' && typeof settingsFile === 'string' &&
+      issued.journalFile === normalizedPath(journalFile) && issued.settingsFile === normalizedPath(settingsFile) &&
+      ['activeId', 'inspect', 'prepare', 'apply'].every(key => value[key] === issued.methods[key]);
+  } catch { return false; }
+}
 
 function validRecord(record, account, id) {
   if (!plain(record) || record.version !== 1 || !plain(record.basis) || record.basis.accountId !== account || record.basis.transactionId !== id ||
@@ -141,7 +154,7 @@ export function createDevelopmentApplication({ journalFile, settingsFile, budget
   const restoreMatches = (receipt, record) => receipt?.id === record.restoreId && record.restoreId !== null &&
     receipt.beforeRevision === record.basis.preview.settingsRevision + 1 && receipt.afterRevision === receipt.beforeRevision + 1 &&
     receipt.beforeDigest === record.basis.preview.configuration.settingsDigest && receipt.targetDigest === record.basis.preview.settingsDigest;
-  return {
+  const application = {
     // Legacy execution cannot enforce the managed plan's budget. An unfinished
     // transaction blocks the same account and role; orphaned receipts fail
     // closed until their application journal has been reconciled.
@@ -248,19 +261,23 @@ export function createDevelopmentApplication({ journalFile, settingsFile, budget
           if (!matches) throw new Error('已应用配置发生变化，请先核对');
           return clone(record);
         }
-        if (!matches) {
-          if (time() >= preview.expiresAt) throw new Error('方案资料已过期，请重新预览');
-          const guard = () => time() < preview.expiresAt && assertCurrent({ accountId, roleKey: preview.roleKey,
+        const guard = settingsRevision => {
+          const allowed = assertCurrent({ accountId, roleKey: preview.roleKey,
             sessionGeneration: preview.sessionGeneration, configGeneration: preview.configGeneration, configVersion: record.basis.configVersion,
             configDigest: preview.configDigest, recommendationRuleVersion: preview.recommendationRuleVersion, growthRuleVersion: preview.growthRuleVersion ?? null, settingsToken: preview.settingsToken, expiresAt: preview.expiresAt,
-            transactionId, settingsRevision: preview.settingsRevision, fingerprint: preview.fingerprint }) === true;
-          if (!guard()) throw new Error('账号执行保护已变化，未保存配置');
+            transactionId, settingsRevision, fingerprint: preview.fingerprint });
+          if (allowed && typeof allowed.then === 'function') Promise.resolve(allowed).catch(() => {});
+          return allowed === true;
+        };
+        if (!matches) {
+          if (time() >= preview.expiresAt) throw new Error('方案资料已过期，请重新预览');
+          if (!guard(preview.settingsRevision)) throw new Error('账号执行保护已变化，未保存配置');
           if (record.state === 'prepared') {
             record.state = 'applying'; record.startedAt = time(); record.revision++;
             validRecord(record, accountId, transactionId); persist(store);
           }
           writeDevelopmentSettings(accountId, record.basis.after, { file: settingsFile, before: record.basis.before,
-            revision: preview.settingsRevision, transactionId, assertCurrent: guard });
+            revision: preview.settingsRevision, transactionId, assertCurrent: () => time() < preview.expiresAt && guard(preview.settingsRevision) });
           afterWrite('apply'); // Test injection models process failure after the atomic settings write.
         }
         // Keep the settings lock until the journal records the verified result;
@@ -269,6 +286,7 @@ export function createDevelopmentApplication({ journalFile, settingsFile, budget
           const verified = readDevelopmentSettingsReceipt(accountId, { file: settingsFile });
           if (!receiptMatches(verified.developmentReceipt, record) || !isDeepStrictEqual(verified.settings, record.basis.after))
             throw new Error('配置写入后已变化，请先核对');
+          if (!guard(preview.settingsRevision + 1)) throw new Error('账号执行保护已变化，应用状态待核对');
           record.state = 'applied'; record.appliedAt = time(); record.revision++;
           validRecord(record, accountId, transactionId); persist(store); return clone(record);
         });
@@ -353,4 +371,7 @@ export function createDevelopmentApplication({ journalFile, settingsFile, budget
       });
     },
   };
+  issuedApplications.set(application, { journalFile: normalizedPath(journalFile), settingsFile: normalizedPath(settingsFile),
+    methods: { activeId: application.activeId, inspect: application.inspect, prepare: application.prepare, apply: application.apply } });
+  return application;
 }

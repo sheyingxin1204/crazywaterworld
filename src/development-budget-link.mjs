@@ -7,8 +7,8 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { createDevelopmentBudget } from './development-budget.mjs';
 
-export function createBudgetForAppliedDevelopment({ application, accountId, transactionId, budgetFile, assertCurrent, now = Date.now }) {
-  if (!application || typeof application.inspect !== 'function' || typeof assertCurrent !== 'function' || typeof now !== 'function' ||
+export function createBudgetForAppliedDevelopment({ application, accountId, transactionId, budgetFile, assertCurrent, now = Date.now, allowExisting = false }) {
+  if (!application || typeof application.inspect !== 'function' || typeof assertCurrent !== 'function' || typeof now !== 'function' || typeof allowExisting !== 'boolean' ||
       budgetFile !== undefined && (typeof budgetFile !== 'string' || !path.isAbsolute(budgetFile)))
     throw new Error('缺少方案事务或账号执行保护');
   const time = () => { const value = now(); if (!Number.isSafeInteger(value) || value < 0) throw new Error('系统时间不可用'); return value; };
@@ -50,7 +50,8 @@ export function createBudgetForAppliedDevelopment({ application, accountId, tran
     draft = budget.read();
   }
   const expected = { accountId, planId: transactionId, ...basis };
-  if (draft.state !== 'draft' || !isDeepStrictEqual(draft.basis, expected)) throw new Error('已有预算与应用方案不一致或已进入执行状态');
+  if (!(draft.state === 'draft' || allowExisting && ['authorized', 'paused', 'stopping', 'stopped', 'completed', 'voided'].includes(draft.state)) || !isDeepStrictEqual(draft.basis, expected))
+    throw new Error('已有预算与应用方案不一致或已进入执行状态');
   check();
   return { scope, draft };
 }

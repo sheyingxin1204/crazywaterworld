@@ -88,6 +88,7 @@ try {
   assert.equal(app.inspect('a', id).status, 'prepared');
   assert.throws(() => app.apply('a', id), /独占/);
   assert.throws(() => app.apply('a', id, { assertCurrent: () => false }), /保护/);
+  assert.throws(() => app.apply('a', id, { assertCurrent: async () => { throw Error('异步保护不能放行'); } }), /保护/);
   let checks = 0;
   assert.throws(() => app.apply('a', id, { assertCurrent: () => ++checks === 1 }), /保护/);
   assert.deepEqual(loadAutomationSettings('a', { file: settingsFile }), baseline, '持锁后保护失效不能写入');
@@ -127,7 +128,11 @@ try {
     '手动改配置后旧标记仍能阻止丢失事务记录后的静默重建');
   assert.equal(fs.existsSync(staleMissingFile), false);
   const lateRecovery = createDevelopmentApplication({ journalFile, settingsFile, now: () => prepared.basis.preview.expiresAt + 1 });
-  const recovered = lateRecovery.apply('a', id, { assertCurrent: () => { throw new Error('恢复不应再次调用写入保护'); } });
+  assert.throws(() => lateRecovery.apply('a', id, { assertCurrent: () => false }), /保护/, '写后回执确认仍须持有保护');
+  assert.equal(app.inspect('a', id).status, 'needs_recovery');
+  const appliedVersions = [];
+  const recovered = lateRecovery.apply('a', id, { assertCurrent: scope => { appliedVersions.push(scope.settingsRevision); return true; } });
+  assert.deepEqual(appliedVersions, [2], '写后回执应核对应用后的配置版本');
   assert.equal(recovered.state, 'applied'); assert.equal(recovered.revision, 2);
   assert.equal(app.apply('a', id, { assertCurrent: () => true }).revision, 2, '重复恢复不能重复保存');
   assert.equal(loadAutomationSettings('a', { file: settingsFile }).revision, 2);

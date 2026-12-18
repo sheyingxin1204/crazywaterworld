@@ -480,8 +480,14 @@ try {
         const ePreview = buildDevelopmentPlanPreview({ ...eContext, expected: eExpected, maxExp: 3 });
         const eId = width === 320 ? '77777777-7777-4777-8777-777777777777' : '88888888-8888-4888-8888-888888888888';
         application.prepare({ accountId: 'e', transactionId: eId, context: eContext, expected: eExpected, fingerprint: ePreview.fingerprint, maxExp: 3, consent: true });
-        application.apply('e', eId, { assertCurrent: () => true });
-        createBudgetForAppliedDevelopment({ application, accountId: 'e', transactionId: eId, assertCurrent: () => true });
+        if (width === 320) {
+          const interruptedApply = createDevelopmentApplication({ journalFile, settingsFile: settingsFile(), afterWrite: () => { throw Error('模拟写后中断'); } });
+          assert.throws(() => interruptedApply.apply('e', eId, { assertCurrent: () => true }), /中断/);
+          assert.equal(application.inspect('e', eId).status, 'needs_recovery');
+        } else {
+          application.apply('e', eId, { assertCurrent: () => true });
+          createBudgetForAppliedDevelopment({ application, accountId: 'e', transactionId: eId, assertCurrent: () => true });
+        }
         const eBudget = createDevelopmentBudget('e', eId), browserContext = await browser.newContext({ viewport: { width, height: 900 } });
         try {
           const tab = await browserContext.newPage(), posts = [], errors = []; tab.setDefaultTimeout(12000);
@@ -505,7 +511,8 @@ try {
           await card.getByText('当前角色未确认；恢复只作用于本账号的本地配置。').waitFor();
           await card.getByRole('button', { name: '恢复原配置' }).click();
           await card.getByText('确认恢复方案应用前的本地配置？已发生的游戏操作不会撤销。').waitFor();
-          await card.getByText('尚未授权的预算草稿将作废，需要时请重新生成。').waitFor();
+          if (width === 1440) await card.getByText('尚未授权的预算草稿将作废，需要时请重新生成。').waitFor();
+          else assert.equal(await card.getByText('尚未授权的预算草稿将作废，需要时请重新生成。').count(), 0);
           assert.equal(await card.getByRole('button', { name: '确认恢复' }).evaluate(node => getComputedStyle(node).color), 'rgb(255, 255, 255)');
           assert.equal(posts.length, 0, '首次点击只能展开确认');
           const output = path.resolve('output/development-recovery'); fs.mkdirSync(output, { recursive: true });
@@ -514,7 +521,9 @@ try {
           await card.getByRole('button', { name: '恢复原配置' }).click();
           await card.getByRole('button', { name: '确认恢复' }).click();
           await card.getByText('未能确认恢复结果，请重新查看状态或重试。').waitFor();
-          assert.equal(application.inspect('e', eId).record.state, 'restored'); assert.equal(eBudget.read().state, 'voided');
+          assert.equal(application.inspect('e', eId).record.state, 'restored');
+          if (width === 1440) assert.equal(eBudget.read().state, 'voided');
+          else assert.equal(eBudget.find(), null, '写后中断恢复不能凭空创建预算');
           await card.getByRole('button', { name: '确认恢复' }).click();
           await tab.getByText('原配置已恢复；游戏内已发生的操作不会撤销。').waitFor();
           assert.deepEqual(posts, ['/api/development-plans/restore-configuration', '/api/development-plans/restore-configuration']);

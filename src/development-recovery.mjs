@@ -9,7 +9,7 @@ const cancellationToken = (record, revision = record.revision) => createHash('sh
   'cancel-unapplied-v1', record.basis.accountId, record.basis.transactionId, record.digest, revision,
 ])).digest('hex');
 const canDiscard = status => ['prepared', 'not_written', 'expired'].includes(status);
-const canRestore = status => ['applied', 'restore_not_written', 'restore_needs_recovery'].includes(status);
+const canRestore = status => ['needs_recovery', 'applied', 'restore_not_written', 'restore_needs_recovery'].includes(status);
 const restorableBudget = record => !record || ['draft', 'voided', 'stopped', 'completed'].includes(record.state);
 const derivedRestoreId = (record, salt = 0) => {
   const hash = createHash('sha256').update(JSON.stringify(['restore-id-v1', record.basis.accountId, record.basis.transactionId, record.digest, salt])).digest('hex');
@@ -126,7 +126,7 @@ export function restoreDevelopmentConfiguration({ accountId, roleKey = null, tra
   const lease = leases.acquire({ accountId, roleKey: targetRole, mode: 'managed' });
   try {
     return withFileLock(developmentBudgetFile(accountId, transactionId), () => {
-      const current = application.inspect(accountId, transactionId);
+      let current = application.inspect(accountId, transactionId);
       const budget = budgetFactory(accountId, transactionId), linked = budget.find();
       if (current.record.state === 'restored' && current.status === 'restored' && restoreIdentifier(current.record) === restoreId && restorationToken(current.record, restoreId, linked) === token)
         return { restored: true, alreadyRestored: true };
@@ -134,6 +134,14 @@ export function restoreDevelopmentConfiguration({ accountId, roleKey = null, tra
           restoreIdentifier(current.record) !== restoreId || restorationToken(current.record, restoreId, linked) !== token) throw new Error('方案状态已变化，请重新查看');
       if (!restorableBudget(linked) || budget.active() || budget.legacyStatus(targetRole).blocked) throw new Error('存在运行或待确认预算，不能恢复配置');
       if (!isManagedExecutionLease(lease, accountId, targetRole)) throw new Error('账号执行保护已变化');
+      if (current.status === 'needs_recovery') {
+        // The settings were atomically written but the application journal did
+        // not finish. Finalize that receipt under the same lease before restore.
+        application.apply(accountId, transactionId, { assertCurrent: () => isManagedExecutionLease(lease, accountId, targetRole) });
+        current = application.inspect(accountId, transactionId);
+        if (current.status !== 'applied' || current.record.digest !== record.digest || restorationToken(current.record, restoreId, linked) !== token)
+          throw new Error('方案状态已变化，请重新查看');
+      }
       if (linked?.state === 'draft') budget.voidDraft({ digest: linked.digest, consent: true });
       application.restore(accountId, transactionId, { consent: true, restoreId,
         assertCurrent: () => isManagedExecutionLease(lease, accountId, targetRole) });
