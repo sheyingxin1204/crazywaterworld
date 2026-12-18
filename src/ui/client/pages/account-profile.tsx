@@ -1332,6 +1332,7 @@ function LineupAdvice({
     null,
   );
   const [error, setError] = useState("");
+  const [activityClock, setActivityClock] = useState(Date.now);
   const [maxExp, setMaxExp] = useState<number | null>(null);
   const [draftExp, setDraftExp] = useState("");
   const [limitError, setLimitError] = useState("");
@@ -1481,6 +1482,43 @@ function LineupAdvice({
   const growth = record(selected?.growth ?? advice?.growth);
   const starAdvice = record(selected?.stars);
   const starOptions = rows(starAdvice.options);
+  const eventDeadlines = starOptions
+    .map((option) => record(option.activityHint).expiresAt)
+    .filter(
+      (value): value is number =>
+        typeof value === "number" && Number.isSafeInteger(value),
+    );
+  const eventDeadline = eventDeadlines.length
+    ? Math.min(...eventDeadlines)
+    : null;
+  useEffect(() => {
+    if (eventDeadline === null) return;
+    const update = () => setActivityClock(Date.now());
+    update();
+    const timer = setTimeout(
+      update,
+      Math.max(0, Math.min(eventDeadline - Date.now() + 1, 2147483647)),
+    );
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", update);
+    };
+  }, [eventDeadline]);
+  const starActivityHint = (option: Record<string, unknown>) => {
+    const hint = record(option.activityHint);
+    return typeof hint.stage === "number" &&
+      Number.isSafeInteger(hint.stage) &&
+      hint.stage > 0 &&
+      typeof hint.expiresAt === "number" &&
+      Number.isSafeInteger(hint.expiresAt) &&
+      hint.expiresAt > Math.max(clock, activityClock)
+      ? `这一星可满足本期第 ${hint.stage} 档的已知星级条件；奖励及其他条件仍需核对。`
+      : null;
+  };
+  const activityStarOption = starOptions.find((option) =>
+    starActivityHint(option),
+  );
   const skillAdvice = record(selected?.skills);
   const skillSteps = rows(skillAdvice.suggestions);
   const skillShortages = rows(skillAdvice.shortages);
@@ -2036,6 +2074,12 @@ function LineupAdvice({
                   ? `账面还差 ${show(starOptions[0].missing)}。`
                   : show(starOptions[0].reason)}
             </p>
+            {activityStarOption && (
+              <p>
+                {show(activityStarOption.name)}：
+                {starActivityHint(activityStarOption)}
+              </p>
+            )}
             {starOptions[0].status === "shortage" &&
               Array.isArray(starOptions[0].sources) &&
               starOptions[0].sources.length > 0 && (

@@ -31,6 +31,16 @@ export function recommendHeroStars(profile, config, candidate, skillAdvice, mate
   }
   for (const id of duplicates) counts.set(id, null);
   const itemRows = config?.tables?.ItemCfg?.data, names = new Map(Array.isArray(itemRows) ? itemRows.map(row => [row?.id, row?.show_name]) : []);
+  const activityGroup = groups.activities, activity = activityGroup?.data?.heroStar;
+  const eventHeroes = activity?.heroes, eventNext = activity?.next;
+  // Only add an explanatory hint when both independent snapshots agree and
+  // one next-star step reaches the event threshold; this never authorizes it.
+  const eventUsable = fresh(activityGroup, now) && activityGroup.data?.heroStarStatus === 'fresh' &&
+    natural(activity?.claimedStage) && Number.isSafeInteger(activity?.expiresAt) && activity.expiresAt > now &&
+    natural(eventNext?.stage) && eventNext.stage > activity.claimedStage && Array.isArray(eventNext.stars) &&
+    eventNext.stars.length === 2 && eventNext.stars.every(natural) && Array.isArray(eventHeroes) && eventHeroes.length === 2 &&
+    eventHeroes.every(hero => typeof hero?.id === 'string' && hero.id && hero.owned === true && natural(hero.star) && roster.get(hero.id)?.star === hero.star) &&
+    eventHeroes[0].id !== eventHeroes[1].id;
   const locks = Array.isArray(skillAdvice?.locked) ? skillAdvice.locked : [];
   const warn = message => { if (!result.warnings.includes(message)) result.warnings.push(message); };
   for (const [index, hero] of selected.entries()) {
@@ -57,7 +67,14 @@ export function recommendHeroStars(profile, config, candidate, skillAdvice, mate
       const found = config?.materialSources?.(itemId);
       if (Array.isArray(found)) sources = [...new Set(found.filter(value => typeof value === 'string' && value.trim()).map(value => value.trim()))].slice(0, 5);
     } catch { /* Missing source data stays unknown. */ }
-    result.options.push({ heroId: hero.heroId, name: hero.name || hero.heroId, from: hero.star, to: target, itemId, itemName, cost, sources,
+    let activityHint = null;
+    if (eventUsable) {
+      const actor = eventHeroes.findIndex(item => item.id === hero.heroId), partner = actor === 0 ? 1 : 0;
+      if (actor >= 0 && hero.star < eventNext.stars[actor] && target >= eventNext.stars[actor] && eventHeroes[partner].star >= eventNext.stars[partner]) {
+        activityHint = { stage: eventNext.stage, expiresAt: Math.min(activityGroup.expiresAt, activity.expiresAt) };
+      }
+    }
+    result.options.push({ heroId: hero.heroId, name: hero.name || hero.heroId, from: hero.star, to: target, itemId, itemName, cost, sources, activityHint,
       status, reason, available: status === 'unknown' ? null : available.toString(),
       missing: status === 'shortage' ? (BigInt(cost) - available).toString() : null, unlocks: [...new Set(unlocks)], index });
   }

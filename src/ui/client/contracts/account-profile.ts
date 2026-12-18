@@ -352,6 +352,8 @@ function dataValid(id: ProfileGroupId, data: Record<string, unknown>): boolean {
             (isRecord(data.heroStar) &&
               nullableQuantity(data.heroStar.period) &&
               nullableInteger(data.heroStar.claimedStage) &&
+              (data.heroStar.expiresAt === undefined ||
+                nullableInteger(data.heroStar.expiresAt)) &&
               (data.heroStar.heroes === null ||
                 (records(data.heroStar.heroes) &&
                   data.heroStar.heroes.length === 2 &&

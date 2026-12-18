@@ -316,9 +316,14 @@ assert.equal(profileInteger(-1, { zero: true }), null); assert.equal(profileInte
   const first = await f.refresh(['activities']);
   const activity = first.snapshot.groups.activities.data;
   assert.equal(activity.heroStarStatus, 'fresh'); assert.equal(activity.heroStar.claimedStage, 1);
+  assert.equal(activity.heroStar.expiresAt, 1700010000000, '以本地时钟表示活动结束时间');
   assert.deepEqual(activity.heroStar.heroes, [{ id: 'captain', name: '测试船长', owned: true, star: 3 }, { id: 'other', name: 'other', owned: false, star: null }]);
   assert.deepEqual(activity.heroStar.next, { stage: 2, stars: [4, 5] });
   assert.deepEqual(f.state.requests.map(item => item.name), ['WeekInfoRequest', 'WeekHeroStarInfoRequest', 'AllHeroRequest', 'WeekInfoRequest']);
+  f.client.serverClockOffsetMs = 7500; f.state.time += 2_000;
+  const offset = await f.refresh(['activities']);
+  assert.equal(offset.snapshot.groups.activities.data.heroStar.expiresAt, 1700009992500, '服务端时间偏移应折算至本地过期时刻');
+  f.client.serverClockOffsetMs = 0;
   f.state.time += 2_000;
   f.state.hook = name => name === 'WeekInfoRequest' ? { activityTime: [{ type: 3, period: 3, startTime: 1699990000, endTime: 1700010000 }] }
     : name === 'WeekHeroStarInfoRequest' ? decoded({ gotStage: 0 }) : undefined;

@@ -32,8 +32,8 @@ const tables = {
   HeroStarCfg: [{ star: 1, maxSkillLevel: [2] }, { star: 3, maxSkillLevel: [3, 3] }, { star: 4, consumeBlue: 3, maxSkillLevel: [4, 4] }],
   HeroSkillUpCfg: [{ quality: 'BLUE', level: 3, costArr: [['iron', 2], ['iron', 3]] }, { quality: 'BLUE', level: 4, costArr: [['iron', 2], ['iron', 4]] }],
   FormationHeroNumCfg: [{ mainlineStage: 0, heroNum: 3 }],
-  WeekHeroStarPeriodCfg: [{ periodId: 2, showHero1: 'a-captain', showHero2: 'b-captain' }],
-  WeekHeroStarRwdCfg: [{ periodId: 2, rwdId: 1, hero1Star: 2, hero2Star: 2 }, { periodId: 2, rwdId: 2, hero1Star: 4, hero2Star: 5 }],
+  WeekHeroStarPeriodCfg: [{ periodId: 2, showHero1: 'a-captain', showHero2: 'unknown-hero' }],
+  WeekHeroStarRwdCfg: [{ periodId: 2, rwdId: 1, hero1Star: 2, hero2Star: 2 }, { periodId: 2, rwdId: 2, hero1Star: 4, hero2Star: 2 }],
   GuildTechCfg: [{ techId: 7, name: '联盟生产科技' }],
   ResourceCfg: [{ id: 'GOLD', show_name: '金币' }],
   ItemAccessCfg: [{ id: 1, name: '测试招募' }],
@@ -90,6 +90,7 @@ function localSettings() {
 function installClient(app, id, { manyAids = false } = {}) {
   const session = app.sessions.get(id); assert(session, 'GET settings only prepares the isolated fixture session');
   const client = new EventEmitter(), state = { heroLevel: id === 'a' ? 42 : 52, petUid: '0', failHeroes: false, holdHero: null };
+  const starEndTime = Math.floor(Date.now() / 1000) + 50;
   const clientProtocol = { ...protocol };
   if (id === 'b') delete clientProtocol.MyFormationPresetResponse; // Real backend produces unsupported, not a fabricated frontend DTO.
   const player = { playerId: id === 'a' ? { low: 1, high: 2097152, unsigned: false } : '22',
@@ -115,7 +116,7 @@ function installClient(app, id, { manyAids = false } = {}) {
           if (state.holdHero) { const hold = state.holdHero; hold.entered.resolve(); await hold.release.promise; }
           if (state.failHeroes) throw new Error('离线夹具英雄读取失败');
           return { heroes: [{ heroId: id + '-captain', level: state.heroLevel, star: 3, power: exact.power, skillLevels: [2, 3], skinId: 0, equips: [{ uid: '9007199254741001' }], secret: 'profile-secret-hero' },
-            ...(id === 'a' ? [{ heroId: 'unknown-hero' }] : [])] };
+            ...(id === 'a' ? [{ heroId: 'unknown-hero', star: 2 }] : [])] };
         }
         const replies = {
           GetFormationRequest: { formation: { presetId: 1, ...(state.petUid === undefined ? {} : { petUid: state.petUid }), heroPositions: [{ heroId: id + '-captain', pos: { x: 1, y: 1 } }] } },
@@ -132,7 +133,7 @@ function installClient(app, id, { manyAids = false } = {}) {
           SeasonTaskStageRequest: { stage: 2 },
           MyGuildAidRequest: { aids: [{ reqId: '9007199254741011', reqItemId: 'iron', endTime: 1800000000, helper: { playerId: '22' } }] },
           DailyTaskInfoRequest: { dailyTask: [{ id: 1001, progress: 3, targetProgress: 3, rewardClaimed: false }], dailyActivity: 30, weeklyActivity: 50, dailyRewardClaimed: [1], weeklyRewardClaimed: [] },
-          WeekInfoRequest: { activityTime: [{ type: 1, period: 2, startTime: 1600000000, endTime: 2000000000 }, { type: 3, period: 2, startTime: 1600000000, endTime: 2000000000 }, { type: 5, period: 2, startTime: 1600000000, endTime: 2000000000 }] },
+          WeekInfoRequest: { activityTime: [{ type: 1, period: 2, startTime: 1600000000, endTime: 2000000000 }, { type: 3, period: 2, startTime: 1600000000, endTime: starEndTime }, { type: 5, period: 2, startTime: 1600000000, endTime: 2000000000 }] },
           WeekHeroStarInfoRequest: { gotStage: 1 },
           WeekOrderInfoRequest: { gotRwdId: [1], order: [{ id: '面包', num: 3 }], isGotFinal: false },
           WeekBattlePassInfoRequest: { score: 30, activePay: false, task: [{ taskId: 8, progress: 2, isGot: false }], got: [{ stage: 1, freeGot: true, payGot: false }] },
@@ -438,6 +439,17 @@ try {
       await stars.getByText(/甲专属船长：3 → 4 星.*甲专属碎片 3.*账面还差 1/).waitFor();
       await stars.getByText(/下一星可满足「航行」的已知星级门槛/).waitFor();
       await stars.getByText(/可查找：测试招募；是否消耗资源请先核对/).waitFor();
+      const eventTip = stars.getByText(/这一星可满足本期第 2 档的已知星级条件/);
+      await eventTip.waitFor();
+      const eventClock = await page.evaluate(() => Date.now()), eventExpiry = full.snapshot.groups.activities.data.heroStar.expiresAt;
+      assert(eventExpiry > eventClock && eventExpiry < full.snapshot.groups.inventory.expiresAt, '活动结束早于资料过期');
+      await page.clock.setSystemTime(eventExpiry + 1);
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await eventTip.waitFor({ state: 'hidden' });
+      assert.equal(await stars.isVisible(), true, '仅隐藏过期活动提示，保留升星建议');
+      await page.clock.setSystemTime(eventClock);
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await eventTip.waitFor();
       await stars.locator('summary').click();
       await stars.getByText(/不使用万能碎片/).waitFor();
       if (width === 320 || width === 1440) await stars.screenshot({ path: path.join(output, 'star-advice-' + width + '.png'), animations: 'disabled' });
@@ -720,9 +732,9 @@ try {
       assert.equal(full.snapshot.groups.activities.data.battlePass.rewards[0].freeClaimed, true);
       assert.match(await group('activities').innerText(), /本期积分 30/);
       assert.equal(full.snapshot.groups.activities.data.heroStar.claimedStage, 1);
-      assert.deepEqual(full.snapshot.groups.activities.data.heroStar.next.stars, [4, 5]);
+      assert.deepEqual(full.snapshot.groups.activities.data.heroStar.next.stars, [4, 2]);
       assert.match(await group('activities').innerText(), /英雄升星活动/);
-      assert.match(await group('activities').innerText(), /未拥有/);
+      assert.match(await group('activities').innerText(), /未知字段船长/);
       assert.match(await group('activities').innerText(), /甲专属船长/);
       assert.match(await group('activities').innerText(), /下一档：第 2 档/);
       assert.match(await group('activities').innerText(), /甲专属船长：当前 3 星，下一档需 4 星/);
@@ -748,7 +760,7 @@ try {
       assert.match(await group('inventory').innerText(), /不.{0,6}(可用余额|可消费|可花费)|未.{0,6}(预留|占用)/);
      assert.match(await group('heroes').innerText(), /未知/); assert.match(await group('progression').innerText(), /未解锁|80.*级/);
       const unknownCells = await group('heroes').locator('tbody tr').filter({ hasText: '未知字段船长' }).locator('td').allTextContents();
-      assert.deepEqual(unknownCells.slice(1), ['未知 / 未知', '未知', '未知', '未知 / 未知 / 未知', '未知', '未知', '未知'], '缺失字段逐格未知，不能补0');
+      assert.deepEqual(unknownCells.slice(1), ['未知 / 2', '未知', '未知', '未知 / 未知 / 未知', '未知', '未知', '未知'], '缺失字段逐格未知，已知星级保留原值');
       const ironCell = group('inventory').locator('tbody tr').filter({ hasText: 'iron' }).locator('td').last();
       await ironCell.scrollIntoViewIfNeeded();
       assert.equal(await ironCell.innerText(), exact.stock, '库存必须保留原始精确十进制字串');

@@ -711,7 +711,10 @@ export function createAccountProfile({ getContext, schedule, now = Date.now, ttl
           const afterNow = Math.floor((now() + (Number.isFinite(context.session.client.serverClockOffsetMs) ? context.session.client.serverClockOffsetMs : 0)) / 1000);
           const stillActive = after.activities.filter(row => row.type === 3 && row.period && row.period !== '0' && row.startTime && row.endTime && BigInt(row.startTime) <= BigInt(afterNow) && BigInt(row.endTime) > BigInt(afterNow));
           if (incompleteStars(after.activities) || stillActive.length !== 1 || stillActive[0].period !== chosen.period || stillActive[0].startTime !== chosen.startTime || stillActive[0].endTime !== chosen.endTime) throw new Error('活动期次已变化');
-          data.heroStar = { period: chosen.period, claimedStage: gotStage, heroes, next };
+          const offset = Number.isSafeInteger(context.session.client.serverClockOffsetMs) ? context.session.client.serverClockOffsetMs : 0;
+          const endMs = BigInt(chosen.endTime) * 1000n - BigInt(offset);
+          const expiresAt = endMs > 0n && endMs <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(endMs) : null;
+          data.heroStar = { period: chosen.period, claimedStage: gotStage, heroes, next, expiresAt };
           data.heroStarStatus = 'fresh';
         } catch (error) {
           if (error instanceof ProfileError && error.cancel) throw error;
