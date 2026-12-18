@@ -30,8 +30,14 @@ import { createPhoneLogin } from './phone-login.mjs';
 import { worldName } from './world-name.mjs';
 import { createConsoleOutput } from './console-output.mjs';
 import { createResourceUpdater } from './resource-updater.mjs';
+import { withCliExecutionLease, cliConnectsToGame, connectWithCliGuard } from './cli-execution-guard.mjs';
 
 let consoleOutput = null;
+let activeCliGuard = null;
+
+async function connectCli(client, login) {
+  return connectWithCliGuard(client, login, activeCliGuard);
+}
 
 async function syncConsoleArt(output) {
   const controller = new AbortController();
@@ -105,7 +111,7 @@ async function headless({ seconds = 60, probes = true }) {
   client.on('warn', (message) => console.log(`warn: ${message}`));
   client.on('fatal', (info) => console.log(`fatal: ${JSON.stringify(info)}`));
 
-  const response = await client.connect(login);
+  const response = await connectCli(client, login);
   console.log('login ok:', JSON.stringify({
     result: response.result,
     initSeqNo: response.initSeqNo,
@@ -141,7 +147,7 @@ async function worlds({ worldId = null, group = false, seconds = 0 }) {
   client.on('warn', (message) => console.log(`warn: ${message}`));
   client.on('fatal', (info) => console.log(`fatal: ${JSON.stringify(info)}`));
 
-  const response = await client.connect(login);
+  const response = await connectCli(client, login);
   console.log(`current world (login worldId=0), user info:`);
   console.log(JSON.stringify(describeRole(response.playerInfo), null, 2));
 
@@ -163,7 +169,10 @@ async function worlds({ worldId = null, group = false, seconds = 0 }) {
   client.stop();
 
   if (worldId !== null) {
-    const entered = await enterWorld({ url, login, protocol }, worldId);
+    const worldClient = new GameClient({ url, protocol });
+    activeCliGuard?.trackClient(worldClient);
+    activeCliGuard?.assertCurrent();
+    const entered = await enterWorld({ url, login, protocol, client: worldClient }, worldId);
     const player = entered.player || {};
     console.log(`\nentered ${worldName(player.worldId) ?? '未知区服'}（worldId=${player.worldId}，requested ${worldId}）, user info:`);
     console.log(JSON.stringify(describeRole(player), null, 2));
@@ -182,7 +191,7 @@ async function state({ raw = false, out = null }) {
   client.on('warn', (message) => console.log(`warn: ${message}`));
   client.on('fatal', (info) => console.log(`fatal: ${JSON.stringify(info)}`));
 
-  const response = await client.connect(login);
+  const response = await connectCli(client, login);
   const loginRole = describeRole(response.playerInfo);
   console.log(`login ok: ${loginRole?.nickname} world=${loginRole?.worldName ?? loginRole?.worldId}`);
 
@@ -302,7 +311,7 @@ async function loot({ allowMutate, dryRun = false }) {
   client.on('warn', (message) => console.log(`warn: ${message}`));
   client.on('fatal', (info) => console.log(`fatal: ${JSON.stringify(info)}`));
 
-  const response = await client.connect(login);
+  const response = await connectCli(client, login);
   const loginRole = describeRole(response.playerInfo);
   console.log(`login ok: ${loginRole?.nickname} world=${loginRole?.worldName ?? loginRole?.worldId}`);
   const config = loadConfigSafe();
@@ -360,7 +369,7 @@ async function act({ id, params, allowMutate }) {
   client.on('warn', (message) => console.log(`warn: ${message}`));
   client.on('fatal', (info) => console.log(`fatal: ${JSON.stringify(info)}`));
 
-  await client.connect(login);
+  await connectCli(client, login);
   try {
     const result = await runAction(client, protocol, id, params, { allowMutate });
     console.log(`${result.sent}${result.response ? ` -> ${result.response}` : ' (无响应，回包走推送或 OkResponse)'}`);
@@ -378,7 +387,7 @@ async function heroes({ allowMutate, dryRun, allowUniversal }) {
   client.on('warn', (message) => console.log(`warn: ${message}`));
   client.on('fatal', (info) => console.log(`fatal: ${JSON.stringify(info)}`));
 
-  const response = await client.connect(login);
+  const response = await connectCli(client, login);
   const config = loadConfigSafe();
   try {
     const getSettings = () => {
@@ -430,7 +439,7 @@ async function dailies({ allowMutate, dryRun, allowPaid }) {
   client.on('warn', (message) => console.log(`warn: ${message}`));
   client.on('fatal', (info) => console.log(`fatal: ${JSON.stringify(info)}`));
 
-  const response = await client.connect(login);
+  const response = await connectCli(client, login);
   const config = loadConfigSafe();
   try {
     const loginRole = describeRole(response.playerInfo);
@@ -483,7 +492,7 @@ async function tasks({ allowMutate, dryRun }) {
   client.on('warn', (message) => console.log(`warn: ${message}`));
   client.on('fatal', (info) => console.log(`fatal: ${JSON.stringify(info)}`));
 
-  const response = await client.connect(login);
+  const response = await connectCli(client, login);
   const config = loadConfigSafe();
   try {
     console.log(`login ok: ${describeRole(response.playerInfo)?.nickname} lv${describeRole(response.playerInfo)?.level}`);
@@ -528,7 +537,7 @@ async function world({ allowMutate, dryRun, allowSpeedUp, allowReroll }) {
   client.on('warn', (message) => console.log(`warn: ${message}`));
   client.on('fatal', (info) => console.log(`fatal: ${JSON.stringify(info)}`));
 
-  const response = await client.connect(login);
+  const response = await connectCli(client, login);
   const config = loadConfigSafe();
   try {
     console.log(`login ok: ${describeRole(response.playerInfo)?.nickname} lv${describeRole(response.playerInfo)?.level}`);
@@ -586,7 +595,7 @@ async function field({ sub, gridIdx, fleets, allowMutate }) {
   client.on('warn', (message) => console.log(`warn: ${message}`));
   client.on('fatal', (info) => console.log(`fatal: ${JSON.stringify(info)}`));
 
-  const response = await client.connect(login);
+  const response = await connectCli(client, login);
   const config = loadConfigSafe();
   try {
     const player = response.playerInfo;
@@ -650,7 +659,7 @@ async function loopCli({ allowMutate, rounds, everySeconds, allowSpeedUp, allowR
   try {
     await resources.start();
     if (stop.aborted) return;
-    const response = await client.connect(login);
+    const response = await connectCli(client, login);
     const config = loadConfigSafe();
     const player = response.playerInfo;
     if (allowMutate && readLineupRuntime(account.id).pending) {
@@ -797,13 +806,11 @@ async function accountsCli(args) {
       const protocol = loadProtocol();
       const gameClient = new GameClient({ url: account.url, protocol });
       gameClient.on('warn', (message) => console.log(`warn: ${message}`));
-      try {
-        const response = await gameClient.connect(account.login);
+      await withCliExecutionLease({ accountId: account.id, expectedRoleId: account.roleId ?? null }, async guard => {
+        const response = await connectWithCliGuard(gameClient, account.login, guard);
         const player = response.playerInfo ?? {};
         console.log(`连接成功：${player.nickname ?? '未知昵称'} lv${player.level ?? '?'} 区服${worldName(player.worldId) ?? '?'}`);
-      } finally {
-        gameClient.stop();
-      }
+      });
     }
     return;
   }
@@ -867,7 +874,28 @@ async function accountsCli(args) {
   throw new Error(`未知子命令 ${sub}。可用: list / use / label / remove / show`);
 }
 
+function stageArguments() {
+  return parseArgs({ args: process.argv.slice(3), options: {
+    'max-failures': { type: 'string' }, account: { type: 'string' }, yes: { type: 'boolean' },
+    dry: { type: 'boolean' }, help: { type: 'boolean' },
+  } }).values;
+}
+
 async function main() {
+  const mode = process.argv[2] || 'console';
+  if (!cliConnectsToGame(mode, process.argv.slice(3), ACTIONS)) return mainCommand();
+  const selector = mode === 'stages' ? stageArguments().account ?? process.env.CW_ACCOUNT ?? null : accountSelector();
+  const store = loadStore(), account = pickAccount(store, selector);
+  if (!account) return mainCommand(); // Preserve the original missing-account message.
+  return withCliExecutionLease({ accountId: account.id, expectedRoleId: mode === 'worlds' ? null : account.roleId ?? null,
+    keepWildcard: mode === 'worlds' }, async guard => {
+    activeCliGuard = guard;
+    try { return await mainCommand(); }
+    finally { activeCliGuard = null; }
+  });
+}
+
+async function mainCommand() {
   const mode = process.argv[2] || 'console';
 
   if (mode === 'selftest') {
@@ -948,10 +976,7 @@ async function main() {
   }
 
   if (mode === 'stages') {
-    const { values } = parseArgs({ args: process.argv.slice(3), options: {
-      'max-failures': { type: 'string' }, account: { type: 'string' }, yes: { type: 'boolean' },
-      dry: { type: 'boolean' }, help: { type: 'boolean' },
-    } });
+    const values = stageArguments();
     if (values.help) {
       console.log('node src/app.mjs stages [--account 账号] [--max-failures 次数] [--dry] [--yes]\n默认预览，同一关连续失败 3 次停止，过关后清零。');
       return;
@@ -975,7 +1000,7 @@ async function main() {
     const signals = shutdownSignals();
     for (const signal of signals) process.on(signal, onStop);
     try {
-      const { playerInfo } = await client.connect(login);
+      const { playerInfo } = await connectCli(client, login);
       if (allowMutate && readLineupRuntime(account.id).pending) {
         await recoverLineup(client, { accountId: account.id, role: lineupRole(playerInfo) });
       }

@@ -427,7 +427,8 @@ await test('CLI读取保存阵容并先恢复遗留记录，预览只读且保�
       createResourceUpdater: () => ({ start: async () => {}, stop: async () => {} }),
       describeRole: () => ({ nickname: '模拟角色', level: 30 }),
       formatLoopRound: () => '', formatLoopStep: () => '',
-      parseArgs: () => ({ values: { yes: mode !== 'dry', dry: mode === 'dry' } }),
+      connectCli: (client, login) => client.connect(login),
+      stageArguments: () => ({ yes: mode !== 'dry', dry: mode === 'dry' }),
       stageFailureLimit: value => value ?? 3,
       shutdownSignals: () => ['SIGINT', 'SIGTERM'],
       runLoop: async (_client, _protocol, options) => {

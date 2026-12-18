@@ -35,6 +35,7 @@ const cases = [
   ['selftest-development-runner.mjs'],
   ['selftest-development-exclusive.mjs'],
   ['selftest-development-execution-lease.mjs'],
+  ['selftest-cli-execution-guard.mjs'],
   ['selftest-account-backup-http.mjs'],
   ['selftest-account-backup-ui.mjs'],
   ['selftest-fleet-speed.mjs'],
