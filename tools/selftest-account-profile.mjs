@@ -15,7 +15,7 @@ const responses = {
   AllAntiqueRequest: { antiques: [{ id: 'test-antique', star: 2 }], suits: [{ id: 1, level: 3 }], masterLv: 4 },
   MyFleetsRequest: { fleets: [{ buildingId: '1远征船', state: 1, durability: 100, maxDura: 200 }] },
   DailyTaskInfoRequest: { dailyTask: [{ id: 1001, progress: 3, targetProgress: 3, rewardClaimed: false }], dailyActivity: 30, weeklyActivity: 50, dailyRewardClaimed: [1], weeklyRewardClaimed: [] },
-  WeekInfoRequest: { activityTime: [{ type: 1, period: 2, startTime: 1700000000, endTime: 1700100000 }] },
+  WeekInfoRequest: { activityTime: [{ type: 2, period: 2, startTime: 1700000000, endTime: 1700100000 }] },
   MuseumInfoRequest: { exploreStages: [{ stageId: 1, progress: 2 }] },
   OnWaterRequest: { building: [{ buildingId: '1博物馆', level: 3, buildStartTime: 0, buildFinishTime: 0 }] },
   EquipsRequest: { equip: [{ uid: '9007199254741001', equipId: 'test-gear', level: 3, star: 1 }] },
@@ -275,6 +275,32 @@ assert.equal(profileInteger(-1, { zero: true }), null); assert.equal(profileInte
   const changed = await f.refresh(['activities']);
   assert.equal(changed.snapshot.groups.activities.data.lotteryStatus, 'failed');
   assert.equal(changed.snapshot.groups.activities.data.lottery, null);
+}
+// Battle pass results are read only within one confirmed event period.
+{
+  const f = fixture();
+  f.state.hook = name => name === 'WeekInfoRequest' ? { activityTime: [{ type: 1, period: 3, startTime: 1699990000, endTime: 1700010000 }] }
+    : name === 'WeekBattlePassInfoRequest' ? { score: 30, activePay: false, task: [{ taskId: 8, progress: 2, isGot: false }], got: [{ stage: 1, freeGot: true, payGot: false }] } : undefined;
+  const first = await f.refresh(['activities']);
+  assert.equal(first.snapshot.groups.activities.data.battlePass.score, 30);
+  assert.equal(first.snapshot.groups.activities.data.battlePass.tasks[0].claimed, false);
+  assert.equal(first.snapshot.groups.activities.data.battlePass.rewards[0].freeClaimed, true);
+  f.state.time += 2_000;
+  let reads = 0;
+  f.state.hook = name => name === 'WeekInfoRequest' ? { activityTime: [{ type: 1, period: ++reads === 1 ? 3 : 4, startTime: 1699990000, endTime: 1700010000 }] }
+    : name === 'WeekBattlePassInfoRequest' ? { score: 30, task: [], got: [] } : undefined;
+  const changed = await f.refresh(['activities']);
+  assert.equal(changed.snapshot.groups.activities.data.battlePassStatus, 'failed');
+  assert.equal(changed.snapshot.groups.activities.data.battlePass, null);
+  f.state.time += 2_000;
+  reads = 0;
+  f.state.hook = name => name === 'WeekInfoRequest' ? { activityTime: ++reads === 1
+    ? [{ type: 1, period: 3, startTime: 1699990000, endTime: 1700010000 }]
+    : [{ type: 1, period: 3, startTime: 1699990000, endTime: 1700010000 }, { type: 1, period: 4, startTime: 1699990000, endTime: 1700010000 }] }
+    : name === 'WeekBattlePassInfoRequest' ? { score: 30, task: [], got: [] } : undefined;
+  const ambiguous = await f.refresh(['activities']);
+  assert.equal(ambiguous.snapshot.groups.activities.data.battlePassStatus, 'failed');
+  assert.equal(ambiguous.snapshot.groups.activities.data.battlePass, null);
 }
 // Equipment remains locked below its configured level and never sends a query.
 {

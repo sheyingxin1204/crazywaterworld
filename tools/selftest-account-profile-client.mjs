@@ -82,7 +82,7 @@ const replies = {
   },
   WeekInfoRequest: {
     activityTime: [
-      { type: 1, period: 2, startTime: 1700000000, endTime: 1700100000 },
+      { type: 2, period: 2, startTime: 1700000000, endTime: 1700100000 },
     ],
   },
   MuseumInfoRequest: { exploreStages: [{ stageId: 1, progress: 2 }] },

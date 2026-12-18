@@ -711,6 +711,65 @@ function GroupDetails({
               : "进度暂未确认，请重新读取"}
           。
         </p>
+        <p>
+          勇士战令：
+          {data.battlePassStatus === "fresh"
+            ? `读取时本期积分 ${show(record(data.battlePass).score)}，付费战令${record(data.battlePass).activePay === true ? "已激活" : record(data.battlePass).activePay === false ? "未激活" : "状态未知"}`
+            : data.battlePassStatus === "inactive"
+              ? "当前没有可确认的开放期次"
+              : "进度暂未确认，请重新读取"}
+          。
+        </p>
+        {data.battlePassStatus === "fresh" && (
+          <>
+            <p>
+              {record(data.battlePass).tasks === null
+                ? "战令任务列表未返回"
+                : `已返回 ${rows(record(data.battlePass).tasks).length} 项战令任务`}
+            </p>
+            <DataTable
+              title="战令任务"
+              headings={["任务编号", "进度", "领取状态"]}
+              data={rows(record(data.battlePass).tasks).map((task) => ({
+                key: show(task.taskId),
+                cells: [
+                  show(task.taskId),
+                  show(task.progress),
+                  task.claimed === true
+                    ? "已领取"
+                    : task.claimed === false
+                      ? "未领取"
+                      : "未知",
+                ],
+              }))}
+            />
+            <p>
+              {record(data.battlePass).rewards === null
+                ? "战令奖励列表未返回"
+                : `已返回 ${rows(record(data.battlePass).rewards).length} 档奖励记录`}
+            </p>
+            <DataTable
+              title="战令奖励"
+              headings={["档位", "免费奖励", "付费奖励"]}
+              data={rows(record(data.battlePass).rewards).map((item) => ({
+                key: show(item.stage),
+                cells: [
+                  show(item.stage),
+                  item.freeClaimed === true
+                    ? "已领取"
+                    : item.freeClaimed === false
+                      ? "未领取"
+                      : "未知",
+                  item.paidClaimed === true
+                    ? "已领取"
+                    : item.paidClaimed === false
+                      ? "未领取"
+                      : "未知",
+                ],
+              }))}
+            />
+          </>
+        )}
         <DataTable
           title="周期活动"
           headings={["活动", "期次", "开始时间", "结束时间"]}

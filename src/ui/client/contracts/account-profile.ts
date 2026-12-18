@@ -287,6 +287,18 @@ function dataValid(id: ProfileGroupId, data: Record<string, unknown>): boolean {
           nullableQuantity(activity.endTime),
       ) &&
       ["inactive", "unknown", "failed", "fresh"].includes(
+        String(data.battlePassStatus),
+      ) &&
+      (data.battlePass === null ||
+        (isRecord(data.battlePass) &&
+          nullableQuantity(data.battlePass.period) &&
+          nullableInteger(data.battlePass.score) &&
+          (data.battlePass.activePay === null ||
+            typeof data.battlePass.activePay === "boolean") &&
+          (data.battlePass.tasks === null || records(data.battlePass.tasks)) &&
+          (data.battlePass.rewards === null ||
+            records(data.battlePass.rewards)))) &&
+      ["inactive", "unknown", "failed", "fresh"].includes(
         String(data.lotteryStatus),
       ) &&
       (data.lottery === null ||

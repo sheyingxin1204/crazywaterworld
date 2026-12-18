@@ -18,6 +18,7 @@ export const PROFILE_READ_REQUESTS = Object.freeze({
   MuseumInfoRequest: 'MuseumInfoResponse',
   WeekInfoRequest: 'WeekInfoResponse',
   WeekLotteryInfoRequest: 'WeekLotteryInfoResponse',
+  WeekBattlePassInfoRequest: 'WeekBattlePassInfoResponse',
   DailyTaskInfoRequest: 'DailyTaskInfoResponse',
   AllItemRequest: 'AllItemResponse',
   AllResourceRequest: 'AllResourceResponse',
@@ -545,7 +546,7 @@ export function createAccountProfile({ getContext, schedule, now = Date.now, ttl
           const after = projectActivities(await request('WeekInfoRequest'), now());
           const chosen = activeLotteries[0];
           const afterNow = Math.floor((now() + (Number.isFinite(context.session.client.serverClockOffsetMs) ? context.session.client.serverClockOffsetMs : 0)) / 1000);
-          if (BigInt(chosen.endTime) <= BigInt(afterNow) || !after.activities.some(row => row.type === 4 && row.period === chosen.period && row.startTime === chosen.startTime && row.endTime === chosen.endTime))
+          if (BigInt(chosen.endTime) <= BigInt(afterNow) || (after.activities.filter(row => row.type === 4 && row.period && row.period !== '0' && row.startTime && row.endTime && BigInt(row.startTime) <= BigInt(afterNow) && BigInt(row.endTime) > BigInt(afterNow)).length !== 1 || !after.activities.some(row => row.type === 4 && row.period === chosen.period && row.startTime === chosen.startTime && row.endTime === chosen.endTime)))
             throw new Error('活动期次已变化');
           const got = ownField(info, 'gotInfo');
           if (!got || typeof got !== 'object') throw invalid();
@@ -554,6 +555,37 @@ export function createAccountProfile({ getContext, schedule, now = Date.now, ttl
         } catch (error) {
           if (error instanceof ProfileError && error.cancel) throw error;
           data.lotteryStatus = 'failed';
+        }
+      }
+      const activePasses = data.activities.filter(row => row.type === 1 && row.period && row.period !== '0'
+        && row.startTime && row.endTime && BigInt(row.startTime) <= BigInt(serverNow) && BigInt(row.endTime) > BigInt(serverNow));
+      data.battlePass = null;
+      data.battlePassStatus = activePasses.length ? 'unknown' : 'inactive';
+      if (activePasses.length === 1 && supports(context, 'WeekBattlePassInfoRequest')) {
+        try {
+          const info = await request('WeekBattlePassInfoRequest');
+          const after = projectActivities(await request('WeekInfoRequest'), now());
+          const chosen = activePasses[0];
+          const afterNow = Math.floor((now() + (Number.isFinite(context.session.client.serverClockOffsetMs) ? context.session.client.serverClockOffsetMs : 0)) / 1000);
+          if (BigInt(chosen.endTime) <= BigInt(afterNow) || (after.activities.filter(row => row.type === 1 && row.period && row.period !== '0' && row.startTime && row.endTime && BigInt(row.startTime) <= BigInt(afterNow) && BigInt(row.endTime) > BigInt(afterNow)).length !== 1 || !after.activities.some(row => row.type === 1 && row.period === chosen.period && row.startTime === chosen.startTime && row.endTime === chosen.endTime)))
+            throw new Error('活动期次已变化');
+          const task = ownField(info, 'task'), got = ownField(info, 'got'), activePay = ownField(info, 'activePay');
+          const bool = value => typeof value === 'boolean' ? value : null;
+          const tasks = task == null ? null : unique(list(task).map(row => {
+            const taskId = number(ownField(row, 'taskId'));
+            if (taskId === null || taskId === 0) throw invalid();
+            return { taskId, progress: number(ownField(row, 'progress')), claimed: bool(ownField(row, 'isGot')) };
+          }), row => row.taskId);
+          const rewards = got == null ? null : unique(list(got).map(row => {
+            const stage = number(ownField(row, 'stage'));
+            if (stage === null || stage === 0) throw invalid();
+            return { stage, freeClaimed: bool(ownField(row, 'freeGot')), paidClaimed: bool(ownField(row, 'payGot')) };
+          }), row => row.stage);
+          data.battlePass = { period: chosen.period, score: number(ownField(info, 'score')), activePay: bool(activePay), tasks, rewards };
+          data.battlePassStatus = 'fresh';
+        } catch (error) {
+          if (error instanceof ProfileError && error.cancel) throw error;
+          data.battlePassStatus = 'failed';
         }
       }
       const readAt = now();
