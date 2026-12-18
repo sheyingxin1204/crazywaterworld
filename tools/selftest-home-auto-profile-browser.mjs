@@ -13,7 +13,10 @@ process.env.CW_DATA_DIR = directory;
 process.env.CW_CONFIG_PACK = path.join(directory, 'config.json');
 process.env.CW_RESOURCE_AUTO_UPDATE = '0';
 const tables = {
-  HeroCfg: [{ id: 'captain', name: '测试船长', career: '坦克' }, { id: 'other', name: '另一位船长', career: '战士' }],
+  HeroCfg: [{ id: 'captain', name: '测试船长', career: '坦克', quality: 'BLUE', skillNames: ['海浪'] }, { id: 'other', name: '另一位船长', career: '战士' }],
+  HeroStarCfg: [{ star: 1, maxSkillLevel: [2] }],
+  HeroSkillUpCfg: [{ quality: 'BLUE', level: 2, costArr: [['book', 2]] }],
+  ItemCfg: [{ id: 'book', show_name: '蓝技能书' }],
   FormationHeroNumCfg: [{ mainlineStage: 0, heroNum: 1 }],
   FormationTypePositionCfg: [{ id: 1, position: [1, 1] }],
   HeroUpgradeCfg: [{ level: 1, reqPlayerLv: 1, exp: 0 }, { level: 2, reqPlayerLv: 1, exp: 10 }],
@@ -42,10 +45,10 @@ try {
       const session = app.sessions.get(id), client = new EventEmitter();
       const requests = [], writes = [], external = [], errors = [];
       const replies = {
-        AllHeroRequest: { heroes: [{ heroId: 'captain', level: 1, star: 1, power: 100 }] },
+        AllHeroRequest: { heroes: [{ heroId: 'captain', level: 1, star: 1, power: 100, skillLevels: [1] }] },
         GetFormationRequest: { formation: { presetId: 1, heroPositions: [{ heroId: 'captain', pos: { x: 1, y: 1 } }], petUid: 0 } },
         MyFormationPresetRequest: { ids: [1] },
-        AllItemRequest: { items: [{ itemId: '英雄经验', num: 20 }] },
+        AllItemRequest: { items: [{ itemId: '英雄经验', num: 20 }, { itemId: 'book', num: 5 }] },
         AllResourceRequest: { list: [] },
         OnWaterRequest: { building: [] },
       };
@@ -93,6 +96,9 @@ try {
       await advice.getByText('部分英雄占用尚未确认，请更新资料后再决定。').waitFor();
       assert.match(await advice.innerText(), /优先培养参考：测试船长 提升至 2 级/);
       await advice.getByText('测试船长是当前参考队伍的唯一队员。').waitFor();
+      await advice.getByText('技能材料参考：测试船长「海浪」需 蓝技能书 2；未计入其他待确认消耗。').waitFor();
+      const skillVisible = await advice.locator('.harbor-skill-reference').evaluate(node => ({ scroll: node.scrollHeight, client: node.clientHeight }));
+      assert(skillVisible.scroll <= skillVisible.client + 1, '窄屏必须完整显示技能材料及待确认消耗说明');
       assert.deepEqual(writes.map(row => row.path), ['/api/account-profile/refresh']);
       assert.deepEqual(writes[0].body.groups, ['heroes', 'lineup', 'inventory', 'base', 'museum']);
       assert.deepEqual(requests, ['AllHeroRequest', 'GetFormationRequest', 'MyFormationPresetRequest', 'OnWaterRequest', 'OnWaterRequest', 'AllItemRequest', 'AllResourceRequest']);

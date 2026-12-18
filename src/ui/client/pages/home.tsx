@@ -399,6 +399,14 @@ function DevelopmentSummary({
     growth && Array.isArray(growth.steps) && isRecord(growth.steps[0])
       ? growth.steps[0]
       : null;
+  const skill =
+    fresh &&
+    growthExpiresAt > clock &&
+    isRecord(first.skills) &&
+    Array.isArray(first.skills.suggestions) &&
+    isRecord(first.skills.suggestions[0])
+      ? first.skills.suggestions[0]
+      : null;
   return (
     <section className="harbor-development" aria-label="账号发展建议">
       <div>
@@ -444,6 +452,16 @@ function DevelopmentSummary({
           typeof step.to === "number" && (
             <p>
               优先培养参考：{step.name} 提升至 {step.to} 级
+            </p>
+          )}
+        {skill &&
+          typeof skill.name === "string" &&
+          typeof skill.skillName === "string" &&
+          typeof skill.itemName === "string" &&
+          typeof skill.cost === "number" && (
+            <p className="harbor-skill-reference">
+              技能材料参考：{skill.name}「{skill.skillName}」需 {skill.itemName}{" "}
+              {skill.cost}；未计入其他待确认消耗。
             </p>
           )}
       </div>

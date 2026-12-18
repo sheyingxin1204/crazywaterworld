@@ -739,3 +739,9 @@ body[data-home="empty"] #tab-overview > .grid {
   color: var(--warning);
   background: var(--warning-muted);
 }
+
+/* The material caution must stay visible even on narrow screens. */
+.harbor-development p.harbor-skill-reference {
+  display: block;
+  overflow: visible;
+}

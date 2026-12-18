@@ -19,7 +19,7 @@ const tables = {
   ModuleOpenCfg: [{ moduleId: '英雄装备', playerLevel: 16 }, { moduleId: '英雄徽章', playerLevel: 16 }, { moduleId: '世界', playerLevel: 20 }, { moduleId: '藏品', playerLevel: 20 }, { moduleId: '联盟商船', playerLevel: 18 }],
   BuildingUnlockCfg: [{ buildingType: '博物馆', buildingId: '1博物馆' }],
   HeroCfg: [
-    { id: 'a-captain', name: '甲专属船长', quality: 'SR', career: '辅助', faction: '海洋' },
+    { id: 'a-captain', name: '甲专属船长', quality: 'SR', career: '辅助', faction: '海洋', skillNames: ['海浪', '航行'] },
     { id: 'b-captain', name: '乙专属船长', quality: 'SSR', career: '输出', faction: '海洋' },
     { id: 'unknown-hero', name: '未知字段船长' },
   ],
@@ -29,6 +29,8 @@ const tables = {
   ],
   FormationTypePositionCfg: [{ id: 1, position: [1, 1] }, { id: 1, position: [2, 1] }, { id: 1, position: [3, 1] }],
   HeroUpgradeCfg: Array.from({ length: 60 }, (_, index) => ({ level: index + 1, reqPlayerLv: 1, exp: 10 })),
+  HeroStarCfg: [{ star: 1, maxSkillLevel: [2] }, { star: 3, maxSkillLevel: [3, 3] }, { star: 4, maxSkillLevel: [4, 4] }],
+  HeroSkillUpCfg: [{ quality: 'SR', level: 3, costArr: [['iron', 2], ['iron', 3]] }, { quality: 'SR', level: 4, costArr: [['iron', 2], ['iron', 4]] }],
   FormationHeroNumCfg: [{ mainlineStage: 0, heroNum: 3 }],
   GuildTechCfg: [{ techId: 7, name: '联盟生产科技' }],
   ResourceCfg: [{ id: 'GOLD', show_name: '金币' }],
@@ -420,6 +422,13 @@ try {
       assert.match(await root.innerText(), /攻略阵容与已拥有英雄/);
       await root.getByRole('heading', { name: '优先培养' }).waitFor();
       assert.match(await root.innerText(), /甲专属船长：42 级 → 50 级，预计需要 80 英雄经验/);
+      const skills = root.getByRole('region', { name: '技能材料参考' });
+      await skills.getByText(/可核对：甲专属船长「海浪」2 级 → 3 级/).waitFor();
+      await skills.locator('summary').click();
+      await skills.getByText(/与等级培养分别估算，材料保留量及其他待确认消耗未计入/).waitFor();
+      await skills.getByText(/甲专属船长「航行」：需要 4 星，当前 3 星/).waitFor();
+      if (width === 320 || width === 1440) await skills.screenshot({ path: path.join(output, 'skill-advice-' + width + '.png'), animations: 'disabled' });
+      await skills.locator('summary').click();
       assert.match(await root.innerText(), /读取时的经验保留量：20/);
       const beforeChoicePosts = posts().length, beforeChoiceGame = gameCount();
       const alternate = root.locator('details').filter({ has: page.locator('summary', { hasText: '备用搭配' }) });
@@ -427,6 +436,7 @@ try {
       await alternate.getByText(/相比当前阵容，上阵：未知字段船长；下阵：甲专属船长。海兽未纳入对比/).waitFor();
       await alternate.getByRole('button', { name: '查看这套的培养建议' }).click();
       await root.getByText('队员等级尚未确认，请更新英雄资料。').waitFor();
+      await root.getByText(/技能参考：当前未找到条件和材料均可核对的技能提升。.*部分队员.*未知/).waitFor();
       const primary = root.locator('details').filter({ has: page.locator('summary', { hasText: /^首选参考 · 主线稳健/ }) });
       await primary.getByRole('button', { name: '查看这套的培养建议' }).click();
       await root.getByText(/甲专属船长：42 级 → 50 级/).waitFor();
@@ -674,7 +684,9 @@ try {
      assert.match(await group('heroes').innerText(), /未知/); assert.match(await group('progression').innerText(), /未解锁|80.*级/);
       const unknownCells = await group('heroes').locator('tbody tr').filter({ hasText: '未知字段船长' }).locator('td').allTextContents();
       assert.deepEqual(unknownCells.slice(1), ['未知 / 未知', '未知', '未知', '未知 / 未知 / 未知', '未知', '未知', '未知'], '缺失字段逐格未知，不能补0');
-      assert.equal(await group('inventory').locator('tbody tr').filter({ hasText: 'iron' }).locator('td').last().innerText(), exact.stock, '库存必须保留原始精确十进制字串');
+      const ironCell = group('inventory').locator('tbody tr').filter({ hasText: 'iron' }).locator('td').last();
+      await ironCell.scrollIntoViewIfNeeded();
+      assert.equal(await ironCell.innerText(), exact.stock, '库存必须保留原始精确十进制字串');
       assert.equal(await group('inventory').locator('tbody tr').filter({ hasText: '已确认空库存' }).locator('td').last().innerText(), '0', '已确认零与未知应明确区分');
       assert.equal(await group('identity').locator('[data-profile-read-at]').getAttribute('data-profile-read-at'), String(a.observedAt));
       for (const key of PROFILE_GROUPS) { const text = await group(key).innerText(); assert.match(text, /来源/); assert.match(text, /采集时间/); const technicalText = await group(key).locator('[data-profile-protocol-details]').textContent(); assert.match(technicalText, /来源请求窗口/); }

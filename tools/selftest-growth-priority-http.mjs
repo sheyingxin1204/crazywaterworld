@@ -13,7 +13,10 @@ process.env.CW_RESOURCE_DIR = path.join(directory, 'resources');
 process.env.CW_RESOURCE_AUTO_UPDATE = '0';
 process.env.CW_PROTO_BUNDLE = path.join(directory, 'no-game-protocol.js');
 const tables = {
-  HeroCfg: [{ id: 'high', name: '高等级队员', career: '坦克' }, { id: 'low', name: '低等级队员', career: '射手' }],
+  HeroCfg: [{ id: 'high', name: '高等级队员', career: '坦克', quality: 'BLUE', skillNames: ['海浪'] }, { id: 'low', name: '低等级队员', career: '射手', quality: 'BLUE', skillNames: ['航行'] }],
+  HeroStarCfg: [{ star: 1, maxSkillLevel: [2] }],
+  HeroSkillUpCfg: [{ quality: 'BLUE', level: 2, costArr: [['book', 2]] }],
+  ItemCfg: [{ id: 'book', show_name: '蓝技能书' }],
   HeroUpgradeCfg: Array.from({ length: 6 }, (_, index) => ({ level: index + 1, reqPlayerLv: 1, exp: index ? 10 : 0 })),
   FormationTypePositionCfg: [{ id: 1, position: [1, 1] }, { id: 1, position: [2, 1] }],
   FormationHeroNumCfg: [{ mainlineStage: 0, heroNum: 2 }],
@@ -43,10 +46,10 @@ try {
   const base = await app.listen(), first = await fetch(base), version = first.headers.get('x-cw-console-version'); await first.text();
   const session = app.sessions.get('a'), calls = [], unexpected = [], client = new EventEmitter();
   const replies = {
-    AllHeroRequest: { heroes: [{ heroId: 'high', level: 5, power: '500' }, { heroId: 'low', level: 1, power: '100' }] },
+    AllHeroRequest: { heroes: [{ heroId: 'high', level: 5, star: 1, skillLevels: [1], power: '500' }, { heroId: 'low', level: 1, star: 1, skillLevels: [1], power: '100' }] },
     GetFormationRequest: { formation: { presetId: 1, petUid: '0', heroPositions: [{ heroId: 'high', pos: { x: 1, y: 1 } }, { heroId: 'low', pos: { x: 2, y: 1 } }] } },
     MyFormationPresetRequest: { ids: [1] }, AllPetRequest: { pets: [] }, AppointInfoRequest: { priorPosIds: [], heroes: [] }, MainTaskInfoRequest: { task: { taskId: 1, progress: 1 } },
-    TrialRaidInfoRequest: { raid: { raidId: 2, passedStage: 0, buySweepTimes: 0, sweepTimes: 0 } }, AllItemRequest: { items: [{ itemId: '英雄经验', num: '20' }] }, AllResourceRequest: { list: [] },
+    TrialRaidInfoRequest: { raid: { raidId: 2, passedStage: 0, buySweepTimes: 0, sweepTimes: 0 } }, AllItemRequest: { items: [{ itemId: '英雄经验', num: '20' }, { itemId: 'book', num: '3' }] }, AllResourceRequest: { list: [] },
   };
   Object.assign(client, { connected: true, protocol, pending: [], watchers: [], readGate: null, readTail: null,
     heldByRead() { return GameClient.prototype.heldByRead.call(this); },
@@ -81,6 +84,8 @@ try {
   assert.equal(advice.body.trials.raids[0].current.source, 'current');
   assert.deepEqual(advice.body.trials.raids[0].options[0].heroes.map(hero => hero.heroId), ['high', 'low']);
   const candidate = advice.body.candidates[0]; assert.deepEqual(candidate.heroes.map(hero => hero.heroId), ['high', 'low']);
+  assert.deepEqual(candidate.skills.suggestions.map(step => [step.heroId, step.skillName, step.cost]), [['high', '海浪', 2]]);
+  assert.deepEqual(candidate.skills.shortages.map(step => [step.heroId, step.missing]), [['low', '1']]);
   assert.deepEqual(candidate.growth.priority.heroIds, ['low', 'high']); assert.match(candidate.growth.priority.reason, /低等级队员.*等级最低/);
   assert.deepEqual(candidate.growth.steps.map(step => [step.heroId, step.from, step.to, step.exp]), [['low', 1, 3, 20]]);
   const request = { candidateId: candidate.candidateId, snapshotId: advice.body.snapshotId, snapshotRevision: advice.body.revision,

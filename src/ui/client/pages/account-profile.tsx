@@ -1438,6 +1438,10 @@ function LineupAdvice({
       (candidate) => candidate.candidateId === selectedCandidateId,
     ) ?? candidates[0];
   const growth = record(selected?.growth ?? advice?.growth);
+  const skillAdvice = record(selected?.skills);
+  const skillSteps = rows(skillAdvice.suggestions);
+  const skillShortages = rows(skillAdvice.shortages);
+  const skillLocks = rows(skillAdvice.locked);
   const development = record(selected?.development);
   const candidateId =
     typeof selected?.candidateId === "string" ? selected.candidateId : "";
@@ -1892,6 +1896,77 @@ function LineupAdvice({
             )}
           </section>
         )}
+        {inventoryFresh &&
+          selected &&
+          skillAdvice.state === "waiting" &&
+          skillSteps.length === 0 &&
+          skillShortages.length === 0 && (
+            <p>
+              技能参考：{show(skillAdvice.message)}{" "}
+              {Array.isArray(skillAdvice.warnings) &&
+              skillAdvice.warnings.length > 0
+                ? show(skillAdvice.warnings[0])
+                : ""}
+            </p>
+          )}
+        {inventoryFresh &&
+          (skillSteps.length > 0 ||
+            skillShortages.length > 0 ||
+            skillLocks.length > 0) && (
+            <section className={styles.adviceGrowth} aria-label="技能材料参考">
+              <h3>技能材料参考</h3>
+              {skillSteps.length > 0 ? (
+                <p>
+                  可核对：{show(skillSteps[0].name)}「
+                  {show(skillSteps[0].skillName)}」{show(skillSteps[0].from)} 级
+                  → {show(skillSteps[0].to)} 级， 需要{" "}
+                  {show(skillSteps[0].itemName)} {show(skillSteps[0].cost)}。
+                </p>
+              ) : skillShortages.length > 0 ? (
+                <p>
+                  {show(skillShortages[0].name)}「
+                  {show(skillShortages[0].skillName)}」 升级账面还差{" "}
+                  {show(skillShortages[0].itemName)}{" "}
+                  {show(skillShortages[0].missing)}。
+                </p>
+              ) : (
+                <p>
+                  {show(skillLocks[0].name)}「{show(skillLocks[0].skillName)}」
+                  升级需要 {show(skillLocks[0].neededStar)} 星，当前{" "}
+                  {show(skillLocks[0].currentStar)} 星。
+                </p>
+              )}
+              <details className={styles.adviceNotes}>
+                <summary>查看技能材料与估算说明</summary>
+                <p>{show(skillAdvice.message)}</p>
+                {skillSteps.map((step) => (
+                  <p key={`${show(step.heroId)}:${show(step.slot)}`}>
+                    {show(step.name)}「{show(step.skillName)}」：
+                    {show(step.from)} → {show(step.to)} 级， 需要{" "}
+                    {show(step.itemName)} {show(step.cost)}。
+                  </p>
+                ))}
+                {skillShortages.map((step) => (
+                  <p key={`${show(step.heroId)}:${show(step.slot)}`}>
+                    {show(step.name)}「{show(step.skillName)}」：账面还差{" "}
+                    {show(step.itemName)} {show(step.missing)}。
+                  </p>
+                ))}
+                {skillLocks.map((step) => (
+                  <p key={`${show(step.heroId)}:${show(step.slot)}`}>
+                    {show(step.name)}「{show(step.skillName)}」：需要{" "}
+                    {show(step.neededStar)} 星，当前 {show(step.currentStar)}{" "}
+                    星。
+                  </p>
+                ))}
+                <p>{show(skillAdvice.limitation)}</p>
+                {Array.isArray(skillAdvice.warnings) &&
+                  skillAdvice.warnings.map((warning) => (
+                    <p key={show(warning)}>{show(warning)}</p>
+                  ))}
+              </details>
+            </section>
+          )}
         {selected && (
           <section className={styles.adviceGrowth} aria-label="发展方案">
             {saved && (

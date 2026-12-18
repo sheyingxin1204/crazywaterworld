@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { editorLineupRecommendations } from './lineups.mjs';
 import { recommendHeroLevels } from './hero-growth-advice.mjs';
+import { recommendHeroSkills } from './hero-skill-advice.mjs';
 import { developmentPreview } from './development-preview.mjs';
 import { MAINLINE_RANKING_VERSION, rankMainlineCandidates } from './lineup-ranking.mjs';
 
@@ -198,7 +199,7 @@ export function recommendAccountLineups(profile, config, growthBasis = null, max
     const growth = recommendHeroLevels(profile, config, candidate, growthBasis, maxExp);
     const proposed = { ...candidate, growth };
     const candidateId = lineupCandidateId(proposed);
-    return { ...proposed, candidateId, comparison: candidateId ? compareLineup(lineup.formation, candidate.formation, roster) : { state: 'unknown' },
+    return { ...proposed, skills: recommendHeroSkills(profile, config, candidate), candidateId, comparison: candidateId ? compareLineup(lineup.formation, candidate.formation, roster) : { state: 'unknown' },
       development: developmentPreview(profile, proposed, settingsEntry) };
   }).filter(candidate => candidate.candidateId !== null);
   result.growth = result.candidates[0]?.growth ?? recommendHeroLevels(profile, config, null, growthBasis, maxExp);
