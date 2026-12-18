@@ -178,7 +178,7 @@ try {
     const app = createConsole({ port: 0, protocol, resourceUpdates: false });
     const gates = new Set(), routeJobs = new Set(), clients = new Map();
     const browserRequests = [], profileReplies = [], planReplies = [], serverWrites = [], errors = [], routeErrors = [], external = [];
-    let unknownAdviceOnce = false;
+    let unknownAdviceOnce = false, equipmentAdviceFixture = false;
     try {
       const base = await app.listen(), origin = new URL(base).origin;
       // Setup only: never use this helper to enter, read or refresh the profile under test.
@@ -251,6 +251,16 @@ try {
             return;
           }
           if (url.pathname === '/api/lineup-advice' && request.method() === 'GET') {
+            if (equipmentAdviceFixture) {
+              const response = await route.fetch(), data = await response.json(), observedAt = Date.now();
+              for (const candidate of data.candidates ?? []) candidate.equipmentAdvice = {
+                state: 'ready', message: '发现 1 个空位，其中 1 项有可核对候选。',
+                heroReadAt: observedAt, equipmentReadAt: observedAt, expiresAt: observedAt + 60000,
+                note: '英雄和装备分开读取；请先核对归属、锁定和职业适配。不会自动穿戴。',
+                suggestions: [{ heroId: 'a-captain', heroName: '甲专属船长', slot: '防具', name: '测试防具', uid: '9007199254741002', star: 1, level: 3 }], gaps: [],
+              };
+              await route.fulfill({ response, json: data }); return;
+            }
             if (unknownAdviceOnce) {
               unknownAdviceOnce = false;
               const response = await route.fetch(), data = await response.json();
@@ -420,11 +430,20 @@ try {
       await root.getByRole('heading', { name: '主线阵容参考' }).waitFor();
       if (width === 320 || width === 1440) {
         const gameBeforeLock = gameCount();
+        const gear = root.getByRole('region', { name: '装备搭配参考' });
+        await gear.getByText('部分英雄穿戴尚未确认，不能判断装备是否空闲。').waitFor();
+        assert.equal(await gear.getByText(/测试防具/).count(), 0, '归属未知时不能编造装备候选');
+        equipmentAdviceFixture = true;
         const lockPanel = root.locator('details').filter({ has: page.locator('summary', { hasText: '指定想保留的英雄' }) });
         await lockPanel.locator('summary').click();
         await lockPanel.getByLabel('甲专属船长').check();
         await lockPanel.getByRole('button', { name: '按所选英雄重新推荐' }).click();
         await root.getByText('已按指定英雄生成主线阵容参考。').waitFor();
+        await gear.getByText('发现 1 个空位，其中 1 项有可核对候选。').waitFor();
+        await gear.locator('summary').click();
+        await gear.getByText(/甲专属船长 · 防具空位：测试防具.*9007199254741002/).waitFor();
+        await gear.getByText(/不会自动穿戴/).waitFor();
+        await gear.screenshot({ path: path.join(output, 'team-equipment-' + width + '.png'), animations: 'disabled' });
         await root.getByRole('button', { name: '查看培养方案' }).click();
         await root.getByRole('region', { name: '培养方案预览' }).getByText(/预计使用 80 英雄经验/).waitFor();
         assert.deepEqual(planReplies.at(-1).data.lockedHeroIds, ['a-captain']);
@@ -437,6 +456,7 @@ try {
         await lockPanel.locator('summary').click();
         assert.equal(await lockPanel.getByLabel('甲专属船长').isChecked(), true, '离开资料页后保留所选英雄');
         await root.getByText('已按指定英雄生成主线阵容参考。').waitFor();
+        equipmentAdviceFixture = false;
         await lockPanel.getByLabel('甲专属船长').uncheck();
         await lockPanel.getByRole('button', { name: '按所选英雄重新推荐' }).click();
         await root.getByText('根据当前资料生成主线阵容参考。').waitFor();

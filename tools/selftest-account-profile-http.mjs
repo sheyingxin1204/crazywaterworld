@@ -14,6 +14,7 @@ const tables = {
   ModuleOpenCfg: [{ moduleId: '英雄装备', playerLevel: 16 }, { moduleId: '英雄徽章', playerLevel: 16 }, { moduleId: '世界', playerLevel: 20 }, { moduleId: '藏品', playerLevel: 20 }],
   BuildingUnlockCfg: [{ buildingType: '博物馆', buildingId: '1博物馆' }],
   HeroCfg: [{ id: 'captain', name: '测试船长', quality: 'SR', career: '辅助', faction: '海洋' }],
+  EquipCfg: [{ id: 'test-gear', name: '备用防具', type: '防具', qualityIndex: 2 }],
   FormationHeroNumCfg: [{ mainlineStage: 0, heroNum: 3 }],
   FormationTypePositionCfg: [{ id: 1, position: [1, 1] }],
   HeroStrategyFormationCfg: [{ formId: 1, formInfo: '主线测试', heros: [['captain']], heroPos: [['前']], heroStance: [['1,1']] }],
@@ -55,7 +56,7 @@ async function finished(taskId, account = aId) {
 function localFiles() { return Object.fromEntries(['accounts.json', 'automation-settings.json', 'lineup-runtime.json'].map(name => { const file = path.join(directory, name); return [name, fs.existsSync(file) ? fs.readFileSync(file).toString('base64') : null]; })); }
 async function ready(account = aId) { const view = ok(await api('account-profile', undefined, account)); if (view.nextRefreshAt > Date.now()) await sleep(view.nextRefreshAt - Date.now() + 10); }
 const replies = {
-  AllHeroRequest: { heroes: [{ heroId: 'captain', level: 42, star: 3, power: largeId, skillLevels: [2, 3], skinId: 0, secret: 'secret-hero' }] },
+  AllHeroRequest: { heroes: [{ heroId: 'captain', level: 42, star: 3, power: largeId, skillLevels: [2, 3], skinId: 0, equips: [], secret: 'secret-hero' }] },
   GetFormationRequest: { formation: { presetId: 1, petUid: '0', heroPositions: [{ heroId: 'captain', pos: { x: 1, y: 1 } }] } },
   MyFormationPresetRequest: { ids: [1, 2] },
   AllItemRequest: { items: [{ itemId: 'iron', num: { low: 1, high: 2097152, unsigned: false } }, { itemId: '英雄经验', num: '100' }] },
@@ -170,6 +171,10 @@ try {
   const beforePreviewReads = a.client.requests.length, beforePreviewFiles = localFiles();
   const advice = ok(await api('lineup-advice'));
   assert.equal(advice.candidates.length, 1); assert.match(advice.candidates[0].candidateId, /^[a-f0-9]{64}$/);
+  const gearAdvice = advice.candidates[0].equipmentAdvice; assert.equal(gearAdvice.state, 'ready');
+  assert.equal(gearAdvice.gaps.length, 3); assert.equal(gearAdvice.suggestions.length, 1);
+  assert.equal(gearAdvice.suggestions[0].heroName, '测试船长'); assert.equal(gearAdvice.suggestions[0].slot, '防具');
+  assert.equal(gearAdvice.suggestions[0].uid, '9007199254741001', '装备编号必须保留精度');
   assert.match(advice.candidates[0].ranking.summary, /上阵 1\/3 人/);
   const previewBody = { candidateId: advice.candidates[0].candidateId, snapshotId: advice.snapshotId, snapshotRevision: advice.revision, settingsRevision: savedRevision, settingsToken: advice.candidates[0].development.settingsToken, maxExp: 40 };
   const preview = await api('development-plans/preview', previewBody);

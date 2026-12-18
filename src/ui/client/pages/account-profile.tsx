@@ -1502,6 +1502,7 @@ function LineupAdvice({
       (candidate) => candidate.candidateId === selectedCandidateId,
     ) ?? candidates[0];
   const growth = record(selected?.growth ?? advice?.growth);
+  const equipmentAdvice = record(selected?.equipmentAdvice);
   const starAdvice = record(selected?.stars);
   const starOptions = rows(starAdvice.options);
   const eventDeadlines = starOptions
@@ -1988,6 +1989,45 @@ function LineupAdvice({
               </>
             )}
           </details>
+        )}
+        {candidates.length > 0 && (
+          <section className={styles.adviceGrowth} aria-label="装备搭配参考">
+            <h3>装备搭配参考 · {show(selected?.label)}</h3>
+            <p>
+              {typeof equipmentAdvice.expiresAt === "number" &&
+              equipmentAdvice.expiresAt <= clock
+                ? "装备或英雄资料已过期，请更新资料后重新查看。"
+                : typeof equipmentAdvice.message === "string"
+                  ? equipmentAdvice.message
+                  : "更新英雄和装备资料后查看。"}
+            </p>
+            {typeof equipmentAdvice.expiresAt === "number" &&
+              equipmentAdvice.expiresAt > clock && (
+                <details className={styles.adviceNotes}>
+                  <summary>
+                    {rows(equipmentAdvice.suggestions).length > 0
+                      ? "查看 " +
+                        rows(equipmentAdvice.suggestions).length +
+                        " 项候选与依据"
+                      : "查看判断依据"}
+                  </summary>
+                  <p>
+                    英雄读取于 {time(equipmentAdvice.heroReadAt)}，装备读取于{" "}
+                    {time(equipmentAdvice.equipmentReadAt)}。
+                  </p>
+                  {rows(equipmentAdvice.suggestions).map((item) => (
+                    <p key={show(item.uid)}>
+                      {show(item.heroName)} · {show(item.slot)}空位：
+                      {show(item.name)}（{show(item.star)} 星 ·{" "}
+                      {show(item.level)} 级，编号 {show(item.uid)}）
+                    </p>
+                  ))}
+                  {typeof equipmentAdvice.note === "string" && (
+                    <p>{equipmentAdvice.note}</p>
+                  )}
+                </details>
+              )}
+          </section>
         )}
         {candidates.length > 0 && (
           <section
