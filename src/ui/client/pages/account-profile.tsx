@@ -1083,10 +1083,14 @@ function LineupAdvice({
   inventoryFresh: boolean;
 }) {
   const [advice, setAdvice] = useState<Record<string, unknown> | null>(null);
+  const [selectedFormation, setSelectedFormation] = useState<string | null>(
+    null,
+  );
   const [error, setError] = useState("");
   useEffect(() => {
     const controller = new AbortController();
     setAdvice(null);
+    setSelectedFormation(null);
     setError("");
     createAccountRequest(account)("/api/lineup-advice", {
       signal: controller.signal,
@@ -1114,6 +1118,11 @@ function LineupAdvice({
     return () => controller.abort();
   }, [account, snapshotId, revision]);
   const candidates = rows(advice?.candidates);
+  const selected =
+    candidates.find(
+      (candidate) => JSON.stringify(candidate.formation) === selectedFormation,
+    ) ?? candidates[0];
+  const growth = record(selected?.growth ?? advice?.growth);
   return (
     <Card>
       <CardHeader>
@@ -1129,7 +1138,10 @@ function LineupAdvice({
           <details
             className={styles.adviceCandidate}
             key={JSON.stringify(candidate.formation)}
-            open={index === 0}
+            open={
+              index === 0 ||
+              JSON.stringify(candidate.formation) === selectedFormation
+            }
           >
             <summary>
               {index === 0 ? "首选参考" : "其他参考"} · {show(candidate.label)}
@@ -1151,6 +1163,20 @@ function LineupAdvice({
                 </li>
               ))}
             </ul>
+            {candidates.length > 1 &&
+              (candidate === selected ? (
+                <p>当前查看这套队伍的培养建议</p>
+              ) : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    setSelectedFormation(JSON.stringify(candidate.formation))
+                  }
+                >
+                  查看这套的培养建议
+                </Button>
+              ))}
           </details>
         ))}
         {candidates.length > 0 && (
@@ -1158,32 +1184,30 @@ function LineupAdvice({
             className={styles.adviceGrowth}
             aria-label="英雄等级培养估算"
           >
-            <h3>优先培养</h3>
+            <h3>优先培养 · {show(selected?.label)}</h3>
             {!inventoryFresh ? (
               <p>更新库存后可估算英雄经验消耗。</p>
             ) : (
               <>
-                <p>{show(record(advice?.growth).message)}</p>
-                {rows(record(advice?.growth).steps).map((step) => (
+                <p>{show(growth.message)}</p>
+                {rows(growth.steps).map((step) => (
                   <p key={show(step.heroId)}>
                     {show(step.name)}：{show(step.from)} 级 → {show(step.to)}{" "}
                     级，预计需要 {show(step.exp)} 英雄经验
                   </p>
                 ))}
-                {isRecord(record(advice?.growth).shortage) && (
+                {isRecord(growth.shortage) && (
                   <p>
-                    下一步：{show(record(record(advice?.growth).shortage).name)}{" "}
-                    升至{" "}
-                    {show(record(record(advice?.growth).shortage).nextLevel)}{" "}
+                    下一步：{show(record(growth.shortage).name)} 升至{" "}
+                    {show(record(growth.shortage).nextLevel)}{" "}
                     级，在当前保留量下还需{" "}
-                    {show(record(record(advice?.growth).shortage).needed)}{" "}
-                    英雄经验。
+                    {show(record(growth.shortage).needed)} 英雄经验。
                   </p>
                 )}
-                {(record(advice?.growth).state === "ready" ||
-                  record(advice?.growth).state === "waiting_materials") && (
+                {(growth.state === "ready" ||
+                  growth.state === "waiting_materials") && (
                   <p>
-                    读取时的经验保留量：{show(record(advice?.growth).reserve)}
+                    读取时的经验保留量：{show(growth.reserve)}
                     。库存和消费可能变化，执行前需重新核对。
                   </p>
                 )}
@@ -1199,8 +1223,8 @@ function LineupAdvice({
               <p key={show(warning)}>{show(warning)}</p>
             ))}
           {inventoryFresh &&
-            Array.isArray(record(advice?.growth).warnings) &&
-            (record(advice?.growth).warnings as unknown[]).map((warning) => (
+            Array.isArray(growth.warnings) &&
+            (growth.warnings as unknown[]).map((warning) => (
               <p key={show(warning)}>{show(warning)}</p>
             ))}
           <p>

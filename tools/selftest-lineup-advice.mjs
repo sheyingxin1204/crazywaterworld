@@ -35,4 +35,15 @@ const noCapacity = structuredClone(profile); noCapacity.snapshot.groups.lineup.d
 assert.equal(recommendAccountLineups(noCapacity, config).state, 'waiting');
 const noConfig = recommendAccountLineups(profile, { tables: {} });
 assert.equal(noConfig.state, 'no_candidate');
+const multiConfig = structuredClone(config);
+multiConfig.tables.HeroUpgradeCfg = { data: Array.from({ length: 12 }, (_, index) => ({ level: index + 1, reqPlayerLv: 1, exp: 1 })) };
+multiConfig.tables.HeroStrategyFormationCfg.data.push({ formId: 1, formInfo: '另一套推关', heros: [['b'], ['c']], heroPos: [['前'], ['后']], heroStance: [['1,1'], ['4,4']] });
+const multiProfile = structuredClone(profile);
+multiProfile.identity = { level: 30 };
+multiProfile.snapshot.groups.inventory = group({ items: [{ itemId: '英雄经验', quantity: '3' }] });
+const multi = recommendAccountLineups(multiProfile, multiConfig, { reserve: 0, pending: false, revision: 1 });
+assert.equal(multi.candidates.length, 2);
+assert.equal(multi.candidates[0].growth.steps[0].heroId, 'a');
+assert.equal(multi.candidates[1].growth.steps[0].heroId, 'b');
+assert.equal(multi.growth.steps[0].heroId, 'a', '首页仍使用首选阵容估算');
 console.log('阵容建议通过：已拥有/解锁/容量、占用排除、稀疏候选、大整数和过期资料');

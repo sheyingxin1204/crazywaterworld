@@ -23,6 +23,10 @@ const tables = {
     { id: 'b-captain', name: '乙专属船长', quality: 'SSR', career: '输出', faction: '海洋' },
     { id: 'unknown-hero', name: '未知字段船长' },
   ],
+  HeroStrategyFormationCfg: [
+    { formId: 1, formInfo: '主线稳健', heros: [['a-captain']], heroPos: [['前']], heroStance: [['1,1']] },
+    { formId: 1, formInfo: '备用搭配', heros: [['unknown-hero']], heroPos: [['前']], heroStance: [['1,1']] },
+  ],
   FormationTypePositionCfg: [{ id: 1, position: [1, 1] }, { id: 1, position: [2, 1] }, { id: 1, position: [3, 1] }],
   HeroUpgradeCfg: Array.from({ length: 60 }, (_, index) => ({ level: index + 1, reqPlayerLv: 1, exp: 10 })),
   FormationHeroNumCfg: [{ mainlineStage: 0, heroNum: 3 }],
@@ -340,11 +344,21 @@ try {
       assert.equal(full.snapshot.groups.inventory.data.resources[0].quantity, exact.power);
       assert.equal(full.snapshot.groups.inventory.data.reservationStatus, 'not_included');
       await root.getByRole('heading', { name: '主线阵容参考' }).waitFor();
-      await root.getByText('按现有培养程度组成的候选', { exact: false }).first().waitFor();
-      assert.match(await root.innerText(), /未验证敌方克制和实际战斗表现/);
+      await root.getByText('主线稳健', { exact: false }).first().waitFor();
+      assert.match(await root.innerText(), /攻略阵容与已拥有英雄/);
       await root.getByRole('heading', { name: '优先培养' }).waitFor();
       assert.match(await root.innerText(), /甲专属船长：42 级 → 50 级，预计需要 80 英雄经验/);
       assert.match(await root.innerText(), /读取时的经验保留量：20/);
+      const beforeChoicePosts = posts().length, beforeChoiceGame = gameCount();
+      const alternate = root.locator('details').filter({ has: page.locator('summary', { hasText: '备用搭配' }) });
+      if (!(await alternate.evaluate(node => node.open))) await alternate.locator('summary').click();
+      await alternate.getByRole('button', { name: '查看这套的培养建议' }).click();
+      await root.getByText('队员等级尚未确认，请更新英雄资料。').waitFor();
+      const primary = root.locator('details').filter({ has: page.locator('summary', { hasText: '主线稳健' }) });
+      await primary.getByRole('button', { name: '查看这套的培养建议' }).click();
+      await root.getByText(/甲专属船长：42 级 → 50 级/).waitFor();
+      assert.equal(posts().length, beforeChoicePosts, '切换查看的候选不保存设置');
+      assert.equal(gameCount(), beforeChoiceGame, '切换候选不读取或操作游戏');
       assert.match(await root.innerText(), /下一步：甲专属船长 升至 51 级，在当前保留量下还需 10 英雄经验/);
       const pendingExp = beginOrderMaterialSpend(a.session.player, [{ id: '英雄经验', have: 100, need: 10 }], '测试待确认', { operation: { request: 'HeroLevelUpRequest' } });
       try {
@@ -358,9 +372,8 @@ try {
       await homeAdvice.getByText(/主线阵容参考：甲专属船长/).waitFor();
       assert.match(await homeAdvice.innerText(), /优先培养参考：甲专属船长 提升至 50 级/);
       if (width === 320 || width === 1440) await page.screenshot({ path: path.join(output, 'home-development-' + width + '.png'), animations: 'disabled' });
-      await homeAdvice.getByRole('button', { name: '查看完整建议' }).click();
-      await root.locator('[data-profile-account="a"]').waitFor();
-      await root.locator('[data-profile-group="inventory"][data-profile-status="fresh"]').waitFor();
+      const returned = await cacheByUi('a', () => homeAdvice.getByRole('button', { name: '查看完整建议' }).click());
+      for (const key of PROFILE_GROUPS) await root.locator('[data-profile-group="' + key + '"][data-profile-status="' + returned.snapshot.groups[key].status + '"]').waitFor();
       await expandDetails();
       assert.equal(serverWrites.length, homeWrites, '查看首页建议和返回资料不写入配置或游戏');
       assert.equal(gameCount(), homeGameReads, '首页建议只使用已读取的缓存');
@@ -509,7 +522,7 @@ try {
       await page.clock.fastForward(PROFILE_TTL_MS + 2000);
       await root.locator('[data-profile-group="heroes"][data-profile-status="stale"]').waitFor();
       await root.getByText('更新英雄和主线阵容资料后，可以查看基于当前账号的建议。').waitFor();
-      assert.equal(await root.getByText('按现有培养程度组成的候选', { exact: false }).count(), 0, '资料过期后不能继续展示旧建议');
+      assert.equal(await root.getByText('主线稳健', { exact: false }).count(), 0, '资料过期后不能继续展示旧建议');
       await page.waitForTimeout(1200); assert.equal(profileRows().length, beforeExpiry, 'TTL到期只更新本地标签，不GET/POST/轮询');
       assert.equal(gameCount(), beforeExpiryGame); assert.match(await group('heroes').innerText(), /过期|较旧/);
       assert.match(await group('inventory').innerText(), new RegExp(exact.stock));

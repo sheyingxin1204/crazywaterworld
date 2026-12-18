@@ -82,7 +82,8 @@ export function recommendAccountLineups(profile, config, growthBasis = null) {
         note: '尚未验证敌方克制和实际战斗表现' });
     }
   }
-  result.growth = recommendHeroLevels(profile, config, result.candidates[0], growthBasis);
+  result.candidates = result.candidates.map(candidate => ({ ...candidate, growth: recommendHeroLevels(profile, config, candidate, growthBasis) }));
+  result.growth = result.candidates[0]?.growth ?? recommendHeroLevels(profile, config, null, growthBasis);
   result.growthExpiresAt = Number.isFinite(groups.inventory?.expiresAt) ? Math.min(result.expiresAt, groups.inventory.expiresAt) : null;
   result.state = result.candidates.length ? 'ready' : 'no_candidate';
   result.message = result.candidates.length ? '根据当前资料生成主线阵容参考。' : '当前资料不足以生成阵容，请保留现有阵容并更新资料。';
