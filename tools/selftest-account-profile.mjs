@@ -591,10 +591,11 @@ for (const [label, mutate] of [
   const guildReplies = {
     GuildInfoRequest: { guild: { guildId, name: '测试联盟', level: 7, memberCount: 12, gotWelfareTime: 10, welfarePack: [{ createTime: 5 }, { createTime: 20 }], privateToken: 'secret-guild' }, myTitle: 2 },
     GuildTechInfoRequest: { tech: [{ techId: 7, level: 3 }] }, SeasonTaskStageRequest: { stage: 2 },
+    GuildAidListRequest: { askItems: [{ reqId: '9007199254741014', reqItemId: 'iron', asker: { playerId: originalPlayerId, nickname: '我' }, endTime: 1800000001 }, { reqId: '9007199254741015', reqItemId: 'wood', asker: { playerId: '22', nickname: '盟友' } }] },
     MyGuildAidRequest: { aids: [{ reqId: '9007199254741011', reqItemId: 'iron', endTime: '1800000000', helper: { playerId: 0 } },
       { reqId: '9007199254741012', reqItemId: 'wood', helper: { playerId: '22', nickname: 'secret-helper' } }, { reqId: '9007199254741013', reqItemId: 'cloth' }] },
   };
-  f.state.hook = async (name, body) => { if (name === 'MyGuildAidRequest') assert.deepEqual(body, { type: 0 }); return guildReplies[name]; };
+  f.state.hook = async (name, body) => { if (name === 'MyGuildAidRequest' || name === 'GuildAidListRequest') assert.deepEqual(body, { type: 0 }); return guildReplies[name]; };
   const view = await f.refresh(['guild']), group = view.snapshot.groups.guild;
   assert.equal(group.status, 'fresh'); assert.equal(group.data.guildId, guildId); assert.equal(group.data.name, '测试联盟');
   assert.equal(group.data.welfareCount, 1); assert.equal(group.data.stage, 2);
@@ -602,8 +603,10 @@ for (const [label, mutate] of [
   assert(!JSON.stringify(group).includes('playerId'), '不暴露协助者身份');
   assert.deepEqual(group.data.technologies, [{ id: 7, name: '测试科技', level: 3 }]);
   assert.deepEqual(group.data.myAids.map(row => [row.id, row.ready]), [['9007199254741011', false], ['9007199254741012', true], ['9007199254741013', null]]);
-  assert.deepEqual(f.state.requests.map(row => row.name), ['GuildInfoRequest', 'GuildTechInfoRequest', 'SeasonTaskStageRequest', 'MyGuildAidRequest']);
-  assert.deepEqual(group.source.requests, ['GuildInfoRequest', 'GuildTechInfoRequest', 'SeasonTaskStageRequest', 'MyGuildAidRequest']);
+  assert.deepEqual(group.data.memberAids.map(row => [row.requester, row.isSelf]), [['我', true], ['盟友', false]]);
+  assert.equal(group.data.shipStatus, 'unsupported');
+  assert.deepEqual(f.state.requests.map(row => row.name), ['GuildInfoRequest', 'GuildTechInfoRequest', 'SeasonTaskStageRequest', 'MyGuildAidRequest', 'GuildAidListRequest', 'GuildInfoRequest']);
+  assert.deepEqual(group.source.requests, ['GuildInfoRequest', 'GuildTechInfoRequest', 'SeasonTaskStageRequest', 'MyGuildAidRequest', 'GuildAidListRequest']);
   f.state.config.tables.GuildTechCfg.data.push({ techId: 7, name: '其他赛季科技' }); f.state.time += 2001;
   guildReplies.GuildInfoRequest.guild.gotWelfareTime = '9007199254740993';
   guildReplies.GuildInfoRequest.guild.welfarePack = [{ createTime: '9007199254740993' }, { createTime: '9007199254740994' }];
@@ -629,8 +632,6 @@ for (const [label, mutate] of [
   f.state.time += 2001; delete f.player.guildId;
   const unknown = await f.refresh(['guild']); assert.equal(unknown.snapshot.groups.guild.status, 'unsupported');
   assert.equal(unknown.snapshot.groups.guild.data, null); assert.equal(f.state.requests.length, 0);
-  f.state.time += 2001; f.player.guildId = 1000;
-  const sentinel = await f.refresh(['guild']); assert.equal(sentinel.snapshot.groups.guild.status, 'unsupported'); assert.equal(f.state.requests.length, 0);
   f.state.time += 2001; f.player.guildId = Number('9007199254741001');
   const unsafe = await f.refresh(['guild']); assert.equal(unsafe.snapshot.groups.guild.status, 'unsupported'); assert.equal(f.state.requests.length, 0);
 }
@@ -639,12 +640,12 @@ for (const [label, mutate] of [
   f.client.protocol = { ...protocol }; delete f.client.protocol.GuildTechInfoResponse;
   f.state.hook = async name => name === 'GuildInfoRequest' ? { guild: { guildId, name: '测试联盟' } }
     : name === 'SeasonTaskStageRequest' ? { stage: 2 }
-      : name === 'MyGuildAidRequest' ? { aids: [{ reqId: '1', reqItemId: 'iron' }, { reqId: '1', reqItemId: 'iron' }] } : undefined;
+      : name === 'MyGuildAidRequest' ? { aids: [{ reqId: '1', reqItemId: 'iron' }, { reqId: '1', reqItemId: 'iron' }] } : name === 'GuildAidListRequest' ? { askItems: [] } : undefined;
   const group = (await f.refresh(['guild'])).snapshot.groups.guild;
   assert.equal(group.status, 'fresh'); assert.equal(group.data.techStatus, 'unsupported'); assert.equal(group.data.technologies, null);
   assert.equal(group.data.stageStatus, 'fresh'); assert.equal(group.data.aidStatus, 'failed'); assert.equal(group.data.myAids, null);
   assert.equal(group.data.welfareCount, null, '缺失字段不能假定为零');
-  assert.deepEqual(f.state.requests.map(row => row.name), ['GuildInfoRequest', 'SeasonTaskStageRequest', 'MyGuildAidRequest']);
+  assert.deepEqual(f.state.requests.map(row => row.name), ['GuildInfoRequest', 'SeasonTaskStageRequest', 'MyGuildAidRequest', 'GuildAidListRequest', 'GuildInfoRequest']);
 }
 {
   const f = fixture(); f.player.guildId = '9007199254741001';
@@ -653,9 +654,77 @@ for (const [label, mutate] of [
   assert.equal(result.task.status, 'cancelled'); assert.equal(result.snapshot.groups.guild.data, null);
   assert.deepEqual(f.state.requests.map(row => row.name), ['GuildInfoRequest'], '服务器返回不同联盟时不得继续读取');
 }
-for (const changedAt of ['GuildInfoRequest', 'GuildTechInfoRequest', 'SeasonTaskStageRequest', 'MyGuildAidRequest']) {
-  const f = fixture(), guildId = '9007199254741001'; f.player.guildId = guildId;
+// Valid alliance IDs ending in 000 are verified against the server, not treated as placeholders.
+{
+  const f = fixture(), guildId = '9007199254742000'; f.player.guildId = guildId;
+  f.state.config.tables.ModuleOpenCfg.data.push({ moduleId: '联盟商船', playerLevel: 18 });
+  const ship = { shipId: 1, type: 3, state: 1, preparedEndTime: '9007199254740993', mvEndTime: 0,
+    cabin: [{ crewId: 1, player: null, order: [{ id: 'iron', num: '9007199254740995', type: 0 }] }, { crewId: 2, player: { playerId: '22', nickname: 'secret-sailor' } }],
+    reward: { asset: [{ id: 'iron', num: '9007199254740995', type: 0 }] } };
+  const unknownCabin = { shipId: 2, type: 2, state: 2, cabin: [{ crewId: 1 }] };
+  const replies = { GuildInfoRequest: { guild: { guildId, name: '有效联盟' } }, GuildTechInfoRequest: { tech: [] },
+    SeasonTaskStageRequest: { stage: 1 }, MyGuildAidRequest: { aids: [] }, GuildAidListRequest: { askItems: [] },
+    GuildShipRequest: { period: 3, ship: [ship, unknownCabin], ownRun: [ship] } };
+  f.state.hook = async name => replies[name];
+  let result = await f.refresh(['guild']), data = result.snapshot.groups.guild.data;
+  assert.equal(data.guildId, guildId); assert.equal(data.shipStatus, 'fresh'); assert.equal(data.shipPeriod, 3);
+  assert.equal(data.ships[0].cabinCount, 2); assert.equal(data.ships[0].occupiedCount, 1);
+  assert.equal(data.ships[0].preparedEndTime, '9007199254740993'); assert.equal(data.ships[0].rewards[0].quantity, '9007199254740995');
+  assert.equal(data.ships[0].cabins[0].requirements[0].quantity, '9007199254740995');
+  assert.equal(data.ships[0].cabins[1].requirements, null, '缺少船舱订单不能当作免费');
+  assert.equal(data.ships[1].occupiedCount, null, '缺失船员字段不能当作空舱'); assert.equal(data.ships[1].rewards, null);
+  assert.equal(data.ownShips[0].shipId, 1); assert(!JSON.stringify(data).includes('secret-sailor'));
+  assert.deepEqual(f.state.requests.map(row => row.name), ['GuildInfoRequest', 'GuildTechInfoRequest', 'SeasonTaskStageRequest', 'MyGuildAidRequest', 'GuildAidListRequest', 'GuildShipRequest', 'GuildInfoRequest']);
+  f.state.time += 2001; replies.GuildShipRequest = { period: 0 };
+  data = (await f.refresh(['guild'])).snapshot.groups.guild.data;
+  assert.equal(data.shipStatus, 'inactive'); assert.equal(data.shipPeriod, 0); assert.equal(data.ships, null);
+  f.state.time += 2001; replies.GuildShipRequest = { period: 3, ship: [ship, ship], ownRun: [] };
+  data = (await f.refresh(['guild'])).snapshot.groups.guild.data;
+  assert.equal(data.shipStatus, 'failed'); assert.equal(data.ships, null, '重复船只不能作为完整列表');
+  f.state.time += 2001; replies.GuildShipRequest = { period: 3, ship: Array.from({ length: 201 }, (_, index) => ({ shipId: index + 1 })), ownRun: [] };
+  data = (await f.refresh(['guild'])).snapshot.groups.guild.data; assert.equal(data.shipStatus, 'failed', '过大的商船列表必须拒绝');
+  f.state.time += 2001; f.player.level = 10; const before = f.state.requests.length;
+  data = (await f.refresh(['guild'])).snapshot.groups.guild.data;
+  assert.equal(data.shipStatus, 'locked'); assert(!f.state.requests.slice(before).some(row => row.name === 'GuildShipRequest'));
+}
+// Missing optional protocols remain unsupported and never produce guessed empty lists.
+{
+  const f = fixture(), guildId = '9007199254742000'; f.player.guildId = guildId;
+  f.state.config.tables.ModuleOpenCfg.data.push({ moduleId: '联盟商船', playerLevel: 18 });
+  f.client.protocol = { ...protocol }; delete f.client.protocol.GuildShipResponse; delete f.client.protocol.GuildAidListResponse;
   const replies = { GuildInfoRequest: { guild: { guildId } }, GuildTechInfoRequest: { tech: [] }, SeasonTaskStageRequest: { stage: 1 }, MyGuildAidRequest: { aids: [] } };
+  f.state.hook = async name => replies[name];
+  const group = (await f.refresh(['guild'])).snapshot.groups.guild;
+  assert.equal(group.data.shipStatus, 'unsupported'); assert.equal(group.data.ships, null);
+  assert.equal(group.data.memberAidStatus, 'unsupported'); assert.equal(group.data.memberAids, null);
+  assert(!f.state.requests.some(row => ['GuildShipRequest', 'GuildAidListRequest'].includes(row.name)));
+}
+// The final identity check is also the newest source for alliance metadata.
+{
+  const f = fixture(), guildId = '9007199254741001'; f.player.guildId = guildId; let count = 0;
+  const replies = { GuildTechInfoRequest: { tech: [] }, SeasonTaskStageRequest: { stage: 1 }, MyGuildAidRequest: { aids: [] }, GuildAidListRequest: { askItems: [] } };
+  f.state.hook = async name => name === 'GuildInfoRequest'
+    ? { guild: { guildId, name: ++count === 1 ? '旧名称' : '新名称', memberCount: count, gotWelfareTime: 0, welfarePack: count === 1 ? [] : [{ createTime: 10 }] } }
+    : replies[name];
+  const data = (await f.refresh(['guild'])).snapshot.groups.guild.data;
+  assert.equal(data.name, '新名称'); assert.equal(data.memberCount, 2); assert.equal(data.welfareCount, 1); assert.equal(count, 2);
+}
+// A server-side alliance change without a local player update must still invalidate the whole result.
+{
+  const f = fixture(), guildId = '9007199254741001'; f.player.guildId = guildId; let count = 0;
+  const replies = { GuildTechInfoRequest: { tech: [] }, SeasonTaskStageRequest: { stage: 1 }, MyGuildAidRequest: { aids: [] }, GuildAidListRequest: { askItems: [] } };
+  f.state.hook = async name => name === 'GuildInfoRequest' ? { guild: { guildId, name: '旧联盟' } } : replies[name];
+  const previous = await f.refresh(['guild']); assert.equal(previous.snapshot.groups.guild.data.name, '旧联盟');
+  f.state.time += 2001;
+  f.state.hook = async name => name === 'GuildInfoRequest' ? { guild: { guildId: ++count === 1 ? guildId : '9007199254741003' } } : replies[name];
+  const result = await f.refresh(['guild']); assert.equal(result.task.status, 'cancelled');
+  assert.equal(result.snapshot.groups.guild.data, null, '服务器提示已换联盟时必须清除旧缓存');
+  assert(result.snapshot.revision > previous.snapshot.revision); assert(!JSON.stringify(result).includes('旧联盟')); assert.equal(count, 2);
+}
+for (const changedAt of ['GuildInfoRequest', 'GuildTechInfoRequest', 'SeasonTaskStageRequest', 'MyGuildAidRequest', 'GuildAidListRequest', 'GuildShipRequest']) {
+  const f = fixture(), guildId = '9007199254741001'; f.player.guildId = guildId;
+  f.state.config.tables.ModuleOpenCfg.data.push({ moduleId: '联盟商船', playerLevel: 18 });
+  const replies = { GuildInfoRequest: { guild: { guildId } }, GuildTechInfoRequest: { tech: [] }, SeasonTaskStageRequest: { stage: 1 }, MyGuildAidRequest: { aids: [] }, GuildAidListRequest: { askItems: [] }, GuildShipRequest: { period: 0 } };
   f.state.hook = async name => { if (name === changedAt) f.player.guildId = '9007199254741003'; return replies[name]; };
   const result = await f.refresh(['guild']); assert.equal(result.task.status, 'cancelled', changedAt);
   assert.equal(result.snapshot.groups.guild.data, null); assert.equal(f.state.requests.at(-1).name, changedAt, '身份变化后不能继续请求');
@@ -669,7 +738,7 @@ for (const changedAt of ['GuildInfoRequest', 'GuildTechInfoRequest', 'SeasonTask
 }
 {
   const f = fixture(), guildId = '9007199254741001'; f.player.guildId = guildId;
-  f.state.hook = async name => ({ GuildInfoRequest: { guild: { guildId } }, GuildTechInfoRequest: { tech: [] }, SeasonTaskStageRequest: { stage: 1 }, MyGuildAidRequest: { aids: [] } })[name];
+  f.state.hook = async name => ({ GuildInfoRequest: { guild: { guildId } }, GuildTechInfoRequest: { tech: [] }, SeasonTaskStageRequest: { stage: 1 }, MyGuildAidRequest: { aids: [] }, GuildAidListRequest: { askItems: [] } })[name];
   f.state.scheduleHook = (_context, work) => Promise.resolve(work()).then(result => { f.player.guildId = '9007199254741003'; return result; });
   const result = await f.refresh(['guild']); assert.equal(result.task.status, 'cancelled');
   assert.equal(result.snapshot.groups.guild.data, null, '读取完成到提交之间换联盟不能提交旧资料');

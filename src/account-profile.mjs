@@ -26,6 +26,8 @@ export const PROFILE_READ_REQUESTS = Object.freeze({
   GuildTechInfoRequest: 'GuildTechInfoResponse',
   SeasonTaskStageRequest: 'SeasonTaskStageResponse',
   MyGuildAidRequest: 'MyGuildAidResponse',
+  GuildAidListRequest: 'GuildAidListResponse',
+  GuildShipRequest: 'GuildShipResponse',
   AllItemRequest: 'AllItemResponse',
   AllResourceRequest: 'AllResourceResponse',
   MainTaskInfoRequest: 'MainTaskInfoResponse',
@@ -265,6 +267,37 @@ function projectFleets(reply, observedAt, occupancy) {
   })), fleet => fleet.buildingId);
   return { count: fleets.length, fleets, source: 'game', observedAt };
 }
+function projectGuildAssets(value, config) {
+  if (value == null) return null;
+  return list(value, 100).map(item => {
+    const id = identifier(ownField(item, 'id')), name = config?.materialName?.(id);
+    return { id, name: text(name) || id, quantity: profileInteger(ownField(item, 'num'), { zero: true }), type: number(ownField(item, 'type')) };
+  });
+}
+function projectGuildShips(value, config) {
+  return unique(list(value, 200).map(ship => {
+    const shipId = number(ownField(ship, 'shipId'));
+    if (shipId === null || shipId === 0) throw invalid();
+    const rawCabins = ownField(ship, 'cabin');
+    let cabins = null, cabinCount = null, occupiedCount = null;
+    if (rawCabins !== undefined && rawCabins !== null) {
+      cabins = unique(list(rawCabins, 50).map(cabin => {
+        const id = number(ownField(cabin, 'crewId'));
+        if (id === null || id === 0) throw invalid();
+        const occupant = ownField(cabin, 'player');
+        const playerId = occupant === null ? '0' : profileInteger(ownField(occupant, 'playerId'), { zero: true });
+        return { id, occupied: playerId === null ? null : playerId !== '0', requirements: projectGuildAssets(ownField(cabin, 'order'), config) };
+      }), cabin => cabin.id);
+      cabinCount = cabins.length;
+      if (cabins.every(cabin => cabin.occupied !== null)) occupiedCount = cabins.filter(cabin => cabin.occupied).length;
+    }
+    return { shipId, type: number(ownField(ship, 'type')), state: number(ownField(ship, 'state')),
+      preparedEndTime: profileInteger(ownField(ship, 'preparedEndTime'), { zero: true }),
+      arrivalTime: profileInteger(ownField(ship, 'mvEndTime'), { zero: true }), cabinCount, occupiedCount, cabins,
+      rewards: projectGuildAssets(ownField(ownField(ship, 'reward'), 'asset'), config) };
+  }), ship => ship.shipId);
+}
+
 function projectCollections(reply, config, observedAt) {
   const definitions = new Map(rows(config, 'AntiqueBaseCfg').map(row => [row.antiqueId, row]));
   const antiques = unique(list(ownField(reply, 'antiques')).map(item => {
@@ -424,6 +457,12 @@ export function createAccountProfile({ getContext, schedule, now = Date.now, ttl
     stale(entry, why);
     // Keep the active slot until the old gate/in-flight read drains. No overlapping retry.
   }
+  function invalidateGuild(entry, why) {
+    const guild = entry.snapshot.groups.guild;
+    if (!guild || guild.data === null && guild.readAt === null && guild.source === null) return;
+    Object.assign(guild, { status: 'pending', reason: why, data: null, readAt: null, expiresAt: null, source: null });
+    entry.snapshot.revision++;
+  }
   function reconcile(entry, context) {
     if (!entry) return;
     if (!context.account) {
@@ -445,11 +484,8 @@ export function createAccountProfile({ getContext, schedule, now = Date.now, ttl
     const guild = entry.snapshot.groups.guild;
     if (guild?.data && context.session?.player) {
       const liveGuild = profileInteger(ownField(context.session.player, 'guildId'), { zero: true });
-      if (liveGuild === null || liveGuild !== guild.data.guildId) {
-        Object.assign(guild, { status: 'pending', reason: reason('guild_changed', '联盟身份已变化或无法确认，请重新读取'),
-          data: null, readAt: null, expiresAt: null, source: null });
-        entry.snapshot.revision++;
-      }
+      if (liveGuild === null || liveGuild !== guild.data.guildId)
+        invalidateGuild(entry, reason('guild_changed', '联盟身份已变化或无法确认，请重新读取'));
     }
     const time = now();
     for (const group of Object.values(entry.snapshot.groups)) {
@@ -679,21 +715,23 @@ export function createAccountProfile({ getContext, schedule, now = Date.now, ttl
         checkGuild();
         return { data: { membership: 'not_joined', guildId, name: null, level: null, memberCount: null, title: null,
           welfareCount: null, techStatus: 'not_applicable', technologies: null, stageStatus: 'not_applicable', stage: null,
-          aidStatus: 'not_applicable', myAids: null }, readAt: observedAt, kind: 'session' };
+          aidStatus: 'not_applicable', myAids: null, memberAidStatus: 'not_applicable', memberAids: null,
+          shipStatus: 'not_applicable', shipPeriod: null, ships: null, ownShips: null }, readAt: observedAt, kind: 'session' };
       }
-      // Some existing adapters use multiples of 1000 as a non-member sentinel;
-      // do not guess whether this value is a real alliance or query it automatically.
-      if (BigInt(guildId) % 1000n === 0n) throw new ProfileError('guild_identity_unknown', '联盟标识可能为占位值，暂不读取', { status: 'unsupported' });
       const guildRequest = async (name, body = {}) => { checkGuild(); const reply = await request(name, body); checkGuild(); return reply; };
       requireReads(['GuildInfoRequest']);
       const reply = await guildRequest('GuildInfoRequest'), info = ownField(reply, 'guild');
       if (!info || profileInteger(ownField(info, 'guildId')) !== guildId) throw new ProfileError('guild_changed', '返回的联盟身份不匹配，已取消读取', { cancel: true });
-      const got = profileInteger(ownField(info, 'gotWelfareTime'), { zero: true }), welfare = ownField(info, 'welfarePack');
-      const times = Array.isArray(welfare) && welfare.length <= MAX_ROWS ? welfare.map(row => profileInteger(ownField(row, 'createTime'), { zero: true })) : null;
-      const data = { membership: 'member', guildId, name: text(ownField(info, 'name')), level: number(ownField(info, 'level')),
-        memberCount: number(ownField(info, 'memberCount')), title: number(ownField(reply, 'myTitle')),
-        welfareCount: got !== null && times && times.every(value => value !== null && value !== '0') ? times.filter(value => BigInt(value) > BigInt(got)).length : null,
-        techStatus: 'unsupported', technologies: null, stageStatus: 'unsupported', stage: null, aidStatus: 'unsupported', myAids: null };
+      const details = (envelope, guild) => {
+        const got = profileInteger(ownField(guild, 'gotWelfareTime'), { zero: true }), welfare = ownField(guild, 'welfarePack');
+        const times = Array.isArray(welfare) && welfare.length <= MAX_ROWS ? welfare.map(row => profileInteger(ownField(row, 'createTime'), { zero: true })) : null;
+        return { name: text(ownField(guild, 'name')), level: number(ownField(guild, 'level')),
+          memberCount: number(ownField(guild, 'memberCount')), title: number(ownField(envelope, 'myTitle')),
+          welfareCount: got !== null && times && times.every(value => value !== null && value !== '0') ? times.filter(value => BigInt(value) > BigInt(got)).length : null };
+      };
+      const data = { membership: 'member', guildId, ...details(reply, info),
+        techStatus: 'unsupported', technologies: null, stageStatus: 'unsupported', stage: null, aidStatus: 'unsupported', myAids: null,
+        memberAidStatus: 'unsupported', memberAids: null, shipStatus: 'unsupported', shipPeriod: null, ships: null, ownShips: null };
       const optional = async (name, body, assign) => {
         if (!supports(context, name)) return 'unsupported';
         try { const value = await guildRequest(name, body); assign(value); return 'fresh'; }
@@ -721,6 +759,39 @@ export function createAccountProfile({ getContext, schedule, now = Date.now, ttl
             ready: helperId === null ? null : helperId !== '0' };
         }), row => row.id);
       });
+      data.memberAidStatus = await optional('GuildAidListRequest', { type: 0 }, value => {
+        const selfId = profileInteger(ownField(player, 'playerId') ?? ownField(player, 'id'));
+        data.memberAids = unique(list(ownField(value, 'askItems')).map(row => {
+          const id = profileInteger(ownField(row, 'reqId')), itemId = identifier(ownField(row, 'reqItemId'));
+          if (!id || !itemId) throw invalid();
+          const asker = ownField(row, 'asker'), askerId = profileInteger(ownField(asker, 'playerId'));
+          const material = context.config?.materialName?.(itemId);
+          return { id, itemId, name: text(material) || itemId, requester: text(ownField(asker, 'nickname'), 80),
+            isSelf: askerId && selfId ? askerId === selfId : null,
+            askTime: profileInteger(ownField(row, 'askTime'), { zero: true }), endTime: profileInteger(ownField(row, 'endTime'), { zero: true }) };
+        }), row => row.id);
+      });
+      const shipLevel = rows(context.config, 'ModuleOpenCfg').find(row => row.moduleId === '联盟商船')?.playerLevel;
+      const playerLevel = number(ownField(player, 'level'));
+      if (Number.isSafeInteger(shipLevel) && shipLevel >= 0 && playerLevel !== null) {
+        if (playerLevel < shipLevel) data.shipStatus = 'locked';
+        else {
+          data.shipStatus = await optional('GuildShipRequest', {}, value => {
+            const period = number(ownField(value, 'period'));
+            if (period === null) throw invalid();
+            if (period === 0) { data.shipPeriod = 0; return; }
+            const ships = projectGuildShips(ownField(value, 'ship'), context.config);
+            const ownShips = projectGuildShips(ownField(value, 'ownRun'), context.config);
+            data.shipPeriod = period; data.ships = ships; data.ownShips = ownShips;
+          });
+          if (data.shipStatus === 'fresh' && data.shipPeriod === 0) data.shipStatus = 'inactive';
+        }
+      }
+      // Alliance can change server-side without an immediate update to player.guildId.
+      const finalInfo = await guildRequest('GuildInfoRequest'), finalGuild = ownField(finalInfo, 'guild');
+      if (!finalGuild || profileInteger(ownField(finalGuild, 'guildId')) !== guildId)
+        throw new ProfileError('guild_changed', '联盟身份已变化，已取消读取', { cancel: true });
+      Object.assign(data, details(finalInfo, finalGuild));
       checkGuild();
       const readAt = now();
       return { data, readAt, kind: 'game' };
@@ -806,7 +877,9 @@ export function createAccountProfile({ getContext, schedule, now = Date.now, ttl
       current(accountId, active); active.task.status = 'completed'; active.task.finishedAt = now();
     } catch (error) {
       const why = error instanceof ProfileError ? reason(error.code, error.message) : reason('cancelled', '读取已取消，未继续发送请求');
-      cancel(entry, why); if (why.code === 'no_account') discard(entry);
+      cancel(entry, why);
+      if (why.code === 'guild_changed') invalidateGuild(entry, why);
+      if (why.code === 'no_account') discard(entry);
     } finally {
       if (entry.active === active) entry.active = null;
       snapshotTimes(entry);

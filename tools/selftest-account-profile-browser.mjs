@@ -16,7 +16,7 @@ process.env.CW_RESOURCE_DIR = path.join(directory, 'resources');
 process.env.CW_PROTO_BUNDLE = path.join(directory, 'no-real-game-protocol.js');
 process.env.CW_RESOURCE_AUTO_UPDATE = '0';
 const tables = {
-  ModuleOpenCfg: [{ moduleId: '英雄装备', playerLevel: 16 }, { moduleId: '英雄徽章', playerLevel: 16 }, { moduleId: '世界', playerLevel: 20 }, { moduleId: '藏品', playerLevel: 20 }],
+  ModuleOpenCfg: [{ moduleId: '英雄装备', playerLevel: 16 }, { moduleId: '英雄徽章', playerLevel: 16 }, { moduleId: '世界', playerLevel: 20 }, { moduleId: '藏品', playerLevel: 20 }, { moduleId: '联盟商船', playerLevel: 18 }],
   BuildingUnlockCfg: [{ buildingType: '博物馆', buildingId: '1博物馆' }],
   HeroCfg: [
     { id: 'a-captain', name: '甲专属船长', quality: 'SR', career: '辅助', faction: '海洋' },
@@ -81,13 +81,13 @@ function localSettings() {
     const file = path.join(directory, name); return [name, fs.existsSync(file) ? fs.readFileSync(file).toString('base64') : null];
   }));
 }
-function installClient(app, id) {
+function installClient(app, id, { manyAids = false } = {}) {
   const session = app.sessions.get(id); assert(session, 'GET settings only prepares the isolated fixture session');
   const client = new EventEmitter(), state = { heroLevel: id === 'a' ? 42 : 52, petUid: '0', failHeroes: false, holdHero: null };
   const clientProtocol = { ...protocol };
   if (id === 'b') delete clientProtocol.MyFormationPresetResponse; // Real backend produces unsupported, not a fabricated frontend DTO.
   const player = { playerId: id === 'a' ? { low: 1, high: 2097152, unsigned: false } : '22',
-    worldId: id === 'a' ? 18 : 28, guildId: id === 'a' ? '9007199254741001' : 0, bornWorldId: id === 'a' ? 12 : 22, nickname: '同名船长',
+    worldId: id === 'a' ? 18 : 28, guildId: id === 'a' ? '9007199254742000' : 0, bornWorldId: id === 'a' ? 12 : 22, nickname: '同名船长',
     level: state.heroLevel, mainlineStage: id === 'a' ? 25 : 35, power: exact.power, vip: { vipLevel: 3 }, token: 'profile-secret-player' };
   Object.assign(client, { connected: true, protocol: clientProtocol, pending: [], watchers: [], readGate: null, readTail: null,
     calls: [], unexpected: [], maximumPending: 0, freeRecruitTimes: { hero: 0, antique: 0 },
@@ -119,8 +119,10 @@ function installClient(app, id) {
           MainTaskInfoRequest: { task: { taskId: id === 'a' ? 1001 : 1002, progress: '3' } },
           AllAntiqueRequest: { antiques: [{ id: 'test-antique', star: 2 }], suits: [{ id: 1, level: 3 }], masterLv: 4 },
           MyFleetsRequest: { fleets: [{ buildingId: '1远征船', state: 1, durability: 100, maxDura: 200 }] },
-          GuildInfoRequest: { guild: { guildId: '9007199254741001', name: '甲测试联盟', level: 7, memberCount: 12, gotWelfareTime: 10, welfarePack: [{ createTime: 20 }] }, myTitle: 2 },
+          GuildInfoRequest: { guild: { guildId: '9007199254742000', name: '甲测试联盟', level: 7, memberCount: 12, gotWelfareTime: 10, welfarePack: [{ createTime: 20 }] }, myTitle: 2 },
           GuildTechInfoRequest: { tech: [{ techId: 7, level: 3 }] },
+          GuildAidListRequest: { askItems: Array.from({ length: manyAids ? 21 : 1 }, (_, index) => ({ reqId: String(9007199254741015n + BigInt(index)), reqItemId: 'iron', asker: { playerId: '22', nickname: index ? '盟友' + index : '离线盟友' }, endTime: 1800000000 })) },
+          GuildShipRequest: { period: 3, ship: [{ shipId: 10, type: 3, state: 1, preparedEndTime: 1800000000, mvEndTime: 0, cabin: [{ crewId: 1, player: null, order: [{ id: 'iron', num: 4, type: 0 }] }, { crewId: 2, player: { playerId: '22' } }], reward: { asset: [{ id: 'iron', num: 5, type: 0 }] } }], ownRun: [{ shipId: 11, type: 2, state: 2, mvEndTime: 1800000100 }] },
           SeasonTaskStageRequest: { stage: 2 },
           MyGuildAidRequest: { aids: [{ reqId: '9007199254741011', reqItemId: 'iron', endTime: 1800000000, helper: { playerId: '22' } }] },
           DailyTaskInfoRequest: { dailyTask: [{ id: 1001, progress: 3, targetProgress: 3, rewardClaimed: false }], dailyActivity: 30, weeklyActivity: 50, dailyRewardClaimed: [1], weeklyRewardClaimed: [] },
@@ -152,7 +154,10 @@ try {
   assert(executablePath, '未找到浏览器；请设置 CW_BROWSER_TEST_EXECUTABLE');
   fs.mkdirSync(output, { recursive: true });
   browser = await chromium.launch({ executablePath, headless: true });
-  for (const width of [320, 360, 768, 1440]) {
+  const allowedWidths = [320, 360, 768, 1440];
+  const widths = process.env.CW_PROFILE_TEST_WIDTHS ? process.env.CW_PROFILE_TEST_WIDTHS.split(',').map(Number) : allowedWidths;
+  assert(widths.length && new Set(widths).size === widths.length && widths.every(width => allowedWidths.includes(width)), '无效的资料页测试宽度');
+  for (const width of widths) {
     let stage = '建立隔离服务', context;
     saveStore({ version: 1, activeId: 'a', accounts: structuredClone(accounts) });
     const existingSettings = loadAutomationSettings('a');
@@ -173,7 +178,7 @@ try {
       const loops = {};
       for (const account of accounts) { await setupGet('settings', account.id); loops[account.id] = await setupGet('loop', account.id); }
       const beforeSettings = localSettings(), beforeAccounts = structuredClone(loadStore().accounts);
-      const a = installClient(app, 'a'); clients.set('a', a);
+      const a = installClient(app, 'a', { manyAids: width === 1440 }); clients.set('a', a);
       a.client.connected = false; // 初始断开，单独验证资料页本身不触发连接或读取。
       app.server.on('request', (request, response) => {
         if (request.method === 'POST') {
@@ -281,7 +286,7 @@ try {
       async function switchProfile(id) { return cacheByUi(id, () => chooseAccount(id)); }
       async function expandDetails() {
         const summaries = root.locator('details > summary'); assert(await summaries.count() >= 5, '分组详情必须可按需展开');
-        const closed = root.locator('details:not([open]) > summary');
+        const closed = root.locator('details:not([open]):not([data-profile-protocol-details]) > summary');
         for (let attempt = 0; attempt < 50; attempt++) {
           if (!await closed.count()) return;
           await closed.first().click(); // Re-observe after each click: connection hints may legitimately remount the view.
@@ -342,9 +347,30 @@ try {
       await readCache('a');
 
       stage = 'N02 显式全组纯读、精确ID和库存、来源与原始时间';
-      const full = await refresh('a'); await expandDetails();
+      const full = await refresh('a');
+      const guildCard = group('guild'), guildDetail = guildCard.locator('details').first();
+      if (!(await guildDetail.evaluate(node => node.open))) await guildDetail.locator('summary').first().click();
+      await guildCard.getByText('离线盟友').waitFor();
+      const technical = guildCard.locator('[data-profile-protocol-details]');
+      assert.equal(await technical.evaluate(node => node.open), false, '原始协议名称默认折叠');
+      assert.equal(await technical.locator('dd').first().isVisible(), false);
+      assert.equal(await guildCard.getByLabel('联盟商船筛选').count(), 0, '少量新商船记录不显示多余筛选框');
+      assert.equal(await guildCard.getByLabel('我的商船记录筛选').count(), 0);
+      const memberSearch = guildCard.getByLabel('联盟成员求助筛选');
+      if (width === 1440) {
+        assert.equal(await memberSearch.count(), 1, '多页成员求助保留筛选');
+        await memberSearch.fill('盟友20'); await guildCard.getByText('盟友20', { exact: true }).waitFor();
+        assert.equal(await guildCard.getByText('离线盟友', { exact: true }).count(), 0);
+        await memberSearch.fill(''); await guildCard.getByText('离线盟友', { exact: true }).waitFor();
+      } else assert.equal(await memberSearch.count(), 0, '少量成员求助不显示多余筛选框');
+      if (width === 320 || width === 1440) {
+        const originalScroll = await page.evaluate(() => scrollY);
+        await guildCard.screenshot({ path: path.join(output, 'guild-profile-' + width + '.png'), animations: 'disabled' });
+        await page.evaluate(value => scrollTo(0, value), originalScroll);
+      }
+      await technical.locator('summary').click(); assert.equal(await technical.locator('dd').first().isVisible(), true, '技术详情仍可按需查看');
       assert(profileReplies.some(row => row.path === statusPath && row.account === 'a' && row.data.taskId === full.taskId && row.sent), '显式全组更新必须实际产生账号/task绑定的状态GET');
-      assert.deepEqual(a.client.calls.map(call => call.name), ['AllHeroRequest','GetFormationRequest','MyFormationPresetRequest','AllPetRequest','EquipsRequest','BadgesRequest','OnWaterRequest','MyFleetsRequest','AllAntiqueRequest','OnWaterRequest','MuseumInfoRequest','WeekInfoRequest','WeekBattlePassInfoRequest','WeekInfoRequest','WeekOrderInfoRequest','WeekInfoRequest','GuildInfoRequest','GuildTechInfoRequest','SeasonTaskStageRequest','MyGuildAidRequest','DailyTaskInfoRequest','AllItemRequest','AllResourceRequest','MainTaskInfoRequest','TrialRaidInfoRequest']);
+      assert.deepEqual(a.client.calls.map(call => call.name), ['AllHeroRequest','GetFormationRequest','MyFormationPresetRequest','AllPetRequest','EquipsRequest','BadgesRequest','OnWaterRequest','MyFleetsRequest','AllAntiqueRequest','OnWaterRequest','MuseumInfoRequest','WeekInfoRequest','WeekBattlePassInfoRequest','WeekInfoRequest','WeekOrderInfoRequest','WeekInfoRequest','GuildInfoRequest','GuildTechInfoRequest','SeasonTaskStageRequest','MyGuildAidRequest','GuildAidListRequest','GuildShipRequest','GuildInfoRequest','DailyTaskInfoRequest','AllItemRequest','AllResourceRequest','MainTaskInfoRequest','TrialRaidInfoRequest']);
       assert.equal(full.snapshot.groups.identity.readAt, a.observedAt); assert.equal(full.snapshot.groups.progression.readAt, a.observedAt);
       assert.equal(full.snapshot.groups.identity.data.playerId, exact.uid); assert.equal(full.snapshot.groups.inventory.data.items[0].quantity, exact.stock);
       assert.equal(full.snapshot.groups.inventory.data.resources[0].quantity, exact.power);
@@ -409,7 +435,7 @@ try {
       await page.locator('#tabs [data-tab="overview"]').click();
       const homeAdvice = page.getByRole('region', { name: '账号发展建议' });
       await homeAdvice.getByText(/主线阵容参考：甲专属船长/).waitFor();
-      assert.match(await homeAdvice.innerText(), /优先培养参考：甲专属船长 提升至 50 级/);
+      await homeAdvice.getByText(/优先培养参考：甲专属船长 提升至 50 级/).waitFor();
       if (width === 320 || width === 1440) await page.screenshot({ path: path.join(output, 'home-development-' + width + '.png'), animations: 'disabled' });
       const returned = await cacheByUi('a', () => homeAdvice.getByRole('button', { name: '查看完整建议' }).click());
       for (const key of PROFILE_GROUPS) await root.locator('[data-profile-group="' + key + '"][data-profile-status="' + returned.snapshot.groups[key].status + '"]').waitFor();
@@ -423,16 +449,17 @@ try {
         await page.evaluate(y => scrollTo(0, y), position);
       }
       assert.match(await group('heroes').innerText(), /test-gear.*9007199254741001/);
-      assert.equal(full.snapshot.groups.guild.data.guildId, '9007199254741001');
+      assert.equal(full.snapshot.groups.guild.data.guildId, '9007199254742000');
       assert.match(await group('guild').innerText(), /甲测试联盟/);
       assert.match(await group('guild').innerText(), /联盟生产科技/);
       assert.match(await group('guild').innerText(), /已有援助/);
+      assert.match(await group('guild').innerText(), /离线盟友/);
+      assert.match(await group('guild').innerText(), /红船/);
+      assert.match(await group('guild').innerText(), /舱位需求/);
+      assert.match(await group('guild').innerText(), /铁矿 × 4/);
+      assert.equal(full.snapshot.groups.guild.data.ships[0].occupiedCount, 1);
+      assert.equal(full.snapshot.groups.guild.data.ownShips[0].occupiedCount, null);
       assert.equal(full.snapshot.groups.guild.data.welfareCount, 1);
-      if (width === 320 || width === 1440) {
-        const originalScroll = await page.evaluate(() => scrollY);
-        await group('guild').screenshot({ path: path.join(output, 'guild-profile-' + width + '.png'), animations: 'disabled' });
-        await page.evaluate(value => scrollTo(0, value), originalScroll);
-      }
       assert.equal(full.snapshot.groups.activities.data.weekOrder.materials[0].quantity, '3');
       assert.match(await group('activities').innerText(), /面包/);
       assert.equal(full.snapshot.groups.activities.data.battlePass.tasks[0].claimed, false);
@@ -456,7 +483,7 @@ try {
       assert.equal(await group('inventory').locator('tbody tr').filter({ hasText: 'iron' }).locator('td').last().innerText(), exact.stock, '库存必须保留原始精确十进制字串');
       assert.equal(await group('inventory').locator('tbody tr').filter({ hasText: '已确认空库存' }).locator('td').last().innerText(), '0', '已确认零与未知应明确区分');
       assert.equal(await group('identity').locator('[data-profile-read-at]').getAttribute('data-profile-read-at'), String(a.observedAt));
-      for (const key of PROFILE_GROUPS) { const text = await group(key).innerText(); assert.match(text, /来源/); assert.match(text, /采集时间/); assert.match(text, /读取窗口|来源请求窗口/); }
+      for (const key of PROFILE_GROUPS) { const text = await group(key).innerText(); assert.match(text, /来源/); assert.match(text, /采集时间/); const technicalText = await group(key).locator('[data-profile-protocol-details]').textContent(); assert.match(technicalText, /来源请求窗口/); }
       assert.match(await group('identity').innerText(), /过期|较旧/);
       assert.doesNotMatch(await root.innerText(), /profile-secret|fixture[.]invalid/); report(stage);
 
@@ -656,7 +683,7 @@ try {
       await context?.close(); app.server.closeAllConnections(); await app.close();
     }
   }
-  console.log('账号资料浏览器专项通过：N01–N06 × 320/360/768/1440，真实HTTP投影与UI操作，未连接真实游戏。');
+  console.log('账号资料浏览器专项通过：N01–N06 × ' + widths.join('/') + '，真实HTTP投影与UI操作，未连接真实游戏。');
 } finally {
   await browser?.close(); GameClient.prototype.connect = originalConnect;
   assert.equal(path.dirname(directory), temporaryRoot); assert(path.basename(directory).startsWith('cw-account-profile-browser-'));

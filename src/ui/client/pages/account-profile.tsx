@@ -240,36 +240,44 @@ function DataTable({
   title,
   headings,
   data,
+  searchAfter = -1,
 }: {
   title: string;
   headings: string[];
   data: DataRow[];
+  searchAfter?: number;
 }) {
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
+  const showSearch = data.length > searchAfter;
+  const activeQuery = showSearch ? query : "";
   const filtered = data.filter((row) =>
     row.cells.some((cell) =>
-      cell.toLocaleLowerCase().includes(query.toLocaleLowerCase().trim()),
+      cell.toLocaleLowerCase().includes(activeQuery.toLocaleLowerCase().trim()),
     ),
   );
   const pageCount = Math.max(1, Math.ceil(filtered.length / 20));
   const current = Math.min(page, pageCount - 1);
   return (
     <>
-      <label className={styles.filter}>
-        {title}筛选
-        <input
-          type="search"
-          value={query}
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setPage(0);
-          }}
-          placeholder="按名称或编号筛选"
-        />
-      </label>
+      {showSearch ? (
+        <label className={styles.filter}>
+          {title}筛选
+          <input
+            type="search"
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setPage(0);
+            }}
+            placeholder="按名称或编号筛选"
+          />
+        </label>
+      ) : (
+        <h4>{title}</h4>
+      )}
       <p>
-        {data.length} 项记录{query ? `，匹配 ${filtered.length} 项` : ""}
+        {data.length} 项记录{activeQuery ? `，匹配 ${filtered.length} 项` : ""}
       </p>
       {filtered.length ? (
         <div
@@ -876,7 +884,57 @@ function GroupDetails({
           ? "当前协议不支持，尚未读取"
           : value === "failed"
             ? "读取失败，可稍后重试"
-            : "未知";
+            : value === "locked"
+              ? "角色等级尚未开放"
+              : value === "inactive"
+                ? "当前活动未开放"
+                : "未知";
+    const shipType = (value: unknown) =>
+      value === 1
+        ? "紫船"
+        : value === 2
+          ? "橙船"
+          : value === 3
+            ? "红船"
+            : `类型 ${show(value)}`;
+    const shipState = (value: unknown) =>
+      value === 1 ? "准备中" : value === 2 ? "航行中" : `状态 ${show(value)}`;
+    const assetText = (value: unknown, empty: string) =>
+      value === null
+        ? "未知"
+        : rows(value)
+            .map((item) => `${show(item.name)} × ${show(item.quantity)}`)
+            .join("、") || empty;
+    const cabinText = (value: unknown) =>
+      value === null
+        ? "未知"
+        : rows(value)
+            .map(
+              (cabin) =>
+                show(cabin.id) +
+                "号舱（" +
+                (cabin.occupied === true
+                  ? "已占"
+                  : cabin.occupied === false
+                    ? "空位"
+                    : "未知") +
+                "）：" +
+                assetText(cabin.requirements, "无材料记录"),
+            )
+            .join("；") || "无舱位记录";
+    const shipRows = (value: unknown) =>
+      rows(value).map((ship) => ({
+        key: show(ship.shipId),
+        cells: [
+          `${shipType(ship.type)} · ${show(ship.shipId)}`,
+          shipState(ship.state),
+          gameSeconds(ship.preparedEndTime),
+          gameSeconds(ship.arrivalTime),
+          `${show(ship.occupiedCount)} / ${show(ship.cabinCount)}`,
+          cabinText(ship.cabins),
+          assetText(ship.rewards, "无奖励记录"),
+        ],
+      }));
     return (
       <>
         <Facts
@@ -892,10 +950,12 @@ function GroupDetails({
         />
         <p>
           联盟科技：{stateText(data.techStatus)} · 赛季阶段：
-          {stateText(data.stageStatus)} · 我的求助：{stateText(data.aidStatus)}
+          {stateText(data.stageStatus)} · 我的求助：{stateText(data.aidStatus)}{" "}
+          · 成员求助：{stateText(data.memberAidStatus)} · 联盟商船：
+          {stateText(data.shipStatus)}
         </p>
         <p>
-          只展示已返回的资料；未读取不等于没有。福利数不包含工具内待确认的领取结果，查看不会捐赠、领取或升级。
+          只展示已返回的资料；未读取不等于没有。福利数不包含工具内待确认的领取结果，查看不会捐赠、领取、升级或派船。
         </p>
         {data.techStatus === "fresh" && (
           <DataTable
@@ -927,6 +987,57 @@ function GroupDetails({
               ],
             }))}
           />
+        )}
+        {data.memberAidStatus === "fresh" && (
+          <DataTable
+            title="联盟成员求助"
+            searchAfter={20}
+            headings={["求助人", "物品 / 编号", "结束时间"]}
+            data={rows(data.memberAids).map((item) => ({
+              key: show(item.id),
+              cells: [
+                show(item.requester) + (item.isSelf === true ? "（我）" : ""),
+                `${show(item.name)} · ${show(item.itemId)}`,
+                gameSeconds(item.endTime),
+              ],
+            }))}
+          />
+        )}
+        {data.shipStatus === "fresh" && (
+          <>
+            <p>
+              商船期次：{show(data.shipPeriod)}
+              。舱位和奖励来自服务器返回，不代表已经报名或具备参与条件；本人记录可能包含已到港船只。
+            </p>
+            <DataTable
+              title="联盟商船"
+              searchAfter={20}
+              headings={[
+                "船只",
+                "状态",
+                "准备结束",
+                "到港时间",
+                "已占 / 舱位",
+                "舱位需求",
+                "奖励",
+              ]}
+              data={shipRows(data.ships)}
+            />
+            <DataTable
+              title="我的商船记录"
+              searchAfter={20}
+              headings={[
+                "船只",
+                "状态",
+                "准备结束",
+                "到港时间",
+                "已占 / 舱位",
+                "舱位需求",
+                "奖励",
+              ]}
+              data={shipRows(data.ownShips)}
+            />
+          </>
         )}
       </>
     );
@@ -1115,18 +1226,6 @@ function GroupCard({
         <details className={styles.details}>
           <summary>展开{titles[id]}详情</summary>
           <div className={styles.notes}>
-            <Facts
-              values={[
-                ["最近尝试", time(group?.attemptedAt)],
-                ["来源请求窗口开始", time(group?.source?.startedAt)],
-                ["来源请求窗口结束", time(group?.source?.finishedAt)],
-                [
-                  "纯读消息",
-                  group?.source?.requests.join("、") ||
-                    "无（尚未读取或只取原会话观察）",
-                ],
-              ]}
-            />
             {group?.data ? (
               <GroupDetails id={id} data={group.data} equipment={equipment} />
             ) : (
@@ -1134,6 +1233,21 @@ function GroupCard({
                 本组没有可展示的数据。未知不等于 0，也不表示已解锁或可以执行。
               </p>
             )}
+            <details className={styles.details} data-profile-protocol-details>
+              <summary>查看读取技术详情</summary>
+              <Facts
+                values={[
+                  ["最近尝试", time(group?.attemptedAt)],
+                  ["来源请求窗口开始", time(group?.source?.startedAt)],
+                  ["来源请求窗口结束", time(group?.source?.finishedAt)],
+                  [
+                    "纯读消息",
+                    group?.source?.requests.join("、") ||
+                      "无（尚未读取或只取原会话观察）",
+                  ],
+                ]}
+              />
+            </details>
           </div>
         </details>
       </CardContent>

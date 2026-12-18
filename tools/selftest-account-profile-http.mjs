@@ -269,7 +269,8 @@ try {
   await ready(); a.session.player.guildId = '1001';
   const guildReplies = { GuildInfoRequest: { guild: { guildId: '1001', name: '隔离联盟', level: 2, memberCount: 3 } },
     GuildTechInfoRequest: { tech: [{ techId: 7, level: 2 }] }, SeasonTaskStageRequest: { stage: 1 },
-    MyGuildAidRequest: { aids: [{ reqId: '9007199254741011', reqItemId: 'iron', helper: { playerId: 0 } }] } };
+    MyGuildAidRequest: { aids: [{ reqId: '9007199254741011', reqItemId: 'iron', helper: { playerId: 0 } }] },
+    GuildAidListRequest: { askItems: [] } };
   a.client.hook = name => guildReplies[name];
   const guildStart = await api('account-profile/refresh', { groups: ['guild'] }); assert.equal(guildStart.status, 202);
   const guildView = await finished(guildStart.data.taskId);
@@ -277,6 +278,19 @@ try {
   assert.equal(guildView.snapshot.groups.guild.data.technologies[0].level, 2);
   assert.equal(guildView.snapshot.groups.guild.data.myAids[0].id, '9007199254741011');
   assert.deepEqual(localFiles(), pendingFiles, '联盟资料查询不得修改本地配置、账本或阵容');
+  await ready(); let serverGuildReads = 0;
+  a.client.hook = name => name === 'GuildInfoRequest'
+    ? { guild: { guildId: ++serverGuildReads === 1 ? '1001' : '1003', name: '服务器联盟' } }
+    : guildReplies[name];
+  const serverChanged = await api('account-profile/refresh', { groups: ['guild'] }); assert.equal(serverChanged.status, 202);
+  const serverChangedResult = await finished(serverChanged.data.taskId);
+  assert.equal(serverChangedResult.task.status, 'cancelled');
+  assert.equal(serverChangedResult.snapshot.groups.guild.data, null, '服务器换联盟时必须清除已有旧缓存');
+  assert(!JSON.stringify(serverChangedResult).includes('隔离联盟'));
+  assert.equal(a.session.player.guildId, '1001', '此场景中本地会话尚未更新');
+  await ready(); a.client.hook = name => guildReplies[name];
+  const restoredGuild = await api('account-profile/refresh', { groups: ['guild'] }); assert.equal(restoredGuild.status, 202);
+  assert.equal((await finished(restoredGuild.data.taskId)).snapshot.groups.guild.data.guildId, '1001');
   await ready(); const guildGate = deferred(), guildEntered = deferred();
   a.client.hook = async name => { if (name === 'GuildTechInfoRequest') { guildEntered.resolve(); await guildGate.promise; } return guildReplies[name]; };
   const changingGuild = await api('account-profile/refresh', { groups: ['guild'] }); assert.equal(changingGuild.status, 202);

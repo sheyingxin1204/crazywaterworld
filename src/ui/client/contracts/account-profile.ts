@@ -359,6 +359,58 @@ function dataValid(id: ProfileGroupId, data: Record<string, unknown>): boolean {
         String(value),
       );
     const member = data.membership === "member";
+    const shipStatus = (value: unknown) =>
+      status(value) || value === "locked" || value === "inactive";
+    const assetsValid = (value: unknown) =>
+      value === null ||
+      (records(value) &&
+        value.length <= 100 &&
+        value.every(
+          (item) =>
+            identifier(item.id) &&
+            typeof item.name === "string" &&
+            nullableQuantity(item.quantity) &&
+            nullableInteger(item.type),
+        ));
+    const cabinsValid = (row: Record<string, unknown>) => {
+      if (row.cabins === null)
+        return row.cabinCount === null && row.occupiedCount === null;
+      return (
+        records(row.cabins) &&
+        row.cabins.length <= 50 &&
+        row.cabinCount === row.cabins.length &&
+        new Set(row.cabins.map((cabin) => cabin.id)).size ===
+          row.cabins.length &&
+        row.cabins.every(
+          (cabin) =>
+            integer(cabin.id) &&
+            cabin.id > 0 &&
+            (cabin.occupied === null || typeof cabin.occupied === "boolean") &&
+            assetsValid(cabin.requirements),
+        ) &&
+        (row.occupiedCount === null ||
+          (row.cabins.every((cabin) => typeof cabin.occupied === "boolean") &&
+            row.occupiedCount ===
+              row.cabins.filter((cabin) => cabin.occupied === true).length))
+      );
+    };
+    const shipsValid = (value: unknown) =>
+      records(value) &&
+      value.length <= 200 &&
+      new Set(value.map((row) => row.shipId)).size === value.length &&
+      value.every(
+        (row) =>
+          integer(row.shipId) &&
+          row.shipId > 0 &&
+          nullableInteger(row.type) &&
+          nullableInteger(row.state) &&
+          nullableQuantity(row.preparedEndTime) &&
+          nullableQuantity(row.arrivalTime) &&
+          nullableInteger(row.cabinCount) &&
+          nullableInteger(row.occupiedCount) &&
+          cabinsValid(row) &&
+          assetsValid(row.rewards),
+      );
     return (
       (member
         ? exactId(data.guildId)
@@ -377,13 +429,23 @@ function dataValid(id: ProfileGroupId, data: Record<string, unknown>): boolean {
       status(data.techStatus) &&
       status(data.stageStatus) &&
       status(data.aidStatus) &&
+      status(data.memberAidStatus) &&
+      shipStatus(data.shipStatus) &&
       (member
-        ? [data.techStatus, data.stageStatus, data.aidStatus].every(
-            (value) => value !== "not_applicable",
-          )
-        : [data.techStatus, data.stageStatus, data.aidStatus].every(
-            (value) => value === "not_applicable",
-          )) &&
+        ? [
+            data.techStatus,
+            data.stageStatus,
+            data.aidStatus,
+            data.memberAidStatus,
+            data.shipStatus,
+          ].every((value) => value !== "not_applicable")
+        : [
+            data.techStatus,
+            data.stageStatus,
+            data.aidStatus,
+            data.memberAidStatus,
+            data.shipStatus,
+          ].every((value) => value === "not_applicable")) &&
       (data.techStatus === "fresh"
         ? records(data.technologies) &&
           new Set(data.technologies.map((item) => item.id)).size ===
@@ -411,7 +473,34 @@ function dataValid(id: ProfileGroupId, data: Record<string, unknown>): boolean {
               nullableQuantity(item.endTime) &&
               (item.ready === null || typeof item.ready === "boolean"),
           )
-        : data.myAids === null)
+        : data.myAids === null) &&
+      (data.memberAidStatus === "fresh"
+        ? records(data.memberAids) &&
+          new Set(data.memberAids.map((item) => item.id)).size ===
+            data.memberAids.length &&
+          data.memberAids.every(
+            (item) =>
+              exactId(item.id) &&
+              identifier(item.itemId) &&
+              typeof item.name === "string" &&
+              nullableString(item.requester) &&
+              (item.isSelf === null || typeof item.isSelf === "boolean") &&
+              nullableQuantity(item.askTime) &&
+              nullableQuantity(item.endTime),
+          )
+        : data.memberAids === null) &&
+      (data.shipStatus === "fresh"
+        ? integer(data.shipPeriod) &&
+          data.shipPeriod > 0 &&
+          shipsValid(data.ships) &&
+          shipsValid(data.ownShips)
+        : data.shipStatus === "inactive"
+          ? data.shipPeriod === 0 &&
+            data.ships === null &&
+            data.ownShips === null
+          : data.shipPeriod === null &&
+            data.ships === null &&
+            data.ownShips === null)
     );
   }
   if (id === "rewards")

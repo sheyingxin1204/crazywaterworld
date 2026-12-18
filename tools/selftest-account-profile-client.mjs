@@ -341,6 +341,43 @@ try {
       myAids: [
         { id: "1", itemId: "iron", name: "铁矿", endTime: null, ready: null },
       ],
+      memberAidStatus: "fresh",
+      memberAids: [
+        {
+          id: "2",
+          itemId: "iron",
+          name: "铁矿",
+          requester: "盟友",
+          isSelf: false,
+          askTime: null,
+          endTime: null,
+        },
+      ],
+      shipStatus: "fresh",
+      shipPeriod: 3,
+      ships: [
+        {
+          shipId: 1,
+          type: 3,
+          state: 1,
+          preparedEndTime: null,
+          arrivalTime: "0",
+          cabinCount: 2,
+          occupiedCount: 1,
+          cabins: [
+            {
+              id: 1,
+              occupied: false,
+              requirements: [
+                { id: "iron", name: "铁矿", quantity: "4", type: 0 },
+              ],
+            },
+            { id: 2, occupied: true, requirements: null },
+          ],
+          rewards: [{ id: "iron", name: "铁矿", quantity: "3", type: 0 }],
+        },
+      ],
+      ownShips: [],
     };
     assert.equal(parse(member).snapshot.groups.guild.data.guildId, "1001");
     const duplicateTech = structuredClone(member);
@@ -359,6 +396,33 @@ try {
       ready: false,
     });
     assert.throws(() => parse(duplicateAid), /响应无效/);
+    const duplicateMember = structuredClone(member);
+    duplicateMember.snapshot.groups.guild.data.memberAids.push({
+      ...duplicateMember.snapshot.groups.guild.data.memberAids[0],
+    });
+    assert.throws(() => parse(duplicateMember), /响应无效/);
+    const impossibleCabins = structuredClone(member);
+    impossibleCabins.snapshot.groups.guild.data.ships[0].occupiedCount = 3;
+    assert.throws(() => parse(impossibleCabins), /响应无效/);
+    const duplicateCabin = structuredClone(member);
+    duplicateCabin.snapshot.groups.guild.data.ships[0].cabins[1].id = 1;
+    assert.throws(() => parse(duplicateCabin), /响应无效/);
+    const mismatchedCabins = structuredClone(member);
+    mismatchedCabins.snapshot.groups.guild.data.ships[0].cabins[0].occupied =
+      null;
+    assert.throws(() => parse(mismatchedCabins), /响应无效/);
+    const duplicateShip = structuredClone(member);
+    duplicateShip.snapshot.groups.guild.data.ships.push({
+      ...duplicateShip.snapshot.groups.guild.data.ships[0],
+    });
+    assert.throws(() => parse(duplicateShip), /响应无效/);
+    const falseInactive = structuredClone(member);
+    falseInactive.snapshot.groups.guild.data.shipStatus = "inactive";
+    assert.throws(() => parse(falseInactive), /响应无效/);
+    invalid((v) => {
+      v.snapshot.groups.guild.data.memberAidStatus = "fresh";
+      v.snapshot.groups.guild.data.memberAids = [];
+    });
     invalid((v) => {
       v.snapshot.atomic = true;
     });
