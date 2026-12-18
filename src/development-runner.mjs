@@ -112,9 +112,13 @@ export async function runDevelopmentLevelStep({ budget, client, protocol, config
     } catch { /* Keep the pending reservation when readback or persistence fails. */ }
   };
   const cancelAction = async (action, ticket, info) => {
-    await guard.cancel(action, ticket, info);
+    // The generic guard treats a prompt as a definite rejection, but this
+    // protocol does not identify which request produced it. Keep the shared
+    // material reservation unless this request is proven not to have sent.
+    const guarded = info?.notSent !== true && info?.error?.prompt
+      ? { ...info, error: new Error(info.error.message) } : info;
+    await guard.cancel(action, ticket, guarded);
     if (info?.notSent === true && granted) budget.cancelUnsent({ id: opId, notSent: true });
-    // A prompt has no request ID. An ambiguous rejection remains pending.
   };
   const results = await runHeroPlan(client, protocol, { steps: [step] }, { allowMutate: true, config, player, getSettings,
     enabled: () => live(granted), beforeAction, beforeWatchSend: beforeSend, afterAction, cancelAction });

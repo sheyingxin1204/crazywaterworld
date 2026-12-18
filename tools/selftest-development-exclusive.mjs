@@ -8,6 +8,7 @@ import { defaultSettings, createUsageLedger } from '../src/automation-settings.m
 import { createDevelopmentBudget } from '../src/development-budget.mjs';
 import { runDevelopmentLevelStep } from '../src/development-runner.mjs';
 import { createDevelopmentExecutionLeases } from '../src/development-execution-lease.mjs';
+import { pendingOrderMaterialSpends, confirmOrderMaterialSpends } from '../src/order-reservations.mjs';
 
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 const verify = evidence => ({ ...evidence, verified: true });
@@ -399,6 +400,41 @@ try {
     const names = wire.map(frame => frame.name), actionIndex = names.indexOf('HeroLevelUpRequest'), observerIndex = names.indexOf('ObserverRequest');
     assert(actionIndex >= 0 && observerIndex > actionIndex && names.slice(actionIndex + 1, observerIndex).includes('AllHeroRequest'),
       '观察者读取必须等待升级结果回读完成');
+  }
+  {
+    // Exercise the real prompt attribution path, not a hand-constructed error.
+    const { client, wire } = fixture((game, frame) => {
+      if (frame.name === 'HeroLevelUpRequest') { queueMicrotask(() => game.attributePrompt({ prompt: 7, args: [] })); return; }
+      const data = frame.name === 'AllHeroRequest' ? { heroes: [{ heroId: 'hero-a', level: 1 }] }
+        : frame.name === 'AllItemRequest' ? { items: [{ itemId: '英雄经验', num: 10 }] } : null;
+      if (!data) throw new Error('unexpected request ' + frame.name);
+      queueMicrotask(() => respond(game, frame.name, data));
+    });
+    const settings = defaultSettings(); settings.loop.heroes = true;
+    Object.assign(settings.heroes, { enabled: true, level: true, heroIds: ['hero-a'], keepExp: 1 });
+    const player = { playerId: 101, worldId: 2, level: 30 }, roleKey = '101@2';
+    const config = { tables: { HeroUpgradeCfg: { data: [{ level: 1, reqPlayerLv: 1, exp: 0 }, { level: 2, reqPlayerLv: 1, exp: 2 }] } } };
+    const budget = createDevelopmentBudget('prompt', 'exclusive', { file: path.join(dir, 'prompt-budget.json') });
+    const draft = budget.create({ roleKey, snapshotId: 'snapshot', snapshotRevision: 1, settingsRevision: 1, configVersion: 'cfg', ruleVersion: 'rule',
+      expiresAt: Date.now() + 60000, minReserve: 1, maxExp: 2, steps: [{ heroId: 'hero-a', from: 1, to: 2, exp: 2 }] });
+    budget.authorize({ digest: draft.digest, roleKey, snapshotId: 'snapshot', snapshotRevision: 1, settingsRevision: 1, configVersion: 'cfg', ruleVersion: 'rule', consent: true });
+    const ledger = createUsageLedger('prompt', { file: path.join(dir, 'prompt-usage.json') });
+    const executionLease = createDevelopmentExecutionLeases().acquire({ accountId: 'prompt', roleKey, mode: 'managed' });
+    let leaseId = '';
+    await assert.rejects(client.withExclusiveOperation(async lease => {
+      leaseId = lease.id;
+      const result = await runDevelopmentLevelStep({ budget, client, executionLease, protocol: { HeroLevelUpRequest: {} }, config, player,
+        getContext: () => ({ accountId: 'prompt', roleKey, client, player, generation: 1, queueLease: leaseId,
+          settingsRevision: 1, configVersion: 'cfg', ruleVersion: 'rule', running: lease.isCurrent(), paused: false }),
+        getSettings: () => settings, usageLedger: ledger, allowMutate: true });
+      assert.equal(result.status, 'pending');
+    }, { whileCurrent: () => true, priorTrafficVerified: verify, postTrafficVerified: () => null, mayResumeQueued: () => true }), /结果需要核对/);
+    assert.equal(client.connected, false, '结果未核对必须关闭连接');
+    assert.equal(wire.filter(frame => frame.name === 'HeroLevelUpRequest').length, 1);
+    assert.equal(budget.summary().awaitingConfirmation, true);
+    assert.equal(pendingOrderMaterialSpends(player).length, 1);
+    assert.throws(() => confirmOrderMaterialSpends(player, new Map([['英雄经验', 10]]), ['英雄经验']), /尚未确认/);
+    executionLease.release();
   }
   console.log('账号连接独占通过：旧请求排空、观察者隔离、取消、迟到任务与受保护英雄单步');
 } finally { assert.equal(path.dirname(dir), root); fs.rmSync(dir, { recursive: true, force: true }); }

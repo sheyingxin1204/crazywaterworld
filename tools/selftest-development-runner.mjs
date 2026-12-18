@@ -8,7 +8,7 @@ import { createDevelopmentBudget } from '../src/development-budget.mjs';
 import { runDevelopmentLevelStep } from '../src/development-runner.mjs';
 import { createDevelopmentExecutionLeases } from '../src/development-execution-lease.mjs';
 import { runHeroPlan } from '../src/heroes.mjs';
-import { beginOrderMaterialSpend, cancelOrderMaterialSpend, refreshOrderMaterialSpends } from '../src/order-reservations.mjs';
+import { beginOrderMaterialSpend, cancelOrderMaterialSpend, refreshOrderMaterialSpends, pendingOrderMaterialSpends, confirmOrderMaterialSpends } from '../src/order-reservations.mjs';
 import { reserveGold, cancelUnsentGold, refreshGoldSpend } from '../src/gold-reservations.mjs';
 
 const root = fs.realpathSync(os.tmpdir());
@@ -112,12 +112,27 @@ try {
     const sample = fixture(mode);
     assert.equal((await runDevelopmentLevelStep(sample.args)).status, 'pending', mode + ' 不确定时必须保留额度');
     assert.equal(sample.budget.summary().pendingExp, 2); assert.equal(sample.budget.summary().spent, 0);
+    if (mode === 'timeout' || mode === 'prompt')
+      assert.equal(pendingOrderMaterialSpends(sample.player).length, 1, '无编号提示或超时不能释放共享材料占用');
+    if (mode === 'prompt') {
+      assert.throws(() => confirmOrderMaterialSpends(sample.player, new Map([['英雄经验', 10]]), ['英雄经验']), /尚未确认/, '其他操作不能重复使用待确认材料');
+      assert.throws(() => confirmOrderMaterialSpends({ ...sample.player }, new Map([['英雄经验', 10]]), ['英雄经验']), /尚未确认/, '同角色其他会话也必须共享占用');
+      assert.doesNotThrow(() => confirmOrderMaterialSpends({ ...sample.player, worldId: 3 }, new Map([['英雄经验', 10]]), ['英雄经验']), '不同区服不应被误阻断');
+      assert.doesNotThrow(() => confirmOrderMaterialSpends(sample.player, new Map([['其他材料', 10]]), ['其他材料']), '无关材料不应被误阻断');
+      await refreshOrderMaterialSpends(sample.client, sample.player);
+      assert.equal(pendingOrderMaterialSpends(sample.player).length, 1, '未回读到升级时必须继续占用');
+      sample.state.level = 2; sample.state.stock = 8;
+      await refreshOrderMaterialSpends(sample.client, sample.player);
+      assert.equal(pendingOrderMaterialSpends(sample.player).length, 0, '业务状态和库存回读后可结算共享材料');
+      assert.equal(sample.budget.summary().awaitingConfirmation, true, '材料结算不等于方案结果已确认');
+    }
     const beforeReads = sample.state.reads.length;
     assert.equal((await runDevelopmentLevelStep(sample.args)).status, 'pending');
     assert.equal(sample.state.reads.length, beforeReads, '待确认时不自动重读或重发');
     assert.equal(sample.state.writes.length, 1, '结果未知不能重复发送');
     const restarted = createDevelopmentBudget(sample.context.accountId, 'plan', { file: path.join(directory, sample.context.accountId + '.json') });
     assert.equal(restarted.summary().awaitingConfirmation, true, '进程重启保留待确认预算');
+    if (mode === 'prompt') assert.equal(restarted.legacyStatus(sample.context.roleKey).blocked, true, '重启后待确认预算仍阻止旧操作');
   }
 
   for (const mode of ['switch-after-send', 'pause-after-send']) {
@@ -145,6 +160,7 @@ try {
   assert.equal((await waiting).status, 'not_sent');
   assert.equal(paused.state.writes.length, 0, '读门等待期间暂停必须在发送前拦截');
   assert.equal(paused.budget.read().state, 'paused'); assert.equal(paused.budget.read().pending, null);
+  assert.equal(pendingOrderMaterialSpends(paused.player).length, 0, '已证明未发送时应释放材料占用');
 
   const leaseLost = fixture(); leaseLost.state.armGate = true;
   const waitingLeaseLost = runDevelopmentLevelStep(leaseLost.args);
