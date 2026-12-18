@@ -702,6 +702,15 @@ function GroupDetails({
         <p>
           这里只展示游戏返回的周期活动记录，活动内容和可领取奖励请查看活动中心。
         </p>
+        <p>
+          幸运转盘次数奖励：
+          {data.lotteryStatus === "fresh"
+            ? `读取时本期已抽 ${show(record(data.lottery).times)} 次，已领取至 ${show(record(data.lottery).claimedStage)} 档`
+            : data.lotteryStatus === "inactive"
+              ? "当前没有可确认的开放期次"
+              : "进度暂未确认，请重新读取"}
+          。
+        </p>
         <DataTable
           title="周期活动"
           headings={["活动", "期次", "开始时间", "结束时间"]}

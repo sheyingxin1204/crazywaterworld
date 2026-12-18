@@ -285,7 +285,15 @@ function dataValid(id: ProfileGroupId, data: Record<string, unknown>): boolean {
           nullableQuantity(activity.period) &&
           nullableQuantity(activity.startTime) &&
           nullableQuantity(activity.endTime),
-      )
+      ) &&
+      ["inactive", "unknown", "failed", "fresh"].includes(
+        String(data.lotteryStatus),
+      ) &&
+      (data.lottery === null ||
+        (isRecord(data.lottery) &&
+          nullableQuantity(data.lottery.period) &&
+          nullableInteger(data.lottery.times) &&
+          nullableInteger(data.lottery.claimedStage)))
     );
   if (id === "rewards")
     return (

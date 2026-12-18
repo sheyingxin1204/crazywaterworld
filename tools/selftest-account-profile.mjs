@@ -259,6 +259,23 @@ assert.equal(profileInteger(-1, { zero: true }), null); assert.equal(profileInte
   assert.equal(failed.snapshot.groups.rewards.status, 'failed');
   assert.deepEqual(failed.snapshot.groups.rewards.data, unknown.snapshot.groups.rewards.data);
 }
+// Lottery progress is bound to the observed event period and unknown values remain unknown.
+{
+  const f = fixture();
+  let period = 2;
+  f.state.hook = name => name === 'WeekInfoRequest' ? { activityTime: [{ type: 4, period, startTime: 1699990000, endTime: 1700010000 }] }
+    : name === 'WeekLotteryInfoRequest' ? { gotInfo: { times: 6, gotStage: 2 } } : undefined;
+  const first = await f.refresh(['activities']);
+  assert.equal(first.snapshot.groups.activities.data.lottery.period, '2');
+  assert.equal(first.snapshot.groups.activities.data.lottery.claimedStage, 2);
+  f.state.time += 2_000;
+  let reads = 0;
+  f.state.hook = name => name === 'WeekInfoRequest' ? { activityTime: [{ type: 4, period: ++reads === 1 ? 2 : 3, startTime: 1699990000, endTime: 1700010000 }] }
+    : name === 'WeekLotteryInfoRequest' ? { gotInfo: { times: 6, gotStage: 2 } } : undefined;
+  const changed = await f.refresh(['activities']);
+  assert.equal(changed.snapshot.groups.activities.data.lotteryStatus, 'failed');
+  assert.equal(changed.snapshot.groups.activities.data.lottery, null);
+}
 // Equipment remains locked below its configured level and never sends a query.
 {
   const f = fixture();

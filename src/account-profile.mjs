@@ -17,6 +17,7 @@ export const PROFILE_READ_REQUESTS = Object.freeze({
   AllAntiqueRequest: 'AllAntiqueResponse',
   MuseumInfoRequest: 'MuseumInfoResponse',
   WeekInfoRequest: 'WeekInfoResponse',
+  WeekLotteryInfoRequest: 'WeekLotteryInfoResponse',
   DailyTaskInfoRequest: 'DailyTaskInfoResponse',
   AllItemRequest: 'AllItemResponse',
   AllResourceRequest: 'AllResourceResponse',
@@ -531,8 +532,32 @@ export function createAccountProfile({ getContext, schedule, now = Date.now, ttl
       return { data: projectMuseum(reply, readAt), readAt, kind: 'game' };
     }
     if (key === 'activities') {
-      const reply = await request('WeekInfoRequest'), readAt = now();
-      return { data: projectActivities(reply, readAt), readAt, kind: 'game' };
+      const reply = await request('WeekInfoRequest');
+      const data = projectActivities(reply, now());
+      const serverNow = Math.floor((now() + (Number.isFinite(context.session.client.serverClockOffsetMs) ? context.session.client.serverClockOffsetMs : 0)) / 1000);
+      const activeLotteries = data.activities.filter(row => row.type === 4 && row.period && row.period !== '0'
+        && row.startTime && row.endTime && BigInt(row.startTime) <= BigInt(serverNow) && BigInt(row.endTime) > BigInt(serverNow));
+      data.lottery = null;
+      data.lotteryStatus = activeLotteries.length ? 'unknown' : 'inactive';
+      if (activeLotteries.length === 1 && supports(context, 'WeekLotteryInfoRequest')) {
+        try {
+          const info = await request('WeekLotteryInfoRequest');
+          const after = projectActivities(await request('WeekInfoRequest'), now());
+          const chosen = activeLotteries[0];
+          const afterNow = Math.floor((now() + (Number.isFinite(context.session.client.serverClockOffsetMs) ? context.session.client.serverClockOffsetMs : 0)) / 1000);
+          if (BigInt(chosen.endTime) <= BigInt(afterNow) || !after.activities.some(row => row.type === 4 && row.period === chosen.period && row.startTime === chosen.startTime && row.endTime === chosen.endTime))
+            throw new Error('活动期次已变化');
+          const got = ownField(info, 'gotInfo');
+          if (!got || typeof got !== 'object') throw invalid();
+          data.lottery = { period: chosen.period, times: number(ownField(got, 'times')), claimedStage: number(ownField(got, 'gotStage')) };
+          data.lotteryStatus = 'fresh';
+        } catch (error) {
+          if (error instanceof ProfileError && error.cancel) throw error;
+          data.lotteryStatus = 'failed';
+        }
+      }
+      const readAt = now();
+      return { data, readAt, kind: 'game' };
     }
     if (key === 'rewards') {
       const reply = await request('DailyTaskInfoRequest'), readAt = now();
