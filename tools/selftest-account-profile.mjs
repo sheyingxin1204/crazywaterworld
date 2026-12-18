@@ -302,6 +302,23 @@ assert.equal(profileInteger(-1, { zero: true }), null); assert.equal(profileInte
   assert.equal(ambiguous.snapshot.groups.activities.data.battlePassStatus, 'failed');
   assert.equal(ambiguous.snapshot.groups.activities.data.battlePass, null);
 }
+// Merchant order rewards and materials stay bound to one confirmed event period.
+{
+  const f = fixture();
+  f.state.hook = name => name === 'WeekInfoRequest' ? { activityTime: [{ type: 5, period: 3, startTime: 1699990000, endTime: 1700010000 }] }
+    : name === 'WeekOrderInfoRequest' ? { gotRwdId: [1], order: [{ id: '面包', num: 3 }], isGotFinal: false } : undefined;
+  const first = await f.refresh(['activities']);
+  assert.deepEqual(first.snapshot.groups.activities.data.weekOrder.rewards, [1]);
+  assert.equal(first.snapshot.groups.activities.data.weekOrder.materials[0].quantity, '3');
+  assert.equal(first.snapshot.groups.activities.data.weekOrder.finalClaimed, false);
+  f.state.time += 2_000;
+  let reads = 0;
+  f.state.hook = name => name === 'WeekInfoRequest' ? { activityTime: [{ type: 5, period: ++reads === 1 ? 3 : 4, startTime: 1699990000, endTime: 1700010000 }] }
+    : name === 'WeekOrderInfoRequest' ? { gotRwdId: [1], order: [] } : undefined;
+  const changed = await f.refresh(['activities']);
+  assert.equal(changed.snapshot.groups.activities.data.weekOrderStatus, 'failed');
+  assert.equal(changed.snapshot.groups.activities.data.weekOrder, null);
+}
 // Equipment remains locked below its configured level and never sends a query.
 {
   const f = fixture();

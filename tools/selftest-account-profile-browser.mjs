@@ -111,7 +111,8 @@ function installClient(app, id) {
           AllAntiqueRequest: { antiques: [{ id: 'test-antique', star: 2 }], suits: [{ id: 1, level: 3 }], masterLv: 4 },
           MyFleetsRequest: { fleets: [{ buildingId: '1远征船', state: 1, durability: 100, maxDura: 200 }] },
           DailyTaskInfoRequest: { dailyTask: [{ id: 1001, progress: 3, targetProgress: 3, rewardClaimed: false }], dailyActivity: 30, weeklyActivity: 50, dailyRewardClaimed: [1], weeklyRewardClaimed: [] },
-          WeekInfoRequest: { activityTime: [{ type: 1, period: 2, startTime: 1600000000, endTime: 2000000000 }] },
+          WeekInfoRequest: { activityTime: [{ type: 1, period: 2, startTime: 1600000000, endTime: 2000000000 }, { type: 5, period: 2, startTime: 1600000000, endTime: 2000000000 }] },
+          WeekOrderInfoRequest: { gotRwdId: [1], order: [{ id: '面包', num: 3 }], isGotFinal: false },
           WeekBattlePassInfoRequest: { score: 30, activePay: false, task: [{ taskId: 8, progress: 2, isGot: false }], got: [{ stage: 1, freeGot: true, payGot: false }] },
           MuseumInfoRequest: { exploreStages: [{ stageId: 1, progress: 2 }] },
           OnWaterRequest: { building: [{ buildingId: '1博物馆', level: 3, buildStartTime: 0, buildFinishTime: 0 }] },
@@ -321,11 +322,13 @@ try {
       stage = 'N02 显式全组纯读、精确ID和库存、来源与原始时间';
       const full = await refresh('a'); await expandDetails();
       assert(profileReplies.some(row => row.path === statusPath && row.account === 'a' && row.data.taskId === full.taskId && row.sent), '显式全组更新必须实际产生账号/task绑定的状态GET');
-      assert.deepEqual(a.client.calls.map(call => call.name), ['AllHeroRequest','GetFormationRequest','MyFormationPresetRequest','AllPetRequest','EquipsRequest','OnWaterRequest','MyFleetsRequest','AllAntiqueRequest','OnWaterRequest','MuseumInfoRequest','WeekInfoRequest','WeekBattlePassInfoRequest','WeekInfoRequest','DailyTaskInfoRequest','AllItemRequest','AllResourceRequest','MainTaskInfoRequest','TrialRaidInfoRequest']);
+      assert.deepEqual(a.client.calls.map(call => call.name), ['AllHeroRequest','GetFormationRequest','MyFormationPresetRequest','AllPetRequest','EquipsRequest','OnWaterRequest','MyFleetsRequest','AllAntiqueRequest','OnWaterRequest','MuseumInfoRequest','WeekInfoRequest','WeekBattlePassInfoRequest','WeekInfoRequest','WeekOrderInfoRequest','WeekInfoRequest','DailyTaskInfoRequest','AllItemRequest','AllResourceRequest','MainTaskInfoRequest','TrialRaidInfoRequest']);
       assert.equal(full.snapshot.groups.identity.readAt, a.observedAt); assert.equal(full.snapshot.groups.progression.readAt, a.observedAt);
       assert.equal(full.snapshot.groups.identity.data.playerId, exact.uid); assert.equal(full.snapshot.groups.inventory.data.items[0].quantity, exact.stock);
       assert.equal(full.snapshot.groups.inventory.data.resources[0].quantity, exact.power);
       assert.equal(full.snapshot.groups.inventory.data.reservationStatus, 'not_included');
+      assert.equal(full.snapshot.groups.activities.data.weekOrder.materials[0].quantity, '3');
+      assert.match(await group('activities').innerText(), /面包/);
       assert.equal(full.snapshot.groups.activities.data.battlePass.tasks[0].claimed, false);
       assert.equal(full.snapshot.groups.activities.data.battlePass.rewards[0].freeClaimed, true);
       assert.match(await group('activities').innerText(), /本期积分 30/);

@@ -19,6 +19,7 @@ export const PROFILE_READ_REQUESTS = Object.freeze({
   WeekInfoRequest: 'WeekInfoResponse',
   WeekLotteryInfoRequest: 'WeekLotteryInfoResponse',
   WeekBattlePassInfoRequest: 'WeekBattlePassInfoResponse',
+  WeekOrderInfoRequest: 'WeekOrderInfoResponse',
   DailyTaskInfoRequest: 'DailyTaskInfoResponse',
   AllItemRequest: 'AllItemResponse',
   AllResourceRequest: 'AllResourceResponse',
@@ -586,6 +587,32 @@ export function createAccountProfile({ getContext, schedule, now = Date.now, ttl
         } catch (error) {
           if (error instanceof ProfileError && error.cancel) throw error;
           data.battlePassStatus = 'failed';
+        }
+      }
+      const activeOrders = data.activities.filter(row => row.type === 5 && row.period && row.period !== '0'
+        && row.startTime && row.endTime && BigInt(row.startTime) <= BigInt(serverNow) && BigInt(row.endTime) > BigInt(serverNow));
+      data.weekOrder = null;
+      data.weekOrderStatus = activeOrders.length ? 'unknown' : 'inactive';
+      if (activeOrders.length === 1 && supports(context, 'WeekOrderInfoRequest')) {
+        try {
+          const info = await request('WeekOrderInfoRequest');
+          const after = projectActivities(await request('WeekInfoRequest'), now());
+          const chosen = activeOrders[0];
+          const afterNow = Math.floor((now() + (Number.isFinite(context.session.client.serverClockOffsetMs) ? context.session.client.serverClockOffsetMs : 0)) / 1000);
+          const stillActive = after.activities.filter(row => row.type === 5 && row.period && row.period !== '0' && row.startTime && row.endTime && BigInt(row.startTime) <= BigInt(afterNow) && BigInt(row.endTime) > BigInt(afterNow));
+          if (stillActive.length !== 1 || stillActive[0].period !== chosen.period || stillActive[0].startTime !== chosen.startTime || stillActive[0].endTime !== chosen.endTime) throw new Error('活动期次已变化');
+          const rawRewards = ownField(info, 'gotRwdId'), rawOrder = ownField(info, 'order'), final = ownField(info, 'isGotFinal');
+          const rewards = rawRewards == null ? null : unique(list(rawRewards, 100).map(id => {
+            if (number(id) === null || id === 0) throw invalid(); return id;
+          }), id => id);
+          const materials = rawOrder == null ? null : list(rawOrder).map(item => ({
+            id: identifier(ownField(item, 'id')), quantity: profileInteger(ownField(item, 'num'), { zero: true }),
+          }));
+          data.weekOrder = { period: chosen.period, rewards, materials, finalClaimed: typeof final === 'boolean' ? final : null };
+          data.weekOrderStatus = 'fresh';
+        } catch (error) {
+          if (error instanceof ProfileError && error.cancel) throw error;
+          data.weekOrderStatus = 'failed';
         }
       }
       const readAt = now();

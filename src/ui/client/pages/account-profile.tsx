@@ -770,6 +770,34 @@ function GroupDetails({
             />
           </>
         )}
+        <p>
+          不差钱商人：
+          {data.weekOrderStatus === "fresh"
+            ? `读取时已领取奖励档位 ${scalars(record(data.weekOrder).rewards)}，最终奖励${record(data.weekOrder).finalClaimed === true ? "已领取" : record(data.weekOrder).finalClaimed === false ? "未领取" : "状态未知"}`
+            : data.weekOrderStatus === "inactive"
+              ? "当前没有可确认的开放期次"
+              : "进度暂未确认，请重新读取"}
+          。
+        </p>
+        {data.weekOrderStatus === "fresh" && (
+          <>
+            <p>
+              {record(data.weekOrder).materials === null
+                ? "订单材料未返回"
+                : "以下为读取时的订单材料需求。"}
+            </p>
+            <DataTable
+              title="商人订单材料"
+              headings={["材料编号", "需求数量"]}
+              data={rows(record(data.weekOrder).materials).map(
+                (item, index) => ({
+                  key: `${show(item.id)}-${index}`,
+                  cells: [show(item.id), show(item.quantity)],
+                }),
+              )}
+            />
+          </>
+        )}
         <DataTable
           title="周期活动"
           headings={["活动", "期次", "开始时间", "结束时间"]}

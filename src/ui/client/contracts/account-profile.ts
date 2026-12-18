@@ -287,6 +287,19 @@ function dataValid(id: ProfileGroupId, data: Record<string, unknown>): boolean {
           nullableQuantity(activity.endTime),
       ) &&
       ["inactive", "unknown", "failed", "fresh"].includes(
+        String(data.weekOrderStatus),
+      ) &&
+      (data.weekOrder === null ||
+        (isRecord(data.weekOrder) &&
+          nullableQuantity(data.weekOrder.period) &&
+          (data.weekOrder.finalClaimed === null ||
+            typeof data.weekOrder.finalClaimed === "boolean") &&
+          (data.weekOrder.rewards === null ||
+            (Array.isArray(data.weekOrder.rewards) &&
+              data.weekOrder.rewards.every(integer))) &&
+          (data.weekOrder.materials === null ||
+            records(data.weekOrder.materials)))) &&
+      ["inactive", "unknown", "failed", "fresh"].includes(
         String(data.battlePassStatus),
       ) &&
       (data.battlePass === null ||
@@ -298,6 +311,19 @@ function dataValid(id: ProfileGroupId, data: Record<string, unknown>): boolean {
           (data.battlePass.tasks === null || records(data.battlePass.tasks)) &&
           (data.battlePass.rewards === null ||
             records(data.battlePass.rewards)))) &&
+      ["inactive", "unknown", "failed", "fresh"].includes(
+        String(data.weekOrderStatus),
+      ) &&
+      (data.weekOrder === null ||
+        (isRecord(data.weekOrder) &&
+          nullableQuantity(data.weekOrder.period) &&
+          (data.weekOrder.finalClaimed === null ||
+            typeof data.weekOrder.finalClaimed === "boolean") &&
+          (data.weekOrder.rewards === null ||
+            (Array.isArray(data.weekOrder.rewards) &&
+              data.weekOrder.rewards.every(integer))) &&
+          (data.weekOrder.materials === null ||
+            records(data.weekOrder.materials)))) &&
       ["inactive", "unknown", "failed", "fresh"].includes(
         String(data.lotteryStatus),
       ) &&
