@@ -41,6 +41,7 @@ const titles: Record<ProfileGroupId, string> = {
   lineup: "当前主线阵容",
   pets: "海兽",
   equipment: "装备",
+  badges: "徽章",
   base: "基地",
   fleets: "舰队",
   collections: "藏品",
@@ -343,6 +344,7 @@ function summary(
     return `${rows(record(data.formation).heroPositions).length} 名已上阵英雄 · 阵型 ${show(record(data.formation).presetId)}`;
   if (id === "pets") return `${show(data.count)} 只已返回海兽`;
   if (id === "equipment") return `${show(data.count)} 件已返回装备`;
+  if (id === "badges") return `${show(data.count)} 件已返回徽章`;
   if (id === "base") return `${show(data.count)} 座已返回建筑`;
   if (id === "fleets") return `${show(data.count)} 支已返回舰队`;
   if (id === "collections") return `${show(data.count)} 件已返回藏品`;
@@ -419,6 +421,7 @@ function GroupDetails({
             "品质 / 职业 / 阵营",
             "皮肤 ID",
             "穿戴装备（名称 / UID）",
+            "徽章 UID",
           ]}
           data={rows(data.heroes).map((hero) => ({
             key: show(hero.heroId),
@@ -430,6 +433,7 @@ function GroupDetails({
               `${show(hero.quality)} / ${show(hero.career)} / ${show(hero.faction)}`,
               show(hero.skinId),
               describeEquipment(hero.equipmentUids),
+              scalars(hero.badgeUids),
             ],
           }))}
         />
@@ -504,6 +508,22 @@ function GroupDetails({
           }))}
         />
       </>
+    );
+  if (id === "badges")
+    return (
+      <DataTable
+        title="徽章"
+        headings={["徽章编号", "UID", "等级 / 星级", "当前经验"]}
+        data={rows(data.badges).map((badge) => ({
+          key: show(badge.uid),
+          cells: [
+            show(badge.badgeId),
+            show(badge.uid),
+            `${show(badge.level)} / ${show(badge.star)}`,
+            show(badge.exp),
+          ],
+        }))}
+      />
     );
   if (id === "base")
     return (
@@ -1086,7 +1106,7 @@ function ProfileView({ account, scope }: { account: string; scope: string }) {
             <h2>只读账号资料</h2>
           </CardTitle>
           <CardDescription>
-            {model?.account?.label ?? "当前账号"} · 当前已接入 13
+            {model?.account?.label ?? "当前账号"} · 当前已接入 14
             组，其他资料将逐步补充
           </CardDescription>
         </CardHeader>
@@ -1141,7 +1161,7 @@ function ProfileView({ account, scope }: { account: string; scope: string }) {
             {pending && !model && <p>正在查看资料缓存…</p>}
             {model && (
               <p>
-                有资料 {hasData} / 13 组 · 有效期内{" "}
+                有资料 {hasData} / 14 组 · 有效期内{" "}
                 {statuses.filter((status) => status === "fresh").length} 组 ·
                 失败 {statuses.filter((status) => status === "failed").length}{" "}
                 组

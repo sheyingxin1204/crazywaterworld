@@ -16,7 +16,7 @@ process.env.CW_RESOURCE_DIR = path.join(directory, 'resources');
 process.env.CW_PROTO_BUNDLE = path.join(directory, 'no-real-game-protocol.js');
 process.env.CW_RESOURCE_AUTO_UPDATE = '0';
 const tables = {
-  ModuleOpenCfg: [{ moduleId: '英雄装备', playerLevel: 16 }, { moduleId: '世界', playerLevel: 20 }, { moduleId: '藏品', playerLevel: 20 }],
+  ModuleOpenCfg: [{ moduleId: '英雄装备', playerLevel: 16 }, { moduleId: '英雄徽章', playerLevel: 16 }, { moduleId: '世界', playerLevel: 20 }, { moduleId: '藏品', playerLevel: 20 }],
   BuildingUnlockCfg: [{ buildingType: '博物馆', buildingId: '1博物馆' }],
   HeroCfg: [
     { id: 'a-captain', name: '甲专属船长', quality: 'SR', career: '辅助', faction: '海洋' },
@@ -116,6 +116,7 @@ function installClient(app, id) {
           WeekBattlePassInfoRequest: { score: 30, activePay: false, task: [{ taskId: 8, progress: 2, isGot: false }], got: [{ stage: 1, freeGot: true, payGot: false }] },
           MuseumInfoRequest: { exploreStages: [{ stageId: 1, progress: 2 }] },
           OnWaterRequest: { building: [{ buildingId: '1博物馆', level: 3, buildStartTime: 0, buildFinishTime: 0 }] },
+          BadgesRequest: { badge: [{ uid: '9007199254741003', badgeId: 'test-badge', level: 3, star: 1, exp: 4 }] },
           EquipsRequest: { equip: [{ uid: '9007199254741001', equipId: 'test-gear', level: 3, star: 1 }] },
           AllPetRequest: { pets: [{ uid: id === 'a' ? '9007199254740997' : '9007199254741997', petId: 'test-pet', level: 5, star: 2 }] },
           TrialRaidInfoRequest: { raid: { raidId: 2, passedStage: 3, buySweepTimes: 0, sweepTimes: 2 } },
@@ -239,7 +240,7 @@ try {
       const gameCount = () => [...clients.values()].reduce((count, fixture) => count + fixture.client.calls.length, 0);
       async function accountReady(id) {
         await root.locator('[data-profile-account="' + id + '"]').waitFor();
-        await group('identity').waitFor(); assert.equal(await root.locator('[data-profile-group]').count(), 13);
+        await group('identity').waitFor(); assert.equal(await root.locator('[data-profile-group]').count(), 14);
       }
       async function cacheByUi(id, action) {
         const start = profileReplies.length, postCount = posts().length, count = gameCount();
@@ -322,7 +323,7 @@ try {
       stage = 'N02 显式全组纯读、精确ID和库存、来源与原始时间';
       const full = await refresh('a'); await expandDetails();
       assert(profileReplies.some(row => row.path === statusPath && row.account === 'a' && row.data.taskId === full.taskId && row.sent), '显式全组更新必须实际产生账号/task绑定的状态GET');
-      assert.deepEqual(a.client.calls.map(call => call.name), ['AllHeroRequest','GetFormationRequest','MyFormationPresetRequest','AllPetRequest','EquipsRequest','OnWaterRequest','MyFleetsRequest','AllAntiqueRequest','OnWaterRequest','MuseumInfoRequest','WeekInfoRequest','WeekBattlePassInfoRequest','WeekInfoRequest','WeekOrderInfoRequest','WeekInfoRequest','DailyTaskInfoRequest','AllItemRequest','AllResourceRequest','MainTaskInfoRequest','TrialRaidInfoRequest']);
+      assert.deepEqual(a.client.calls.map(call => call.name), ['AllHeroRequest','GetFormationRequest','MyFormationPresetRequest','AllPetRequest','EquipsRequest','BadgesRequest','OnWaterRequest','MyFleetsRequest','AllAntiqueRequest','OnWaterRequest','MuseumInfoRequest','WeekInfoRequest','WeekBattlePassInfoRequest','WeekInfoRequest','WeekOrderInfoRequest','WeekInfoRequest','DailyTaskInfoRequest','AllItemRequest','AllResourceRequest','MainTaskInfoRequest','TrialRaidInfoRequest']);
       assert.equal(full.snapshot.groups.identity.readAt, a.observedAt); assert.equal(full.snapshot.groups.progression.readAt, a.observedAt);
       assert.equal(full.snapshot.groups.identity.data.playerId, exact.uid); assert.equal(full.snapshot.groups.inventory.data.items[0].quantity, exact.stock);
       assert.equal(full.snapshot.groups.inventory.data.resources[0].quantity, exact.power);
@@ -347,7 +348,7 @@ try {
       assert.match(await group('inventory').innerText(), /不.{0,6}(可用余额|可消费|可花费)|未.{0,6}(预留|占用)/);
      assert.match(await group('heroes').innerText(), /未知/); assert.match(await group('progression').innerText(), /未解锁|80.*级/);
       const unknownCells = await group('heroes').locator('tbody tr').filter({ hasText: '未知字段船长' }).locator('td').allTextContents();
-      assert.deepEqual(unknownCells.slice(1), ['未知 / 未知', '未知', '未知', '未知 / 未知 / 未知', '未知', '未知'], '缺失字段逐格未知，不能补0');
+      assert.deepEqual(unknownCells.slice(1), ['未知 / 未知', '未知', '未知', '未知 / 未知 / 未知', '未知', '未知', '未知'], '缺失字段逐格未知，不能补0');
       assert.equal(await group('inventory').locator('tbody tr').filter({ hasText: 'iron' }).locator('td').last().innerText(), exact.stock, '库存必须保留原始精确十进制字串');
       assert.equal(await group('inventory').locator('tbody tr').filter({ hasText: '已确认空库存' }).locator('td').last().innerText(), '0', '已确认零与未知应明确区分');
       assert.equal(await group('identity').locator('[data-profile-read-at]').getAttribute('data-profile-read-at'), String(a.observedAt));
@@ -493,10 +494,10 @@ try {
           }
           return { headings, rows, widths, powerRects, left: bounds.left, right: bounds.right };
         }, exact.power);
-        assert.equal(compact.headings.length, 7); assert.equal(compact.rows.length, 2);
+        assert.equal(compact.headings.length, 8); assert.equal(compact.rows.length, 2);
         for (const row of compact.rows) {
           assert.deepEqual(row.map(cell => cell.label), compact.headings, '移动卡片每项保留对应列名');
-          assert.deepEqual(row.filter(cell => !cell.visible || cell.width <= 0 || cell.height <= 0 || cell.left < compact.left - 1 || cell.right > compact.right + 1 || cell.scroll > cell.client + 1), [], '移动英雄七项都必须可读，不靠裁切隐藏右侧列');
+          assert.deepEqual(row.filter(cell => !cell.visible || cell.width <= 0 || cell.height <= 0 || cell.left < compact.left - 1 || cell.right > compact.right + 1 || cell.scroll > cell.client + 1), [], '移动英雄八项都必须可读，不靠裁切隐藏右侧列');
         }
         assert.deepEqual(compact.widths.filter(element => element.scroll > element.client + 1), [], '移动英雄表及祖先容器不应再有内部横滚');
         assert.equal(compact.rows[0][2].text, exact.power);

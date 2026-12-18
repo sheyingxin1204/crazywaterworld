@@ -6,6 +6,7 @@ export const profileGroups = [
   "lineup",
   "pets",
   "equipment",
+  "badges",
   "base",
   "fleets",
   "collections",
@@ -154,6 +155,8 @@ function dataValid(id: ProfileGroupId, data: Record<string, unknown>): boolean {
           nullableString(hero.career) &&
           nullableString(hero.faction) &&
           nullableInteger(hero.skinId) &&
+          (hero.badgeUids === null ||
+            (Array.isArray(hero.badgeUids) && hero.badgeUids.every(exactId))) &&
           (hero.equipmentUids === null ||
             (Array.isArray(hero.equipmentUids) &&
               hero.equipmentUids.every(exactId))) &&
@@ -209,6 +212,19 @@ function dataValid(id: ProfileGroupId, data: Record<string, unknown>): boolean {
           nullableInteger(item.qualityIndex) &&
           nullableInteger(item.level) &&
           nullableInteger(item.star),
+      )
+    );
+  if (id === "badges")
+    return (
+      records(data.badges) &&
+      data.count === data.badges.length &&
+      data.badges.every(
+        (badge) =>
+          exactId(badge.uid) &&
+          identifier(badge.badgeId) &&
+          nullableInteger(badge.level) &&
+          nullableInteger(badge.star) &&
+          nullableInteger(badge.exp),
       )
     );
   if (id === "base")

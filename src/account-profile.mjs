@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { describeDailyTask } from './dailies.mjs';
 
-export const PROFILE_GROUPS = Object.freeze(['identity', 'heroes', 'lineup', 'pets', 'equipment', 'base', 'fleets', 'collections', 'museum', 'activities', 'rewards', 'inventory', 'progression']);
+export const PROFILE_GROUPS = Object.freeze(['identity', 'heroes', 'lineup', 'pets', 'equipment', 'badges', 'base', 'fleets', 'collections', 'museum', 'activities', 'rewards', 'inventory', 'progression']);
 export const PROFILE_TTL_MS = 60_000;
 export const PROFILE_REFRESH_INTERVAL_MS = 2_000;
 // Explicit pure reads only: game.mjs ENTRY_QUERIES, saved-lineups.mjs
@@ -12,6 +12,7 @@ export const PROFILE_READ_REQUESTS = Object.freeze({
   MyFormationPresetRequest: 'MyFormationPresetResponse',
   AllPetRequest: 'AllPetResponse',
   EquipsRequest: 'EquipsResponse',
+  BadgesRequest: 'BadgesResponse',
   OnWaterRequest: 'OnWaterResponse',
   MyFleetsRequest: 'MyFleetsResponse',
   AllAntiqueRequest: 'AllAntiqueResponse',
@@ -29,7 +30,7 @@ export const PROFILE_READ_REQUESTS = Object.freeze({
 const GROUP_REQUESTS = Object.freeze({
   identity: [], heroes: ['AllHeroRequest'],
   lineup: ['GetFormationRequest', 'MyFormationPresetRequest'],
-  pets: ['AllPetRequest'], equipment: ['EquipsRequest'], base: ['OnWaterRequest'], fleets: ['MyFleetsRequest'], collections: ['AllAntiqueRequest'], museum: ['OnWaterRequest'], activities: ['WeekInfoRequest'], rewards: ['DailyTaskInfoRequest'],
+  pets: ['AllPetRequest'], equipment: ['EquipsRequest'], badges: ['BadgesRequest'], base: ['OnWaterRequest'], fleets: ['MyFleetsRequest'], collections: ['AllAntiqueRequest'], museum: ['OnWaterRequest'], activities: ['WeekInfoRequest'], rewards: ['DailyTaskInfoRequest'],
   inventory: ['AllItemRequest', 'AllResourceRequest'],
   progression: ['MainTaskInfoRequest'],
 });
@@ -133,13 +134,19 @@ function projectHeroes(reply, config, observedAt) {
       if (!uid) throw invalid();
       return uid;
     }), uid => uid);
+    const badges = ownField(hero, 'badges');
+    const badgeUids = badges == null ? null : unique(list(badges, 100).map(item => {
+      const uid = profileInteger(ownField(item, 'uid'));
+      if (!uid) throw invalid();
+      return uid;
+    }), uid => uid);
     const skills = ownField(hero, 'skillLevels');
     let skillLevels = null;
     if (skills != null) {
       skillLevels = list(skills, 32).map(level => { if (number(level) === null) throw invalid(); return level; });
     }
     return { heroId, name: text(definition?.name) || heroId, level: number(ownField(hero, 'level')), star: number(ownField(hero, 'star')),
-      power: profileInteger(ownField(hero, 'power'), { zero: true }), skillLevels, equipmentUids, quality: text(definition?.quality),
+      power: profileInteger(ownField(hero, 'power'), { zero: true }), skillLevels, equipmentUids, badgeUids, quality: text(definition?.quality),
       career: text(definition?.career), faction: text(definition?.faction), skinId: number(ownField(hero, 'skinId')) };
   }), hero => hero.heroId);
   return { count: heroes.length, heroes, source: 'game', observedAt };
@@ -191,6 +198,16 @@ function projectEquipment(reply, config, observedAt) {
       star: number(ownField(item, 'star')) };
   }), item => item.uid);
   return { count: items.length, items, source: 'game', observedAt };
+}
+function projectBadges(reply, observedAt) {
+  const badges = unique(list(ownField(reply, 'badge')).map(badge => {
+    const uid = profileInteger(ownField(badge, 'uid'));
+    if (!uid) throw invalid();
+    return { uid, badgeId: identifier(ownField(badge, 'badgeId')),
+      level: number(ownField(badge, 'level')), star: number(ownField(badge, 'star')),
+      exp: number(ownField(badge, 'exp')) };
+  }), badge => badge.uid);
+  return { count: badges.length, badges, source: 'game', observedAt };
 }
 function projectBase(reply, observedAt) {
   const buildings = unique(list(ownField(reply, 'building')).map(building => {
@@ -497,6 +514,16 @@ export function createAccountProfile({ getContext, schedule, now = Date.now, ttl
         throw new ProfileError('equipment_locked', '英雄装备在 ' + requiredLevel + ' 级开放', { status: 'locked' });
       const reply = await request('EquipsRequest'), readAt = now();
       return { data: projectEquipment(reply, context.config, readAt), readAt, kind: 'game' };
+    }
+    if (key === 'badges') {
+      const requiredLevel = rows(context.config, 'ModuleOpenCfg').find(row => row.moduleId === '英雄徽章')?.playerLevel;
+      const playerLevel = number(ownField(player, 'level'));
+      if (!Number.isSafeInteger(requiredLevel) || requiredLevel < 1 || playerLevel === null)
+        throw new ProfileError('badge_unlock_unknown', '无法确认英雄徽章开放条件', { status: 'unsupported' });
+      if (playerLevel < requiredLevel)
+        throw new ProfileError('badge_locked', '英雄徽章在 ' + requiredLevel + ' 级开放', { status: 'locked' });
+      const reply = await request('BadgesRequest'), readAt = now();
+      return { data: projectBadges(reply, readAt), readAt, kind: 'game' };
     }
     if (key === 'base') {
       const reply = await request('OnWaterRequest'), readAt = now();
