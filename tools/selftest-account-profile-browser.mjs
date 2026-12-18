@@ -39,6 +39,8 @@ fs.writeFileSync(process.env.CW_CONFIG_PACK, JSON.stringify(Object.entries(table
 const { PROFILE_GROUPS, PROFILE_READ_REQUESTS, PROFILE_TTL_MS } = await import('../src/account-profile.mjs');
 const { GameClient } = await import('../src/client.mjs');
 const { saveStore, loadStore } = await import('../src/accounts.mjs');
+const { loadAutomationSettings, saveAutomationSettings } = await import('../src/automation-settings.mjs');
+const { beginOrderMaterialSpend, cancelOrderMaterialSpend } = await import('../src/order-reservations.mjs');
 const { createConsole } = await import('../src/server.mjs');
 const protocol = createDeclaredProtocol(Object.entries(PROFILE_READ_REQUESTS).flat());
 const originalConnect = GameClient.prototype.connect;
@@ -144,6 +146,9 @@ try {
   for (const width of [320, 360, 768, 1440]) {
     let stage = '建立隔离服务', context;
     saveStore({ version: 1, activeId: 'a', accounts: structuredClone(accounts) });
+    const existingSettings = loadAutomationSettings('a');
+    existingSettings.settings.heroes.keepExp = 20;
+    saveAutomationSettings('a', existingSettings.settings, { revision: existingSettings.revision });
     const app = createConsole({ port: 0, protocol, resourceUpdates: false });
     const gates = new Set(), routeJobs = new Set(), clients = new Map();
     const browserRequests = [], profileReplies = [], serverWrites = [], errors = [], routeErrors = [], external = [];
@@ -334,8 +339,14 @@ try {
       await root.getByText('按现有培养程度组成的候选', { exact: false }).first().waitFor();
       assert.match(await root.innerText(), /未验证敌方克制和实际战斗表现/);
       await root.getByRole('heading', { name: '优先培养' }).waitFor();
-      assert.match(await root.innerText(), /甲专属船长：42 级 → 52 级，预计需要 100 英雄经验/);
-      assert.match(await root.innerText(), /未扣除工具预留或待确认消耗/);
+      assert.match(await root.innerText(), /甲专属船长：42 级 → 50 级，预计需要 80 英雄经验/);
+      assert.match(await root.innerText(), /读取时的经验保留量：20/);
+      const pendingExp = beginOrderMaterialSpend(a.session.player, [{ id: '英雄经验', have: 100, need: 10 }], '测试待确认', { operation: { request: 'HeroLevelUpRequest' } });
+      try {
+        const pendingAdvice = await page.evaluate(async () => (await fetch('/api/lineup-advice?account=a')).json());
+        assert.match(pendingAdvice.growth.message, /尚待确认/);
+        assert.deepEqual(pendingAdvice.growth.steps, []);
+      } finally { cancelOrderMaterialSpend(pendingExp); }
       if (width === 320 || width === 1440) {
         const position = await page.evaluate(() => scrollY);
         await root.getByRole('heading', { name: '主线阵容参考' }).scrollIntoViewIfNeeded();

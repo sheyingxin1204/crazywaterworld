@@ -1170,7 +1170,13 @@ function LineupAdvice({
                     级，预计需要 {show(step.exp)} 英雄经验
                   </p>
                 ))}
-                <p>经验库存未扣除工具预留或待确认消耗。</p>
+                {(record(advice?.growth).state === "ready" ||
+                  record(advice?.growth).state === "waiting_materials") && (
+                  <p>
+                    读取时的经验保留量：{show(record(advice?.growth).reserve)}
+                    。库存和消费可能变化，执行前需重新核对。
+                  </p>
+                )}
               </>
             )}
           </section>

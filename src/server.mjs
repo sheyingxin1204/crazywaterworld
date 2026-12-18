@@ -117,7 +117,7 @@ import { reconcileManualProduction } from './manual-production-sync.mjs';
 import { configuredMaterialRecipes, readProductionSnapshot } from './production-snapshot.mjs';
 import { materialTreeRecipes, planProduction } from './production-planning.mjs';
 import { createProductionTiming, watchProductionTimings } from './production-timing.mjs';
-import { captureManualProductionMaterialState, refreshOrderMaterialSpends } from './order-reservations.mjs';
+import { captureManualProductionMaterialState, refreshOrderMaterialSpends, pendingOrderMaterialSpends, pendingFarmMaterialSpends, pendingMuseumMaterialSpends } from './order-reservations.mjs';
 import { createStageTask } from './stages.mjs';
 import { createChallengeRun } from './challenge-automation.mjs';
 import { runAction } from './actions.mjs';
@@ -2132,7 +2132,21 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
         const profile = accountProfiles.get(account?.id ?? selector);
         let config = null;
         try { config = getConfig({ allowStale: true }); } catch { /* Missing configuration yields no candidates. */ }
-        json(recommendAccountLineups(profile, config)); return;
+        let growthBasis = null;
+        try {
+          const session = account && sessions.get(account.id), player = session?.player;
+          const role = player && exactAutomationId(player.playerId ?? player.id), world = player && exactAutomationId(player.worldId);
+          if (role && world && profile.identity?.roleKey === role + '@' + world) {
+            const saved = loadAutomationSettings(account.id);
+            const reserve = saved.settings.heroes.keepExp;
+            if (!saved.recovery?.required && Number.isSafeInteger(reserve) && reserve >= 0) {
+              const pending = [...pendingOrderMaterialSpends(player), ...pendingFarmMaterialSpends(player), ...pendingMuseumMaterialSpends(player)];
+              if (pending.every(item => Array.isArray(item.costs))) growthBasis = { reserve, revision: saved.revision,
+                pending: pending.some(item => item.costs.some(cost => cost.id === '英雄经验')) };
+            }
+          }
+        } catch { /* Missing or damaged settings and pending records remain unknown. */ }
+        json(recommendAccountLineups(profile, config, growthBasis)); return;
       }
       if (['GET /api/account-profile', 'POST /api/account-profile/refresh', 'GET /api/account-profile/refresh-status'].includes(route)) {
         const store = loadStore(), selector = parsed.searchParams.get('account');

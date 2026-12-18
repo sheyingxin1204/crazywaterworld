@@ -2,7 +2,7 @@ import { editorLineupRecommendations } from './lineups.mjs';
 import { recommendHeroLevels } from './hero-growth-advice.mjs';
 
 // Preview only. Profiles are separately timed observations, not an atomic game snapshot.
-export function recommendAccountLineups(profile, config) {
+export function recommendAccountLineups(profile, config, growthBasis = null) {
   const snapshot = profile?.snapshot, groups = snapshot?.groups;
   const result = { accountId: profile?.account?.id ?? null, snapshotId: snapshot?.id ?? null,
     revision: snapshot?.revision ?? null, state: 'waiting', message: '', warnings: [], candidates: [] };
@@ -78,7 +78,7 @@ export function recommendAccountLineups(profile, config) {
         note: '尚未验证敌方克制和实际战斗表现' });
     }
   }
-  result.growth = recommendHeroLevels(profile, config, result.candidates[0]);
+  result.growth = recommendHeroLevels(profile, config, result.candidates[0], growthBasis);
   result.state = result.candidates.length ? 'ready' : 'no_candidate';
   result.message = result.candidates.length ? '根据当前资料生成主线阵容参考。' : '当前资料不足以生成阵容，请保留现有阵容并更新资料。';
   result.warnings = [...new Set(result.warnings)];
