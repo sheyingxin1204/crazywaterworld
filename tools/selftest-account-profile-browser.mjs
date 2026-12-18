@@ -432,6 +432,7 @@ try {
         await page.locator('#tabs [data-tab="overview"]').click();
         const lockHome = page.getByRole('region', { name: '账号发展建议' });
         await lockHome.getByRole('button', { name: '查看完整建议' }).waitFor();
+        await lockHome.getByText('已保留你指定的英雄。').waitFor();
         await cacheByUi('a', () => lockHome.getByRole('button', { name: '查看完整建议' }).click());
         await lockPanel.locator('summary').click();
         assert.equal(await lockPanel.getByLabel('甲专属船长').isChecked(), true, '离开资料页后保留所选英雄');

@@ -41,6 +41,7 @@ import {
   lineupComparisonText,
   lineupOccupancyUnknown,
 } from "../lib/lineup-comparison";
+import { readLineupLocks, writeLineupLocks } from "../lib/lineup-locks";
 import { formatGameTime } from "../lib/time";
 import styles from "./account-profile.module.css";
 import { SavedDraftHistory } from "./saved-draft-history";
@@ -1306,30 +1307,6 @@ function GroupCard({
   );
 }
 
-function lineupLocksKey(account: string, roleKey: string) {
-  return `cw-lineup-locks-v1:${JSON.stringify([account, roleKey])}`;
-}
-function readLineupLocks(account: string, roleKey: string): string[] {
-  if (!roleKey) return [];
-  try {
-    const value: unknown = JSON.parse(
-      localStorage.getItem(lineupLocksKey(account, roleKey)) ?? "[]",
-    );
-    if (
-      !Array.isArray(value) ||
-      value.length > 20 ||
-      value.some(
-        (id) => typeof id !== "string" || !id.trim() || id.length > 128,
-      ) ||
-      new Set(value).size !== value.length
-    )
-      return [];
-    return value.sort();
-  } catch {
-    return [];
-  }
-}
-
 function LineupAdvice({
   account,
   snapshotId,
@@ -1890,16 +1867,7 @@ function LineupAdvice({
               onClick={() => {
                 setSelectedCandidateId(null);
                 setLockedHeroIds([...lockedDraft]);
-                if (roleKey) {
-                  try {
-                    localStorage.setItem(
-                      lineupLocksKey(account, roleKey),
-                      JSON.stringify(lockedDraft),
-                    );
-                  } catch {
-                    /* Recommendation still works when browser storage is unavailable. */
-                  }
-                }
+                writeLineupLocks(account, roleKey, lockedDraft);
               }}
             >
               按所选英雄重新推荐

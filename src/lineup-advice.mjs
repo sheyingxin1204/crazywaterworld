@@ -43,12 +43,15 @@ function compareLineup(current, proposed, roster) {
 export function recommendAccountLineups(profile, config, growthBasis = null, maxExp = null, settingsEntry = null, materialBasis = null, lockedHeroIds = []) {
   const snapshot = profile?.snapshot, groups = snapshot?.groups;
   const result = { accountId: profile?.account?.id ?? null, snapshotId: snapshot?.id ?? null,
-    revision: snapshot?.revision ?? null, ruleVersion: MAINLINE_RANKING_VERSION, state: 'waiting', message: '', warnings: [], candidates: [] };
+    revision: snapshot?.revision ?? null, roleKey: snapshot?.identity?.roleKey ?? null, ruleVersion: MAINLINE_RANKING_VERSION, state: 'waiting', message: '', warnings: [], candidates: [] };
   const locked = normalizeLockedHeroIds(lockedHeroIds);
   if (!locked) { result.message = '指定英雄无效，请重新选择。'; return result; }
   result.lockedHeroIds = locked;
   if (!profile?.account || !snapshot?.identity || !groups) {
     result.message = '请先选择账号并读取英雄和主线阵容资料。'; return result;
+  }
+  if (profile.identity?.roleKey && profile.identity.roleKey !== snapshot.identity.roleKey) {
+    result.message = '角色已变化，请更新账号资料后查看建议。'; return result;
   }
   if (!['heroes', 'lineup'].every(key => groups[key]?.status === 'fresh' && groups[key].data)) {
     result.message = '请先更新英雄和主线阵容资料，再查看建议。'; return result;

@@ -20,6 +20,9 @@ const profile = { account: { id: 'a' }, snapshot: { id: 'snapshot', revision: 1,
 const before = JSON.stringify(profile);
 const matched = recommendAccountLineups(profile, config);
 assert.equal(matched.state, 'ready');
+assert.equal(matched.roleKey, '1@2');
+const changedIdentity = structuredClone(profile); changedIdentity.identity = { roleKey: '9@2' };
+assert.equal(recommendAccountLineups(changedIdentity, config).state, 'waiting', '会话角色与快照不同时不得沿用旧队伍');
 assert.equal(matched.candidates[0].label, '常规推关');
 assert.match(matched.candidates[0].candidateId, /^[a-f0-9]{64}$/);
 const badFormation = structuredClone(matched.candidates[0]); badFormation.formation.heroPositions[1].pos = structuredClone(badFormation.formation.heroPositions[0].pos);

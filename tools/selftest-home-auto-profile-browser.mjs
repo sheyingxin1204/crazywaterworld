@@ -46,7 +46,7 @@ try {
       await fetch(base + '/api/settings?account=' + id);
       const session = app.sessions.get(id), client = new EventEmitter();
       const requests = [], writes = [], external = [], errors = [];
-      let failActivity = false;
+      let failActivity = false, holdAdvice = null;
       let releaseActivity; const activityGate = new Promise(resolve => { releaseActivity = resolve; });
       let activityEntered; const activityStarted = new Promise(resolve => { activityEntered = resolve; });
       const eventEndTime = Math.floor(Date.now() / 1000) + 45;
@@ -85,6 +85,11 @@ try {
         if (url.pathname === '/api/lineup-advice') {
           const response = await route.fetch(), advice = await response.json();
           advice.warnings.push('1远征船编队未完整读取');
+          if (holdAdvice && url.searchParams.getAll('lockedHero').includes('other')) {
+            const held = holdAdvice; holdAdvice = null; held.entered(); await held.wait;
+            try { await route.fulfill({ response, json: advice }); } catch { /* The old request was aborted. */ }
+            return;
+          }
           await route.fulfill({ response, json: advice }); return;
         }
         if (url.pathname === '/api/dailies') { await route.fulfill({ json: { tasks: [] } }); return; }
@@ -131,6 +136,34 @@ try {
       await eventTip.waitFor();
       assert.deepEqual(requests, ['AllHeroRequest', 'GetFormationRequest', 'MyFormationPresetRequest', 'OnWaterRequest', 'OnWaterRequest', 'AllItemRequest', 'AllResourceRequest', 'WeekInfoRequest', 'WeekHeroStarInfoRequest', 'AllHeroRequest', 'WeekInfoRequest']);
       await page.screenshot({ path: path.join(output, 'home-' + width + '.png'), animations: 'disabled' });
+      const beforePreferences = { reads: requests.length, writes: writes.length };
+      const setLock = async (ids) => page.evaluate(({ id, ids }) => {
+        const key = 'cw-lineup-locks-v1:' + JSON.stringify([id, '123@456']);
+        localStorage.setItem(key, JSON.stringify(ids));
+        window.dispatchEvent(new StorageEvent('storage', { key }));
+      }, { id, ids });
+      await setLock(['missing']);
+      await advice.getByText(/指定英雄超过上阵人数或不在已读取名单/).waitFor();
+      await advice.getByRole('button', { name: '调整英雄选择' }).waitFor();
+      assert.doesNotMatch(await advice.innerText(), /主线阵容参考：测试船长/, '不能用无约束建议代替无效选择');
+      await setLock(['other']);
+      await advice.getByText(/主线阵容参考：另一位船长/).waitFor();
+      await advice.getByText('已保留你指定的英雄。').waitFor();
+      await setLock([]); await advice.getByText(/主线阵容参考：测试船长/).waitFor();
+      let heldEntered, releaseHeld;
+      const heldSeen = new Promise(resolve => { heldEntered = resolve; });
+      const heldWait = new Promise(resolve => { releaseHeld = resolve; });
+      holdAdvice = { entered: heldEntered, wait: heldWait };
+      await setLock(['other']);
+      let heldTimeout;
+      try { await Promise.race([heldSeen, new Promise((_, reject) => { heldTimeout = setTimeout(() => reject(Error('旧偏好请求未进入')), 10000); })]); }
+      finally { clearTimeout(heldTimeout); }
+      await setLock([]); await advice.getByText(/主线阵容参考：测试船长/).waitFor();
+      releaseHeld(); await page.waitForTimeout(200);
+      assert.doesNotMatch(await advice.innerText(), /主线阵容参考：另一位船长/, '迟到建议不能覆盖最新选择');
+      assert.equal(requests.length, beforePreferences.reads, '更改推荐偏好不能读取游戏');
+      assert.equal(writes.length, beforePreferences.writes, '更改推荐偏好不能修改设置或游戏');
+      await setLock(['captain']); await advice.getByText('已保留你指定的英雄。').waitFor();
       const before = requests.length;
       await page.locator('#tabs [data-tab="automation"]').click();
       await page.locator('#tabs [data-tab="overview"]').click();
@@ -154,6 +187,7 @@ try {
       await page.evaluate(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); });
       await advice.getByText(/主线阵容参考：另一位船长/).waitFor();
       assert.doesNotMatch(await advice.innerText(), /测试船长/);
+      assert.doesNotMatch(await advice.innerText(), /已保留你指定的英雄/, '旧角色偏好不能带到新角色');
       await page.waitForFunction(() => document.body.innerText.includes('主线阵容参考：另一位船长'));
       await page.waitForTimeout(2500);
       assert.equal(writes.length, 4, '同账号换角色后分别读取核心资料和活动资料');

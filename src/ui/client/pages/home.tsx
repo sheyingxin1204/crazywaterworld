@@ -28,6 +28,7 @@ import { isRecord } from "../contracts/login-settings";
 import { ApiError, createAccountRequest } from "../lib/api";
 import { getConsoleStore } from "../lib/console-store";
 import { lineupOccupancyUnknown } from "../lib/lineup-comparison";
+import { readLineupLocks, subscribeLineupLocks } from "../lib/lineup-locks";
 import { navigate } from "../lib/navigation";
 import { formatGameTime } from "../lib/time";
 import { Report } from "./report";
@@ -189,6 +190,14 @@ function DevelopmentSummary({
   const [reading, setReading] = useState(false);
   const [visible, setVisible] = useState(() => !document.hidden);
   const [clock, setClock] = useState(Date.now());
+  const [locksRevision, setLocksRevision] = useState(0);
+  useEffect(
+    () =>
+      subscribeLineupLocks(account, () =>
+        setLocksRevision((value) => value + 1),
+      ),
+    [account],
+  );
   useEffect(() => {
     const changed = () => {
       setVisible(!document.hidden);
@@ -197,6 +206,7 @@ function DevelopmentSummary({
     document.addEventListener("visibilitychange", changed);
     return () => document.removeEventListener("visibilitychange", changed);
   }, []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a changed preference must restart the read.
   useEffect(() => {
     if (!visible) return;
     const controller = new AbortController(),
@@ -219,17 +229,64 @@ function DevelopmentSummary({
         !state.disconnected.has(account)
       );
     };
-    async function showAdvice() {
-      const value = await request("/api/lineup-advice", {
+    async function showAdvice(attempt = 0): Promise<void> {
+      // The initial response identifies the cached role; do not prefetch the
+      // profile or show the unfiltered result while applying saved preferences.
+      const initial = await request("/api/lineup-advice", {
         signal: controller.signal,
       });
       if (controller.signal.aborted) return;
       if (
-        !isRecord(value) ||
-        value.accountId !== account ||
-        !Array.isArray(value.candidates)
+        !isRecord(initial) ||
+        initial.accountId !== account ||
+        !Array.isArray(initial.candidates) ||
+        !(initial.roleKey === null || typeof initial.roleKey === "string") ||
+        JSON.stringify(initial.lockedHeroIds ?? []) !== "[]"
       )
         throw new Error("建议资料无效");
+      const roleKey = initial.roleKey ?? "",
+        locked = readLineupLocks(account, roleKey),
+        query = new URLSearchParams();
+      for (const id of locked) query.append("lockedHero", id);
+      const value = locked.length
+        ? await request(`/api/lineup-advice?${query}`, {
+            signal: controller.signal,
+          })
+        : initial;
+      if (controller.signal.aborted) return;
+      const scope = getConsoleStore().getState();
+      if (
+        document.hidden ||
+        scope.currentAccountId !== account ||
+        scope.view.page !== "overview" ||
+        scope.view.area
+      )
+        return;
+      if (
+        !isRecord(value) ||
+        value.accountId !== account ||
+        !Array.isArray(value.candidates) ||
+        value.snapshotId !== initial.snapshotId ||
+        value.revision !== initial.revision ||
+        value.roleKey !== initial.roleKey ||
+        JSON.stringify(value.lockedHeroIds ?? []) !== JSON.stringify(locked) ||
+        JSON.stringify(readLineupLocks(account, roleKey)) !==
+          JSON.stringify(locked) ||
+        value.candidates.some(
+          (candidate) =>
+            !isRecord(candidate) ||
+            !Array.isArray(candidate.heroes) ||
+            locked.some(
+              (id) =>
+                !(candidate.heroes as unknown[]).some(
+                  (hero) => isRecord(hero) && hero.heroId === id,
+                ),
+            ),
+        )
+      ) {
+        if (attempt < 1) return showAdvice(attempt + 1);
+        throw new Error("建议资料已变化");
+      }
       setAdvice(value);
       setClock(Date.now());
       setReading(false);
@@ -396,6 +453,7 @@ function DevelopmentSummary({
     }
     function onError() {
       if (!controller.signal.aborted) {
+        setAdvice(null);
         setFailed(true);
         setReading(false);
       }
@@ -411,7 +469,7 @@ function DevelopmentSummary({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [account, connected, visible]);
+  }, [account, connected, visible, locksRevision]);
   const expiresAt =
     typeof advice?.expiresAt === "number" ? advice.expiresAt : 0;
   const growthExpiresAt =
@@ -486,10 +544,16 @@ function DevelopmentSummary({
               ? "暂时无法读取建议，可在账号资料中重新查看。"
               : reading
                 ? "正在读取账号资料并生成建议…"
-                : advice
-                  ? "更新账号资料后，可以获得阵容和培养建议。"
-                  : "正在查看账号资料…"}
+                : advice?.state === "no_candidate" &&
+                    typeof advice.message === "string"
+                  ? advice.message
+                  : advice
+                    ? "更新账号资料后，可以获得阵容和培养建议。"
+                    : "正在查看账号资料…"}
         </p>
+        {fresh &&
+          Array.isArray(advice?.lockedHeroIds) &&
+          advice.lockedHeroIds.length > 0 && <p>已保留你指定的英雄。</p>}
         {fresh && lineupOccupancyUnknown(advice?.warnings) && (
           <p>部分英雄占用尚未确认，请更新资料后再决定。</p>
         )}
@@ -520,7 +584,13 @@ function DevelopmentSummary({
         className="harbor-development-link"
         onClick={() => navigate("account-profile")}
       >
-        {fresh ? "查看完整建议" : "查看账号资料"}
+        {fresh
+          ? "查看完整建议"
+          : advice?.state === "no_candidate" &&
+              Array.isArray(advice.lockedHeroIds) &&
+              advice.lockedHeroIds.length
+            ? "调整英雄选择"
+            : "查看账号资料"}
       </button>
     </section>
   );
